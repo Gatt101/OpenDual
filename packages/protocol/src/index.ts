@@ -1,0 +1,85 @@
+import { z } from "zod";
+
+export const idSchema = z.uuid();
+const timestamp = z.int().nonnegative();
+export const cursorSchema = z.int().nonnegative();
+export const actionClassSchema = z.enum(["read", "write", "external", "commitment"]);
+export const decisionSchema = z.enum(["allow", "ask", "deny"]);
+const outcomeSchema = z.enum([
+  "done", "stopped", "refused", "truncated", "max_steps", "budget", "deadline",
+  "loop_detected", "tool_error_streak", "provider_error", "provider_unavailable",
+]);
+
+const eventFields = { runId: z.string(), at: timestamp };
+const toolFields = { callId: z.string(), tool: z.string() };
+export const runEventSchema = z.discriminatedUnion("type", [
+  z.object({ ...eventFields, type: z.literal("run.started"), provider: z.string() }),
+  z.object({ ...eventFields, type: z.literal("model.response"), step: z.int(), stopReason: z.string().nullable(), outputTokens: z.int(), inputTokens: z.int() }),
+  z.object({ ...eventFields, ...toolFields, type: z.literal("tool.call"), step: z.int(), input: z.unknown() }),
+  z.object({ ...eventFields, ...toolFields, type: z.literal("policy.decision"), actionClass: actionClassSchema, decision: decisionSchema,
+    result: z.enum(["allowed", "denied", "approved", "rejected", "expired", "stopped"]) }),
+  z.object({ ...eventFields, ...toolFields, type: z.literal("tool.result"), isError: z.boolean(), ms: z.number(), truncated: z.boolean() }),
+  z.object({ ...eventFields, type: z.literal("guard.tripped"), guard: outcomeSchema, detail: z.string() }),
+  z.object({ ...eventFields, type: z.literal("run.finished"), outcome: outcomeSchema, steps: z.int(), outputTokens: z.int(), error: z.string().optional() }),
+]);
+
+export const createConversationSchema = z.strictObject({ title: z.string().trim().min(1).max(200).default("New conversation") });
+export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
+export const approvalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
+
+export const conversationSchema = z.object({ id: idSchema, title: z.string(), createdAt: timestamp });
+export const messageSchema = z.object({
+  id: z.int().positive(), conversationId: idSchema, runId: idSchema,
+  role: z.enum(["user", "assistant"]), text: z.string(), createdAt: timestamp,
+});
+const hostOutcomeSchema = z.union([outcomeSchema, z.enum(["interrupted", "host_error"])]);
+export const runSchema = z.object({
+  id: idSchema, conversationId: idSchema, status: z.enum(["queued", "running", "finished"]),
+  createdAt: timestamp, startedAt: timestamp.nullable(), finishedAt: timestamp.nullable(),
+  outcome: hostOutcomeSchema.nullable(), error: z.string().nullable(),
+});
+export const approvalSchema = z.object({
+  id: idSchema, runId: idSchema, conversationId: idSchema,
+  tool: z.string(), actionClass: actionClassSchema, input: z.unknown(),
+  status: z.enum(["pending", "approved", "rejected", "expired", "cancelled"]),
+  createdAt: timestamp, expiresAt: timestamp, resolvedAt: timestamp.nullable(),
+});
+export const settingsSchema = z.strictObject({
+  model: z.string().trim().min(1).max(160),
+  effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
+  policy: z.strictObject({
+    classes: z.strictObject({ read: decisionSchema, write: decisionSchema, external: decisionSchema, commitment: decisionSchema }),
+    tools: z.record(z.string().min(1).max(64), decisionSchema).optional(),
+    approvalTimeoutMs: z.int().min(1).max(600_000),
+  }),
+});
+
+export const conversationsSchema = z.array(conversationSchema);
+export const messagesSchema = z.array(messageSchema);
+export const runsSchema = z.array(runSchema);
+export const approvalsSchema = z.array(approvalSchema);
+export const errorSchema = z.object({ error: z.string() });
+export const hostNonceSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const hostIdentitySchema = z.object({ proof: hostNonceSchema });
+
+const streamEventBodySchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("harness.event"), event: runEventSchema }),
+  z.object({ type: z.literal("text.delta"), delta: z.string() }),
+  z.object({ type: z.literal("run.updated"), run: runSchema }),
+  z.object({ type: z.literal("approval.updated"), approval: approvalSchema }),
+]);
+export const streamEventSchema = z.object({
+  seq: cursorSchema, runId: idSchema, conversationId: idSchema, at: timestamp, data: streamEventBodySchema,
+});
+
+export type ActionClass = z.infer<typeof actionClassSchema>;
+export type Decision = z.infer<typeof decisionSchema>;
+export type Outcome = z.infer<typeof outcomeSchema>;
+export type RunEvent = z.infer<typeof runEventSchema>;
+export type Conversation = z.infer<typeof conversationSchema>;
+export type TranscriptMessage = z.infer<typeof messageSchema>;
+export type Run = z.infer<typeof runSchema>;
+export type Approval = z.infer<typeof approvalSchema>;
+export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>["decision"];
+export type Settings = z.infer<typeof settingsSchema>;
+export type StreamEvent = z.infer<typeof streamEventSchema>;

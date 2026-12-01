@@ -59,6 +59,17 @@ describe("runAgent", () => {
     expect(events.filter((e) => e.type === "run.finished")).toHaveLength(1);
   });
 
+  it("surfaces an answer from a provider that returns only its final message", async () => {
+    const scripted = scriptedProvider([say("Final answer.")]);
+    const received: string[] = [];
+    const { result } = await run([], {
+      provider: { id: scripted.id, turn: (request) => scripted.turn({ ...request, onText: undefined }) },
+      onText: (delta) => received.push(delta),
+    });
+    expect(result.outcome).toBe("done");
+    expect(received).toEqual(["Final answer."]);
+  });
+
   it("runs an allowed tool and sends the result back", async () => {
     const { result, provider } = await run([call({ name: "echo", input: { text: "a" } }), say("done")]);
     expect(result.outcome).toBe("done");
@@ -192,6 +203,12 @@ describe("guards", () => {
     const turns: ScriptedTurn[] = [() => { clock += 5_000; return call({ name: "echo", input: { text: "a" } }) as never; }, say("late")];
     const { result } = await run(turns, { now: () => clock, limits: { deadlineMs: 1_000 } });
     expect(result.outcome).toBe("deadline");
+  });
+
+  it("ends a non-cooperative provider turn when the deadline expires", async () => {
+    const { result, events } = await run([() => new Promise(() => {})], { limits: { deadlineMs: 25 } });
+    expect(result.outcome).toBe("deadline");
+    expect(events).toContainEqual(expect.objectContaining({ type: "guard.tripped", guard: "deadline" }));
   });
 });
 

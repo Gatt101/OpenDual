@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { ProviderError, type Message, type Provider } from "../types.ts";
 
+export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
+
 export interface AnthropicProviderOptions {
   client?: Anthropic;
   model?: string;
@@ -14,7 +16,7 @@ export interface AnthropicProviderOptions {
  */
 export function anthropicProvider(options: AnthropicProviderOptions = {}): Provider {
   const client = options.client ?? new Anthropic();
-  const model = options.model ?? "claude-opus-5-5";
+  const model = options.model ?? DEFAULT_ANTHROPIC_MODEL;
   return {
     id: `anthropic:${model}`,
     async turn(request) {

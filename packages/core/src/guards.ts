@@ -6,6 +6,23 @@ export function whenAborted(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
 }
 
+/** Stops waiting on an operation even if the operation itself ignores cancellation. */
+export async function untilAborted<T>(operation: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  let abort: () => void = () => {};
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    return await Promise.race([cancelled, Promise.resolve().then(() => {
+      signal.throwIfAborted();
+      return operation();
+    })]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 /** Stable key for "same tool, same input": object keys sorted, so key order never hides a repeat. */
 export function callKey(tool: string, input: unknown): string {
   const sorted = (value: unknown): unknown =>
@@ -22,22 +39,26 @@ export class RunGuards {
   outputTokens = 0;
   private errorStreak = 0;
   private readonly calls = new Map<string, number>();
-  private readonly deadline: number;
+  private readonly deadlineAt: number;
   private readonly limits: Limits;
   private readonly now: () => number;
 
   constructor(limits: Limits, now: () => number) {
     this.limits = limits;
     this.now = now;
-    this.deadline = now() + limits.deadlineMs;
+    this.deadlineAt = now() + limits.deadlineMs;
+  }
+
+  deadline(force = false): { guard: Outcome; detail: string } | undefined {
+    if (force || this.now() >= this.deadlineAt) return { guard: "deadline", detail: `${this.limits.deadlineMs} ms` };
+    return undefined;
   }
 
   /** Before each model call. */
   beforeTurn(): { guard: Outcome; detail: string } | undefined {
     if (this.steps >= this.limits.maxSteps) return { guard: "max_steps", detail: `${this.steps} steps` };
     if (this.outputTokens >= this.limits.maxOutputTokens) return { guard: "budget", detail: `${this.outputTokens} output tokens` };
-    if (this.now() >= this.deadline) return { guard: "deadline", detail: `${this.limits.deadlineMs} ms` };
-    return undefined;
+    return this.deadline();
   }
 
   /** Counts a call; true when this exact call has now been made more times than allowed. */

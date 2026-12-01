@@ -1,7 +1,7 @@
 // The OpenDual agent loop: model turn → tool calls (validated, gated, time-boxed) → results → next turn,
 // until the model ends its turn or a guard ends the run. History is append-only.
 import { gate, DEFAULT_POLICY, type Approver, type Policy } from "./policy.ts";
-import { ProviderBreaker, RunGuards, whenAborted } from "./guards.ts";
+import { ProviderBreaker, RunGuards, untilAborted, whenAborted } from "./guards.ts";
 import { toolSpec, type Tool } from "./tools.ts";
 import {
   DEFAULT_LIMITS, ProviderError,
@@ -10,6 +10,7 @@ import {
 } from "./types.ts";
 
 export interface RunOptions {
+  runId?: string;
   provider: Provider;
   system: string;
   /** The conversation so far, ending with the owner's new message. Never modified. */
@@ -46,11 +47,13 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const policy = options.policy ?? DEFAULT_POLICY;
   const breaker = options.breaker ?? new ProviderBreaker();
-  const signal = options.signal ?? new AbortController().signal;
+  const caller = options.signal;
+  const deadline = new AbortController();
+  const signal = caller ? AbortSignal.any([caller, deadline.signal]) : deadline.signal;
   const tools = new Map((options.tools ?? []).map((tool) => [tool.name, tool]));
   const specs = [...tools.values()].map(toolSpec);
   const guards = new RunGuards(limits, now);
-  const runId = newRunId();
+  const runId = options.runId ?? newRunId();
   const added: MessageParam[] = [];
 
   type Body = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, "runId" | "at"> : never) : never;
@@ -71,60 +74,82 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     return finish(tripped.guard);
   };
 
-  emit({ type: "run.started", provider: options.provider.id });
+  const interrupted = (): RunResult | undefined => {
+    if (caller?.aborted) return finish("stopped");
+    const expired = guards.deadline(deadline.signal.aborted);
+    return expired && trip(expired);
+  };
+  const timer = setTimeout(() => deadline.abort(), Math.max(0, Math.min(limits.deadlineMs, 2_147_483_647)));
+  try {
+    return await runLoop();
+  } finally {
+    clearTimeout(timer);
+  }
 
-  while (true) {
-    if (signal.aborted) return finish("stopped");
-    const tripped = guards.beforeTurn();
-    if (tripped) return trip(tripped);
-    if (!breaker.allows()) return finish("provider_unavailable");
+  async function runLoop(): Promise<RunResult> {
+    emit({ type: "run.started", provider: options.provider.id });
+    while (true) {
+      const ended = interrupted();
+      if (ended) return ended;
+      const tripped = guards.beforeTurn();
+      if (tripped) return trip(tripped);
+      if (!breaker.allows()) return finish("provider_unavailable");
 
-    let message: Message;
-    try {
-      message = await options.provider.turn({
-        system: options.system,
-        messages: [...options.history, ...added],
-        tools: specs,
-        maxTokens: limits.maxTokensPerTurn,
-        signal,
-        onText: options.onText,
+      let message: Message;
+      let streamedText = false;
+      try {
+        message = await untilAborted(() => options.provider.turn({
+          system: options.system,
+          messages: [...options.history, ...added],
+          tools: specs,
+          maxTokens: limits.maxTokensPerTurn,
+          signal,
+          onText: options.onText && ((delta) => {
+            if (!delta || signal.aborted || guards.deadline()) return;
+            streamedText = true;
+            options.onText?.(delta);
+          }),
+        }), signal);
+        breaker.success();
+      } catch (error) {
+        const aborted = interrupted();
+        if (aborted) return aborted;
+        if (!(error instanceof ProviderError && !error.transient)) breaker.failure();
+        return finish("provider_error", error instanceof Error ? error.message : String(error));
+      }
+
+      const tooLate = interrupted();
+      if (tooLate) return tooLate;
+      guards.steps += 1;
+      guards.outputTokens += message.usage.output_tokens;
+      emit({
+        type: "model.response", step: guards.steps, stopReason: message.stop_reason,
+        outputTokens: message.usage.output_tokens, inputTokens: message.usage.input_tokens,
       });
-      breaker.success();
-    } catch (error) {
-      if (signal.aborted) return finish("stopped");
-      if (!(error instanceof ProviderError && !error.transient)) breaker.failure();
-      return finish("provider_error", error instanceof Error ? error.message : String(error));
+
+      const calls = message.content.filter((block): block is ToolUseBlock => block.type === "tool_use");
+      const stop = message.stop_reason;
+      if (stop === "refusal") return finish("refused");
+      const truncated = stop === "max_tokens" || stop === "model_context_window_exceeded";
+      // A cut-off tool call cannot be answered. Keep complete blocks on all other turns.
+      if (truncated && calls.length) return finish("truncated");
+      added.push({ role: "assistant", content: message.content });
+      if (!streamedText && options.onText) {
+        const text = lastText(added);
+        if (text) options.onText(text);
+      }
+      if (truncated) return finish("truncated");
+      if (calls.length === 0) {
+        if (stop === "pause_turn") continue;
+        return interrupted() ?? finish("done");
+      }
+
+      const batch = await runTools(calls, guards.steps);
+      added.push({ role: "user", content: batch.results });
+      const cancelled = interrupted();
+      if (cancelled) return cancelled;
+      if (batch.tripped) return trip(batch.tripped);
     }
-
-    guards.steps += 1;
-    guards.outputTokens += message.usage.output_tokens;
-    emit({
-      type: "model.response", step: guards.steps, stopReason: message.stop_reason,
-      outputTokens: message.usage.output_tokens, inputTokens: message.usage.input_tokens,
-    });
-
-    const calls = message.content.filter((block): block is ToolUseBlock => block.type === "tool_use");
-    const stop = message.stop_reason;
-    // A refused or cut-off turn may hold a half-written tool call: never run it, and never append a tool_use the
-    // conversation cannot answer (the next request would be rejected).
-    if (stop === "refusal") return finish("refused");
-    if (stop === "max_tokens" || stop === "model_context_window_exceeded") {
-      if (calls.length === 0) added.push({ role: "assistant", content: message.content });
-      return finish("truncated");
-    }
-
-    // The whole content goes back, thinking and fallback blocks included: the API checks they are unchanged.
-    added.push({ role: "assistant", content: message.content });
-    // Any tool_use appended must be answered, whatever the stop reason, or the next request is rejected.
-    if (calls.length === 0) {
-      if (stop === "pause_turn") continue;
-      return finish("done");
-    }
-
-    const batch = await runTools(calls, guards.steps);
-    added.push({ role: "user", content: batch.results });
-    if (signal.aborted) return finish("stopped");
-    if (batch.tripped) return trip(batch.tripped);
   }
 
   async function runTools(calls: ToolUseBlock[], step: number) {
@@ -153,7 +178,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const started = now();
       emit({ type: "tool.call", step, callId: call.id, tool: call.name, input: call.input });
       // After a stop, nothing else starts. Each call still gets a result, so the history stays valid.
-      if (signal.aborted) {
+      if (signal.aborted || guards.deadline()) {
         notRun(call, index, "the run was stopped", started);
         continue;
       }
@@ -174,7 +199,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       }
       const gated = await gate(policy, options.approver, { tool: tool.name, actionClass: tool.actionClass, input: parsed.data }, signal);
       emit({ type: "policy.decision", callId: call.id, tool: tool.name, actionClass: tool.actionClass, decision: gated.decision, result: gated.result });
-      if (gated.result === "stopped") {
+      if (gated.result === "stopped" || signal.aborted || guards.deadline()) {
         notRun(call, index, "the run was stopped", started);
         continue;
       }
@@ -198,7 +223,11 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     const toolSignal = AbortSignal.any([signal, timeout]);
     const aborted = whenAborted(toolSignal).then(() => { throw new Error("aborted"); });
     try {
-      const content = await Promise.race([Promise.resolve().then(() => tool.run(input, { signal: toolSignal })), aborted]);
+      const content = await Promise.race([Promise.resolve().then(() => {
+        toolSignal.throwIfAborted();
+        if (guards.deadline()) throw new Error("The run deadline expired.");
+        return tool.run(input, { signal: toolSignal });
+      }), aborted]);
       return { content, isError: false };
     } catch (error) {
       if (timeout.aborted && !signal.aborted) return { content: `Timed out after ${limits.toolTimeoutMs} ms.`, isError: true };

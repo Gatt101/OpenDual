@@ -24,7 +24,7 @@ export const DEFAULT_POLICY: Policy = {
 };
 
 export function decide(policy: Policy, tool: string, actionClass: ActionClass): Decision {
-  return policy.tools?.[tool] ?? policy.classes[actionClass];
+  return (policy.tools && Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined) ?? policy.classes[actionClass];
 }
 
 export type GateResult = "allowed" | "denied" | "approved" | "rejected" | "expired" | "stopped";
@@ -46,6 +46,6 @@ export async function gate(
   // An approver that throws, even synchronously, counts as a no.
   const asked = Promise.resolve().then(() => approver({ ...request, signal: both })).catch(() => false);
   const answer = await Promise.race([asked, whenAborted(both).then(() => "ended" as const)]);
-  if (answer === "ended") return { decision, result: signal.aborted ? "stopped" : "expired" };
+  if (answer === "ended" || both.aborted) return { decision, result: signal.aborted ? "stopped" : "expired" };
   return { decision, result: answer ? "approved" : "rejected" };
 }

@@ -7,6 +7,7 @@
     "./guards": "./src/guards.ts",
     "./loop": "./src/loop.ts",
     "./policy": "./src/policy.ts",
+    "./store": "./src/store.ts",
     "./tools": "./src/tools.ts",
     "./types": "./src/types.ts",
     "./providers/anthropic": "./src/providers/anthropic.ts",
@@ -14,6 +15,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@opendual/protocol": "workspace:*",
     "zod": "^4.6.7"
   }
 }
