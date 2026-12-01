@@ -23,16 +23,24 @@ Unlike traditional AI assistants that are limited to conversations, OpenDual aim
 
 ## Try the terminal demo
 
-The demo can tell you the local time and save a note after you approve the write. It uses Claude for model responses and stores notes and run logs locally in `.opendual/`.
+The demo can tell you the local time and save a note after you approve the write. It uses Claude for model responses and saves conversations, notes and run logs locally in `.opendual/`.
 
-With Node.js 24 or later, pnpm, and `ANTHROPIC_API_KEY` set in your environment, run these commands from the repository root.
+With Node.js 24 or later and pnpm, set `ANTHROPIC_API_KEY` in your environment and start OpenDual from the repository root.
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm host
+```
+
+Open a second terminal in the same directory to chat.
+
+```sh
 pnpm chat
 ```
 
 Try asking “What time is it?” or “Save a note to follow up tomorrow.”
+
+For a single-terminal demo, use `pnpm chat --direct` with `ANTHROPIC_API_KEY` set in that terminal.
 
 ## The Vision
 

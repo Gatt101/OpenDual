@@ -5,6 +5,9 @@
   "type": "module",
   "dependencies": {
     "@opendual/core": "workspace:*",
+    "@opendual/host": "workspace:*",
+    "@opendual/protocol": "workspace:*",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   }
 }
