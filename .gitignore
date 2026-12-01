@@ -1,0 +1,25 @@
+node_modules/
+.pnpm-store/
+/dist/
+/coverage/
+*.tsbuildinfo
+
+# Credentials and runtime data
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jsonl
+.opendual/
+
+# Local project instructions and planning
+/AGENTS.md
+/docs/engineering/
+/plans/
+/notes/
+/.agents/
+/.codex/
+/.aws/
+.omc/

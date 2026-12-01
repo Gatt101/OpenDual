@@ -1,18 +1,18 @@
-OpenDual
+# OpenDual
 
-One human. Two presences.
+**One human. Two presences.**
 
 Your open-source digital counterpart.
 
 "Building in Public" · "In Development"
 
-What is OpenDual?
+## What is OpenDual?
 
 OpenDual is an open-source personal AI agent designed to work with you, for you, and on your behalf.
 
 Unlike traditional AI assistants that are limited to conversations, OpenDual aims to extend your presence into everyday work — from executing tasks and managing workflows to actively participating in live meetings.
 
-What can you expect?
+## What can you expect?
 
 - Autonomous Execution — Delegate tasks and everyday workflows to your AI.
 - Live Meeting Participation — Have Dual join meetings alongside you or on your behalf, with permission.
@@ -21,13 +21,26 @@ What can you expect?
 - Personal Context — An assistant that understands your preferences and remembers relevant context.
 - Ownership & Control — Open-source, self-hostable and designed around your privacy.
 
-The Vision
+## Try the terminal demo
+
+The demo can tell you the local time and save a note after you approve the write. It uses Claude for model responses and stores notes and run logs locally in `.opendual/`.
+
+With Node.js 24 or later, pnpm, and `ANTHROPIC_API_KEY` set in your environment, run these commands from the repository root.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm chat
+```
+
+Try asking “What time is it?” or “Save a note to follow up tomorrow.”
+
+## The Vision
 
 Beyond a meeting assistant. Beyond a chatbot.
 
 OpenDual brings the autonomy of personal AI agents like OpenManus, OpenClaw and Hermes together with interactive meeting experiences like Claude Meetings — in one open-source digital counterpart.
 
-Status
+## Status
 
 OpenDual is currently in early development and is being built in public. The capabilities above describe the intended product experience.
 
