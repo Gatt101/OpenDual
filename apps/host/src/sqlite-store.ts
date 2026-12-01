@@ -1,0 +1,166 @@
+import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
+import type { Store, StoredMessage } from "@opendual/core/store";
+import type { MessageParam } from "@opendual/core/types";
+import type { Approval, Conversation, Run, Settings, StreamEvent } from "@opendual/protocol";
+import { migrations } from "./migrations.ts";
+
+type Row = Record<string, SQLOutputValue>;
+
+function decode<T>(row: Row): T {
+  return JSON.parse(String(row.body)) as T;
+}
+
+function optional<T>(row: Row | undefined): T | undefined {
+  return row && decode<T>(row);
+}
+
+export class SqliteStore implements Store {
+  private readonly db: DatabaseSync;
+
+  constructor(path: string) {
+    this.db = new DatabaseSync(path);
+    try {
+      this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
+      this.transaction(() => {
+        const version = Number(this.db.prepare("PRAGMA user_version").get()?.user_version);
+        if (version > migrations.length) throw new Error("The local database is newer than this host.");
+        for (const [index, migration] of migrations.entries()) {
+          if (index < version) continue;
+          this.db.exec(migration);
+          this.db.exec(`PRAGMA user_version = ${index + 1}`);
+        }
+      });
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  transaction<T>(write: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = write();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  listConversations(): Conversation[] {
+    return this.db.prepare("SELECT body FROM conversations ORDER BY rowid DESC").all().map(decode<Conversation>);
+  }
+
+  getConversation(id: string): Conversation | undefined {
+    return optional(this.db.prepare("SELECT body FROM conversations WHERE id = ?").get(id));
+  }
+
+  createConversation(conversation: Conversation): void {
+    this.db.prepare("INSERT INTO conversations (id, body) VALUES (?, ?)").run(conversation.id, JSON.stringify(conversation));
+  }
+
+  listRuns(conversationId: string): Run[] {
+    return this.db.prepare("SELECT body FROM runs WHERE conversation_id = ? ORDER BY rowid").all(conversationId).map(decode<Run>);
+  }
+
+  getRun(id: string): Run | undefined {
+    return optional(this.db.prepare("SELECT body FROM runs WHERE id = ?").get(id));
+  }
+
+  nextQueuedRun(conversationId: string): Run | undefined {
+    return optional(this.db.prepare(
+      "SELECT body FROM runs WHERE conversation_id = ? AND status = 'queued' ORDER BY rowid LIMIT 1",
+    ).get(conversationId));
+  }
+
+  unfinishedRuns(): Run[] {
+    return this.db.prepare("SELECT body FROM runs WHERE status IN ('queued', 'running') ORDER BY rowid").all().map(decode<Run>);
+  }
+
+  saveRun(run: Run): void {
+    this.db.prepare(`
+      INSERT INTO runs (id, conversation_id, status, body) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET status = excluded.status, body = excluded.body
+    `).run(run.id, run.conversationId, run.status, JSON.stringify(run));
+  }
+
+  listMessages(conversationId: string): StoredMessage[] {
+    return this.db.prepare(`
+      SELECT m.id, m.run_id, m.created_at, m.body
+      FROM messages m JOIN runs r ON r.id = m.run_id
+      WHERE r.conversation_id = ?
+      ORDER BY r.rowid, m.id
+    `).all(conversationId).map((row) => ({
+      id: Number(row.id), runId: String(row.run_id), createdAt: Number(row.created_at), message: decode<MessageParam>(row),
+    }));
+  }
+
+  modelHistory(runId: string): MessageParam[] {
+    // Keep queued messages out of earlier runs. A run without a model response stays visible in the transcript.
+    return this.db.prepare(`
+      SELECT m.body FROM messages m
+      JOIN runs r ON r.id = m.run_id
+      JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
+      WHERE r.id = current.id OR (
+        r.rowid < current.rowid AND r.status = 'finished'
+        AND EXISTS (SELECT 1 FROM messages WHERE run_id = r.id AND role = 'assistant')
+      )
+      ORDER BY r.rowid, m.id
+    `).all(runId).map(decode<MessageParam>);
+  }
+
+  appendMessage(runId: string, createdAt: number, message: MessageParam): void {
+    this.db.prepare("INSERT INTO messages (run_id, role, created_at, body) VALUES (?, ?, ?, ?)")
+      .run(runId, message.role, createdAt, JSON.stringify(message));
+  }
+
+  listApprovals(conversationId: string): Approval[] {
+    return this.db.prepare(`
+      SELECT a.body FROM approvals a JOIN runs r ON r.id = a.run_id WHERE r.conversation_id = ? ORDER BY a.rowid
+    `).all(conversationId).map(decode<Approval>);
+  }
+
+  getApproval(id: string): Approval | undefined {
+    return optional(this.db.prepare("SELECT body FROM approvals WHERE id = ?").get(id));
+  }
+
+  pendingApprovals(runId: string): Approval[] {
+    return this.db.prepare("SELECT body FROM approvals WHERE run_id = ? AND status = 'pending'").all(runId).map(decode<Approval>);
+  }
+
+  saveApproval(approval: Approval): void {
+    this.db.prepare(`
+      INSERT INTO approvals (id, run_id, status, body) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET status = excluded.status, body = excluded.body
+    `).run(approval.id, approval.runId, approval.status, JSON.stringify(approval));
+  }
+
+  appendEvent(event: Omit<StreamEvent, "seq">): StreamEvent {
+    const result = this.db.prepare("INSERT INTO events (conversation_id, run_id, body) VALUES (?, ?, ?)")
+      .run(event.conversationId, event.runId, JSON.stringify(event));
+    return { ...event, seq: Number(result.lastInsertRowid) };
+  }
+
+  listEvents(conversationId: string, after: number, limit: number, runId?: string): StreamEvent[] {
+    const rows = runId === undefined
+      ? this.db.prepare("SELECT seq, body FROM events WHERE conversation_id = ? AND seq > ? ORDER BY seq LIMIT ?")
+        .all(conversationId, after, limit)
+      : this.db.prepare("SELECT seq, body FROM events WHERE run_id = ? AND conversation_id = ? AND seq > ? ORDER BY seq LIMIT ?")
+        .all(runId, conversationId, after, limit);
+    return rows.map((row) => ({ ...decode<Omit<StreamEvent, "seq">>(row), seq: Number(row.seq) }));
+  }
+
+  getSettings(): Settings | undefined {
+    return optional(this.db.prepare("SELECT body FROM settings WHERE id = 1").get());
+  }
+
+  saveSettings(settings: Settings): void {
+    this.db.prepare("INSERT INTO settings (id, body) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body")
+      .run(JSON.stringify(settings));
+  }
+}

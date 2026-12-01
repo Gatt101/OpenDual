@@ -1,0 +1,13 @@
+{
+  "name": "@opendual/host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./private-data": "./src/private-data.ts"
+  },
+  "dependencies": {
+    "@opendual/core": "workspace:*",
+    "@opendual/protocol": "workspace:*"
+  }
+}

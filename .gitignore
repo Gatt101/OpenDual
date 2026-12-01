@@ -13,13 +13,24 @@ coverage/
 *.pfx
 *.jsonl
 .opendual/
+host-token
+host.sqlite*
+host-lock.sqlite*
+notes.md
 
 # Local project instructions and planning
-/AGENTS.md
+AGENTS.md
+CLAUDE.md
 /docs/engineering/
 /plans/
 /notes/
+/prompts/
+/personal/
 /.agents/
 /.codex/
+/.claude/
+/.prompts/
+/.github/agents/
+/.github/prompts/
 /.aws/
 .omc/
