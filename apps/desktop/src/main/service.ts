@@ -1,0 +1,66 @@
+import {
+  approvalDecisionSchema, approvalSchema, approvalsSchema, conversationSchema, conversationsSchema,
+  createConversationSchema, idSchema, messagesSchema, runSchema, runsSchema, sendMessageSchema, settingsSchema,
+} from "@opendual/protocol";
+import { z } from "zod";
+import type { Credentials } from "./credentials.ts";
+import type { Supervisor } from "./supervisor.ts";
+
+const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
+
+export function hostService(supervisor: Supervisor, credentials: Credentials) {
+  let keyUpdate: Promise<unknown> = Promise.resolve();
+  return {
+    async list() {
+      return (await supervisor.client()).request("/v1/conversations", conversationsSchema);
+    },
+    async create(title: unknown) {
+      return (await supervisor.client()).request("/v1/conversations", conversationSchema, createConversationSchema.parse({ title }));
+    },
+    async conversation(id: unknown) {
+      const base = `/v1/conversations/${idSchema.parse(id)}`;
+      const client = await supervisor.client();
+      const [messages, runs, approvals] = await Promise.all([
+        client.request(base + "/messages", messagesSchema),
+        client.request(base + "/runs", runsSchema),
+        client.request(base + "/approvals", approvalsSchema),
+      ]);
+      return { messages, runs, approvals };
+    },
+    async send(id: unknown, text: unknown) {
+      const path = `/v1/conversations/${idSchema.parse(id)}/messages`;
+      return (await supervisor.client()).request(path, runSchema, sendMessageSchema.parse({ text }));
+    },
+    async stop(id: unknown) {
+      return (await supervisor.client()).request(`/v1/runs/${idSchema.parse(id)}/stop`, runSchema, {});
+    },
+    async decide(id: unknown, decision: unknown) {
+      const path = `/v1/approvals/${idSchema.parse(id)}/decision`;
+      return (await supervisor.client()).request(path, approvalSchema, approvalDecisionSchema.parse({ decision }));
+    },
+    async settings() {
+      return (await supervisor.client()).request("/v1/settings", settingsSchema);
+    },
+    credential() {
+      return credentials.info();
+    },
+    async saveSettings(input: unknown) {
+      const value = settingsSchema.parse(input);
+      return (await supervisor.client()).request("/v1/settings", settingsSchema, value, "PUT");
+    },
+    async saveKey(input: unknown) {
+      // Zod errors for the password field are replaced with a fixed message before IPC sees them.
+      const result = secretSchema.safeParse(input);
+      if (!result.success) throw new Error("Use a nonempty API key without spaces.");
+      const update = keyUpdate.then(async () => {
+        await credentials.save(result.data);
+        await supervisor.restart();
+        return credentials.info();
+      });
+      keyUpdate = update.catch(() => {});
+      return update;
+    },
+  };
+}
+
+export type HostService = ReturnType<typeof hostService>;

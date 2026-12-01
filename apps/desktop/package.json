@@ -1,0 +1,36 @@
+{
+  "name": "@opendual/desktop",
+  "productName": "OpenDual",
+  "version": "0.0.1",
+  "description": "OpenDual desktop",
+  "author": "OpenDual contributors",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/shell/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "pnpm build && electron .",
+    "smoke": "pnpm build && electron . --smoke-test"
+  },
+  "devDependencies": {
+    "@fontsource-variable/dm-sans": "5.3.0",
+    "@fontsource/instrument-serif": "5.3.0",
+    "@opendual/core": "workspace:*",
+    "@opendual/host": "workspace:*",
+    "@opendual/host-client": "workspace:*",
+    "@opendual/protocol": "workspace:*",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.0",
+    "zod": "^4.6.7"
+  }
+}

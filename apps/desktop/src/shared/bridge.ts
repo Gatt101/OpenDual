@@ -1,0 +1,49 @@
+import type { Approval, ApprovalDecision, Conversation, Run, Settings, StreamEvent, TranscriptMessage } from "@opendual/protocol";
+
+export interface ConversationState {
+  messages: TranscriptMessage[];
+  runs: Run[];
+  approvals: Approval[];
+}
+
+export interface CredentialState {
+  source: "stored" | "environment" | "missing";
+  available: boolean;
+}
+
+export type FeedState = "connecting" | "live" | "reconnecting";
+export interface FeedStatus { conversationId: string; state: FeedState }
+
+export interface DesktopApi {
+  list(): Promise<Conversation[]>;
+  create(title: string): Promise<Conversation>;
+  conversation(id: string): Promise<ConversationState>;
+  send(id: string, text: string): Promise<Run>;
+  stop(id: string): Promise<Run>;
+  decide(id: string, decision: ApprovalDecision): Promise<Approval>;
+  settings(): Promise<Settings>;
+  credential(): Promise<CredentialState>;
+  saveSettings(value: Settings): Promise<Settings>;
+  saveKey(value: string | null): Promise<CredentialState>;
+  watch(conversationId: string | null): Promise<void>;
+  onEvent(listener: (event: StreamEvent) => void): () => void;
+  onStatus(listener: (status: FeedStatus) => void): () => void;
+  ready(): void;
+}
+
+export const channels = {
+  list: "opendual:list",
+  create: "opendual:create",
+  conversation: "opendual:conversation",
+  send: "opendual:send",
+  stop: "opendual:stop",
+  decide: "opendual:decide",
+  settings: "opendual:settings",
+  credential: "opendual:credential",
+  saveSettings: "opendual:save-settings",
+  saveKey: "opendual:save-key",
+  watch: "opendual:watch",
+  event: "opendual:event",
+  status: "opendual:feed-status",
+  ready: "opendual:ready",
+} as const;

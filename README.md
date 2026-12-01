@@ -21,6 +21,10 @@ Unlike traditional AI assistants that are limited to conversations, OpenDual aim
 - Personal Context — An assistant that understands your preferences and remembers relevant context.
 - Ownership & Control — Open-source, self-hostable and designed around your privacy.
 
+## Try the Windows desktop app
+
+With Node.js 24 or later and pnpm installed, run `pnpm install --frozen-lockfile` and `pnpm desktop` from the repository root. Open Settings to save your Anthropic API key. You can chat, approve a note write, and see the tool calls and decisions in the run timeline.
+
 ## Try the terminal demo
 
 The demo can tell you the local time and save a note after you approve the write. It uses Claude for model responses and saves conversations, notes and run logs locally in `.opendual/`.

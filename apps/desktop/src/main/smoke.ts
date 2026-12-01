@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { on } from "node:events";
+import { readFileSync } from "node:fs";
+import { streamEventSchema } from "@opendual/protocol";
+import type { HostService } from "./service.ts";
+import type { Supervisor } from "./supervisor.ts";
+
+/** Uses the bundled window and the real host without calling a live model. */
+export async function desktopSmoke(service: HostService, host: Supervisor, credentialPath: string): Promise<void> {
+  const conversation = await service.create("Desktop smoke fixture");
+  const socket = await (await host.client()).stream({ conversationId: conversation.id });
+  const events = on(socket, "message", { close: ["close"], signal: AbortSignal.timeout(14_000) });
+  try {
+    const initial = await service.send(conversation.id, "Say hello.");
+    const write = await service.send(conversation.id, "Save a note.");
+    let greeted = false;
+    let approved = false;
+    let completed = false;
+    for await (const [raw] of events) {
+      const event = streamEventSchema.parse(JSON.parse(String(raw)));
+      if (event.runId === initial.id && event.data.type === "text.delta" && event.data.delta === "I can help.") greeted = true;
+      if (event.runId === write.id && event.data.type === "approval.updated" && event.data.approval.status === "pending") {
+        const approval = await service.decide(event.data.approval.id, "approve");
+        assert.equal(approval.status, "approved");
+        approved = true;
+      }
+      if (event.runId === write.id && event.data.type === "run.updated" && event.data.run.status === "finished") {
+        assert.equal(event.data.run.outcome, "done");
+        completed = true;
+        break;
+      }
+    }
+    assert.ok(greeted && approved && completed);
+    const state = await service.conversation(conversation.id);
+    assert.ok(state.messages.some((message) => message.role === "assistant" && message.text === "Note saved."));
+    const settings = await service.settings();
+    assert.equal((await service.saveSettings({ ...settings, effort: "low" })).effort, "low");
+    if (process.platform === "win32") {
+      assert.equal((await service.credential()).available, true);
+      const dummy = "desktop-smoke-credential";
+      assert.equal((await service.saveKey(dummy)).source, "stored");
+      assert.ok(!readFileSync(credentialPath).includes(dummy));
+      assert.equal((await service.settings()).effort, "low");
+    }
+  } finally {
+    socket.close();
+  }
+}

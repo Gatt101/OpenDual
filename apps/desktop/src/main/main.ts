@@ -1,0 +1,124 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { app, BrowserWindow, ipcMain, Menu, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { idSchema } from "@opendual/protocol";
+import { channels } from "../shared/bridge.ts";
+import { Credentials } from "./credentials.ts";
+import { Feed } from "./feed.ts";
+import { hostService } from "./service.ts";
+import { desktopSmoke } from "./smoke.ts";
+import { Supervisor } from "./supervisor.ts";
+
+const smoke = process.argv.includes("--smoke-test");
+const smokeDir = smoke ? mkdtempSync(join(tmpdir(), "opendual-desktop-smoke-")) : undefined;
+if (smokeDir) app.setPath("userData", smokeDir);
+app.setAppUserModelId("si.opendual.desktop");
+const mainFile = join(__dirname, "../renderer/index.html");
+const mainUrl = pathToFileURL(mainFile).href;
+
+async function start() {
+  await app.whenReady();
+  Menu.setApplicationMenu(null);
+  const window = new BrowserWindow({
+    width: 1240, height: 820, minWidth: 760, minHeight: 590, show: false,
+    title: "OpenDual", backgroundColor: "#f6f3eb",
+    webPreferences: {
+      preload: join(__dirname, "preload.cjs"),
+      contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
+    },
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  window.webContents.on("will-frame-navigate", (event) => event.preventDefault());
+  window.webContents.on("will-redirect", (event) => event.preventDefault());
+  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  window.webContents.session.setPermissionCheckHandler(() => false);
+
+  const data = app.getPath("userData");
+  const credentialPath = join(data, "anthropic-key.bin");
+  const credentials = new Credentials(credentialPath);
+  const host = new Supervisor(join(data, "host-data"), join(__dirname, "host.cjs"), credentials, smoke);
+  const feed = new Feed(host, window.webContents);
+  const service = hostService(host, credentials);
+  const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) =>
+    !window.isDestroyed() && event.sender === window.webContents
+    && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === mainUrl;
+  const handlers: Record<string, (...args: unknown[]) => unknown> = {
+    [channels.list]: service.list, [channels.create]: service.create,
+    [channels.conversation]: service.conversation, [channels.send]: service.send,
+    [channels.stop]: service.stop, [channels.decide]: service.decide,
+    [channels.settings]: service.settings, [channels.credential]: service.credential, [channels.saveSettings]: service.saveSettings,
+    [channels.saveKey]: service.saveKey,
+    [channels.watch]: (id) => feed.watch(id === null ? null : idSchema.parse(id)),
+  };
+  for (const [channel, handle] of Object.entries(handlers)) {
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      if (!trusted(event)) throw new Error("OpenDual rejected an untrusted request.");
+      return handle(...args);
+    });
+  }
+
+  let shuttingDown = false;
+  const shutdown = async () => {
+    feed.close();
+    await host.close();
+  };
+  if (!smoke) {
+    app.on("second-instance", () => {
+      if (window.isDestroyed()) return;
+      if (window.isMinimized()) window.restore();
+      window.focus();
+    });
+    app.on("before-quit", (event) => {
+      if (shuttingDown) return;
+      event.preventDefault();
+      shuttingDown = true;
+      void shutdown().then(() => app.quit(), () => app.exit(1));
+    });
+    window.once("ready-to-show", () => window.show());
+    window.on("closed", () => app.quit());
+  }
+
+  let ready: (() => void) | undefined;
+  const rendererReady = new Promise<void>((resolve) => { ready = resolve; });
+  ipcMain.on(channels.ready, (event) => { if (trusted(event)) ready?.(); });
+  if (smoke) {
+    try {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          window.loadFile(mainFile).then(() => rendererReady),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Desktop renderer did not start.")), 15_000); }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+      await desktopSmoke(service, host, credentialPath);
+      console.log("OpenDual desktop smoke passed.");
+    } finally {
+      await shutdown();
+      window.destroy();
+    }
+    return;
+  }
+  void host.client().catch(() => {});
+  await window.loadFile(mainFile);
+}
+
+if (smoke || app.requestSingleInstanceLock()) {
+  void start().then(() => {
+    if (smoke) app.exit(0);
+  }).catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : "OpenDual could not start.");
+    app.exit(1);
+  });
+} else {
+  app.quit();
+}
+if (smokeDir) {
+  app.on("quit", () => {
+    try { rmSync(smokeDir, { recursive: true, force: true }); } catch { /* Chromium may still be releasing temporary files. */ }
+  });
+}

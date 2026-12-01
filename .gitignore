@@ -16,6 +16,7 @@ coverage/
 host-token
 host.sqlite*
 host-lock.sqlite*
+anthropic-key.bin*
 notes.md
 
 # Local project instructions and planning

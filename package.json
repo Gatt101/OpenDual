@@ -12,6 +12,8 @@
   "scripts": {
     "chat": "node apps/cli/src/cli.ts",
     "host": "node apps/host/src/main.ts",
+    "desktop": "pnpm --filter @opendual/desktop start",
+    "desktop:smoke": "pnpm --filter @opendual/desktop smoke",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "oxlint --deny-warnings packages apps"
