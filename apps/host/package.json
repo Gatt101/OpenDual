@@ -4,10 +4,15 @@
   "private": true,
   "type": "module",
   "exports": {
+    ".": "./src/host.ts",
+    "./config": "./src/config.ts",
+    "./demo": "./src/demo.ts",
     "./private-data": "./src/private-data.ts"
   },
   "dependencies": {
     "@opendual/core": "workspace:*",
-    "@opendual/protocol": "workspace:*"
+    "@opendual/protocol": "workspace:*",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
   }
 }

@@ -1,0 +1,339 @@
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { once } from "node:events";
+import { writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL } from "@opendual/core/providers/anthropic";
+import { DEFAULT_POLICY } from "@opendual/core/policy";
+import type { Tool } from "@opendual/core/tools";
+import type { Provider } from "@opendual/core/types";
+import {
+  approvalDecisionSchema, createConversationSchema, cursorSchema, hostNonceSchema, idSchema, sendMessageSchema, settingsSchema,
+  type Settings, type StreamEvent, type TranscriptMessage,
+} from "@opendual/protocol";
+import { WebSocket, WebSocketServer } from "ws";
+import type { ZodType } from "zod";
+import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, tokenPath } from "./config.ts";
+import { DEMO_SYSTEM, demoTools } from "./demo.ts";
+import { prepareDataDirectory } from "./private-data.ts";
+import { RunManager } from "./run-manager.ts";
+import { SqliteStore } from "./sqlite-store.ts";
+
+export interface HostOptions {
+  dataDir: string;
+  port?: number;
+  provider?: Provider;
+  system?: string;
+  tools?: readonly Tool[];
+  initialSettings?: Settings;
+}
+
+export interface OpenDualHost {
+  url: string;
+  close(): Promise<void>;
+}
+
+interface Subscription {
+  conversationId: string;
+  runId?: string;
+  cursor: number;
+}
+
+class RequestError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function validate<T>(schema: ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new RequestError(400, "Invalid request.");
+  return parsed.data;
+}
+
+function found<T>(value: T | undefined): T {
+  if (value === undefined) throw new RequestError(404, "Not found.");
+  return value;
+}
+
+function respond(response: ServerResponse, status: number, value: unknown): void {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  response.end(JSON.stringify(value));
+}
+
+async function readJson<T>(request: IncomingMessage, schema: ZodType<T>): Promise<T> {
+  if (request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+    throw new RequestError(415, "Expected a JSON request.");
+  }
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+    bytes += chunk.length;
+    if (bytes > 96 * 1024) throw new RequestError(413, "Request body is too large.");
+    chunks.push(chunk);
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new RequestError(400, "Invalid JSON.");
+  }
+  return validate(schema, value);
+}
+
+function loadToken(dataDir: string): string {
+  try {
+    return readToken(dataDir);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+    const token = randomBytes(32).toString("base64url");
+    writeFileSync(tokenPath(dataDir), `${token}\n`, { flag: "wx", mode: 0o600 });
+    return token;
+  }
+}
+
+export async function startHost(options: HostOptions): Promise<OpenDualHost> {
+  prepareDataDirectory(options.dataDir);
+  // A separate SQLite lock protects the data directory for the life of the host, including after a crash.
+  const lease = new DatabaseSync(join(options.dataDir, "host-lock.sqlite"));
+  try {
+    lease.exec("BEGIN EXCLUSIVE");
+  } catch (cause) {
+    lease.close();
+    throw new Error("Could not lock the OpenDual data directory. Check whether another host is running.", { cause });
+  }
+
+  let store: SqliteStore | undefined;
+  try {
+    const token = loadToken(options.dataDir);
+    store = new SqliteStore(join(options.dataDir, "host.sqlite"));
+    return await listen(options, token, store, () => {
+      try {
+        store?.close();
+      } finally {
+        lease.close();
+      }
+    });
+  } catch (error) {
+    try {
+      store?.close();
+    } finally {
+      lease.close();
+    }
+    throw error;
+  }
+}
+
+async function listen(options: HostOptions, token: string, store: SqliteStore, closeStorage: () => void): Promise<OpenDualHost> {
+  const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
+  const subscribers = new Map<WebSocket, Subscription>();
+  const auth = Buffer.from(`Bearer ${token}`);
+  const defaults = options.initialSettings ?? {
+    model: DEFAULT_ANTHROPIC_MODEL, effort: "high", policy: DEFAULT_POLICY,
+  } satisfies Settings;
+  const settings = () => store.getSettings() ?? defaults;
+  let selected: { model: string; effort: Settings["effort"]; provider: Provider } | undefined;
+  const manager = new RunManager({
+    store, settings, system: options.system ?? DEMO_SYSTEM, tools: options.tools ?? demoTools(options.dataDir),
+    provider: ({ model, effort }) => {
+      if (options.provider) return options.provider;
+      if (!selected || selected.model !== model || selected.effort !== effort) {
+        selected = { model, effort, provider: anthropicProvider({ model, effort }) };
+      }
+      return selected.provider;
+    },
+    publish: (event) => {
+      for (const [socket, subscription] of subscribers) {
+        if (event.conversationId === subscription.conversationId && event.seq > subscription.cursor
+          && (!subscription.runId || event.runId === subscription.runId) && send(socket, event)) {
+          subscription.cursor = event.seq;
+        }
+      }
+    },
+  });
+  const server = createServer({ headersTimeout: 10_000, requestTimeout: 30_000 }, (request, response) => {
+    void route(request, response).catch((error: unknown) => {
+      if (response.destroyed) return;
+      if (response.headersSent) {
+        response.destroy();
+        return;
+      }
+      request.resume();
+      if (error instanceof RequestError) respond(response, error.status, { error: error.message });
+      else respond(response, 500, { error: "The host could not complete the request." });
+    });
+  });
+  let port: number;
+  function checkedUrl(request: IncomingMessage): URL {
+    const host = request.headers.host?.toLowerCase();
+    const loopback = [LOOPBACK, "localhost", "[::1]"];
+    if (request.headersDistinct.host?.length !== 1 || !host
+      || !loopback.some((address) => host === address || host === `${address}:${port}`)) {
+      throw new RequestError(403, "Expected a loopback Host header.");
+    }
+    if (!request.url?.startsWith("/") || request.url.startsWith("//") || request.url.includes("\\")) {
+      throw new RequestError(400, "Invalid request target.");
+    }
+    return new URL(request.url, `http://${LOOPBACK}`);
+  }
+
+  function requireAuth(request: IncomingMessage): void {
+    const supplied = Buffer.from(request.headers.authorization ?? "");
+    if (supplied.length !== auth.length || !timingSafeEqual(auth, supplied)) {
+      throw new RequestError(401, "Authentication required.");
+    }
+  }
+
+  async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const url = checkedUrl(request);
+    if (request.method === "GET" && url.pathname === "/v1/identity") {
+      const nonce = validate(hostNonceSchema, url.searchParams.get("nonce"));
+      return respond(response, 200, { proof: hostIdentityProof(token, port, nonce) });
+    }
+    requireAuth(request);
+    const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
+    if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
+    const method = request.method;
+    if (collection === "conversations" && id === undefined) {
+      if (method === "GET") return respond(response, 200, store.listConversations());
+      if (method === "POST") {
+        const { title } = await readJson(request, createConversationSchema);
+        const conversation = { id: randomUUID(), title, createdAt: Date.now() };
+        store.createConversation(conversation);
+        return respond(response, 201, conversation);
+      }
+    }
+    if (collection === "conversations" && id && idSchema.safeParse(id).success) {
+      const conversation = found(store.getConversation(id));
+      if (method === "GET" && action === undefined) return respond(response, 200, conversation);
+      if (action === "messages" && method === "GET") {
+        const messages: TranscriptMessage[] = store.listMessages(id).flatMap(({ id: messageId, runId, createdAt, message }) => {
+          if (message.role === "system") return [];
+          const text = typeof message.content === "string" ? message.content :
+            message.content?.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
+          return text ? [{ id: messageId, conversationId: id, runId, role: message.role, text, createdAt }] : [];
+        });
+        return respond(response, 200, messages);
+      }
+      if (action === "messages" && method === "POST") {
+        const { text } = await readJson(request, sendMessageSchema);
+        const run = manager.enqueue(id, text);
+        if (!run) throw new RequestError(503, "The host cannot start new runs.");
+        return respond(response, 202, run);
+      }
+      if (action === "runs" && method === "GET") return respond(response, 200, store.listRuns(id));
+      if (action === "approvals" && method === "GET") return respond(response, 200, store.listApprovals(id));
+    }
+    if (collection === "runs" && id && idSchema.safeParse(id).success) {
+      if (method === "GET" && action === undefined) return respond(response, 200, found(store.getRun(id)));
+      if (method === "POST" && action === "stop") {
+        manager.stop(found(store.getRun(id)));
+        return respond(response, 202, found(store.getRun(id)));
+      }
+    }
+    if (collection === "approvals" && id && idSchema.safeParse(id).success) {
+      if (method === "GET" && action === undefined) return respond(response, 200, found(store.getApproval(id)));
+      if (method === "POST" && action === "decision") {
+        const { decision } = await readJson(request, approvalDecisionSchema);
+        const approval = manager.answer(found(store.getApproval(id)), decision);
+        if (!approval) throw new RequestError(409, "This approval is no longer pending.");
+        return respond(response, 200, approval);
+      }
+    }
+    if (collection === "settings" && id === undefined) {
+      if (method === "GET") return respond(response, 200, settings());
+      if (method === "PUT") {
+        const updated = await readJson(request, settingsSchema);
+        store.saveSettings(updated);
+        return respond(response, 200, updated);
+      }
+    }
+    throw new RequestError(404, "Not found.");
+  }
+
+  server.on("upgrade", (request, socket, head) => {
+    socket.on("error", () => socket.destroy());
+    try {
+      const url = checkedUrl(request);
+      requireAuth(request);
+      if (url.pathname !== "/v1/stream") throw new RequestError(404, "Not found.");
+      const conversationId = validate(idSchema, url.searchParams.get("conversationId"));
+      found(store.getConversation(conversationId));
+      const runId = url.searchParams.get("runId") ?? undefined;
+      if (runId !== undefined && store.getRun(validate(idSchema, runId))?.conversationId !== conversationId) {
+        throw new RequestError(404, "Not found.");
+      }
+      const rawCursor = url.searchParams.get("after") ?? "0";
+      if (!/^\d+$/.test(rawCursor)) throw new RequestError(400, "Invalid replay cursor.");
+      const after = validate(cursorSchema, Number(rawCursor));
+      wsServer.handleUpgrade(request, socket, head, (client) => {
+        client.on("error", () => client.terminate());
+        client.on("close", () => subscribers.delete(client));
+        client.on("message", () => client.close(1008, "Use HTTP for commands"));
+        try {
+          let cursor = after;
+          // Replay and register without yielding so a live event cannot fall between them.
+          for (;;) {
+            const page = store.listEvents(conversationId, cursor, 100, runId);
+            for (const event of page) {
+              if (!send(client, event)) return;
+              cursor = event.seq;
+            }
+            if (page.length < 100) break;
+          }
+          subscribers.set(client, { conversationId, runId, cursor });
+        } catch {
+          client.terminate();
+        }
+      });
+    } catch (error) {
+      const status = error instanceof RequestError ? error.status : 500;
+      socket.end(`HTTP/1.1 ${status} Request rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    }
+  });
+
+  try {
+    const listening = once(server, "listening");
+    server.listen(options.port ?? DEFAULT_PORT, LOOPBACK);
+    await listening;
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Expected a loopback TCP listener.");
+    port = address.port;
+    manager.start();
+  } catch (error) {
+    server.close();
+    server.closeAllConnections();
+    wsServer.close();
+    await manager.close();
+    throw error;
+  }
+  let closing: Promise<void> | undefined;
+  return {
+    url: `http://${LOOPBACK}:${port}`,
+    close: () => closing ??= (async () => {
+      const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
+      for (const client of wsServer.clients) client.terminate();
+      server.closeAllConnections();
+      wsServer.close();
+      try {
+        await Promise.all([stopped, manager.close()]);
+      } finally {
+        closeStorage();
+      }
+    })(),
+  };
+}
+
+function send(socket: WebSocket, event: StreamEvent): boolean {
+  if (socket.readyState !== WebSocket.OPEN) return false;
+  const data = JSON.stringify(event);
+  if (socket.bufferedAmount + Buffer.byteLength(data) > 4 * 1024 * 1024) {
+    socket.terminate();
+    return false;
+  }
+  socket.send(data);
+  return true;
+}

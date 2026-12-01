@@ -1,0 +1,254 @@
+import { randomUUID } from "node:crypto";
+import { on } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_POLICY } from "@opendual/core/policy";
+import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
+import { defineTool } from "@opendual/core/tools";
+import {
+  approvalSchema, approvalsSchema, conversationSchema, conversationsSchema, messagesSchema,
+  runSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
+} from "@opendual/protocol";
+import { afterEach, expect, it, vi } from "vitest";
+import { WebSocket } from "ws";
+import { z, type ZodType } from "zod";
+import { readToken } from "../src/config.ts";
+import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
+import { SqliteStore } from "../src/sqlite-store.ts";
+
+const hosts: OpenDualHost[] = [];
+const dirs: string[] = [];
+const sockets: WebSocket[] = [];
+
+afterEach(async () => {
+  for (const socket of sockets.splice(0)) socket.terminate();
+  for (const host of hosts.splice(0).reverse()) await host.close();
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+async function directory(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "opendual-host-"));
+  dirs.push(dir);
+  return dir;
+}
+
+async function fixture(options: Omit<HostOptions, "port" | "dataDir">, dataDir?: string) {
+  dataDir ??= await directory();
+  const host = await startHost({ ...options, dataDir, port: 0 });
+  hosts.push(host);
+  const token = readToken(dataDir);
+  const auth = { Authorization: `Bearer ${token}` };
+  async function raw(path: string, method = "GET", body?: object): Promise<Response> {
+    return fetch(host.url + path, {
+      method, body: body && JSON.stringify(body), signal: AbortSignal.timeout(4000),
+      headers: body ? { ...auth, "Content-Type": "application/json" } : auth,
+    });
+  }
+  async function json<T>(path: string, schema: ZodType<T>, method = "GET", body?: object): Promise<T> {
+    const response = await raw(path, method, body);
+    const data: unknown = await response.json();
+    expect(response.ok, JSON.stringify(data)).toBe(true);
+    return schema.parse(data);
+  }
+  const create = (title = "Test conversation") => json("/v1/conversations", conversationSchema, "POST", { title });
+  const send = (id: string, text: string) => json(`/v1/conversations/${id}/messages`, runSchema, "POST", { text });
+  function stream(conversationId: string, after = 0) {
+    const url = new URL("/v1/stream", host.url);
+    url.protocol = "ws:";
+    url.search = new URLSearchParams({ conversationId, after: String(after) }).toString();
+    const socket = new WebSocket(url, { headers: auth });
+    sockets.push(socket);
+    const events = on(socket, "message", { close: ["close"], signal: AbortSignal.timeout(4000) });
+    const received: StreamEvent[] = [];
+    async function until(predicate: (event: StreamEvent) => boolean): Promise<StreamEvent> {
+      for (;;) {
+        const item = await events.next();
+        if (item.done) throw new Error("WebSocket closed before the expected event.");
+        const event = streamEventSchema.parse(JSON.parse(String(item.value[0])));
+        received.push(event);
+        if (predicate(event)) return event;
+      }
+    }
+    return { until, received };
+  }
+  return { host, dataDir, token, raw, json, create, send, stream };
+}
+
+function testTool(run = vi.fn(() => "Saved.")) {
+  return { run, tool: defineTool({
+    name: "save", description: "Save a test value.", actionClass: "write",
+    input: z.object({ text: z.string() }), run,
+  }) };
+}
+
+const finished = (runId: string) => (event: StreamEvent) =>
+  event.runId === runId && event.data.type === "run.updated" && event.data.run.status === "finished";
+
+it("streams, persists, and replays an approval and completed run over HTTP and WebSocket", async () => {
+  const { tool, run: save } = testTool();
+  const app = await fixture({ tools: [tool], provider: scriptedProvider([
+    call({ name: "save", input: { text: "test value" } }), say("Saved the value."),
+  ]) });
+  const conversation = await app.create();
+  const ws = app.stream(conversation.id);
+  const run = await app.send(conversation.id, "Save a value.");
+  const pending = await ws.until((event) => event.data.type === "approval.updated" && event.data.approval.status === "pending");
+  if (pending.data.type !== "approval.updated") throw new Error("Expected an approval.");
+  const approvalId = pending.data.approval.id;
+  expect(save).not.toHaveBeenCalled();
+  expect(await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema)).toEqual([pending.data.approval]);
+  const approved = await app.json(`/v1/approvals/${approvalId}/decision`, approvalSchema, "POST", { decision: "approve" });
+  expect(approved.status).toBe("approved");
+  const terminal = await ws.until(finished(run.id));
+  expect(terminal.data).toMatchObject({ type: "run.updated", run: { outcome: "done" } });
+  expect(await app.json(`/v1/runs/${run.id}`, runSchema)).toMatchObject({ status: "finished", outcome: "done" });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(ws.received.map((event) => event.data)).toContainEqual({ type: "text.delta", delta: "Saved the value." });
+  expect(ws.received.some((event) => event.data.type === "harness.event" && event.data.event.runId === run.id)).toBe(true);
+  const replay = app.stream(conversation.id, pending.seq);
+  await replay.until(finished(run.id));
+  expect(replay.received).toEqual(ws.received.filter((event) => event.seq > pending.seq));
+  expect(await app.json(`/v1/conversations/${conversation.id}/messages`, messagesSchema)).toMatchObject([
+    { role: "user", text: "Save a value." }, { role: "assistant", text: "Saved the value." },
+  ]);
+  const duplicate = await app.raw(`/v1/approvals/${approvalId}/decision`, "POST", { decision: "reject" });
+  expect(duplicate.status).toBe(409);
+});
+
+it("keeps transcripts, model history, settings, and the token across restarts", async () => {
+  const first = await fixture({ provider: scriptedProvider([say("First answer")]) });
+  const conversation = await first.create("Persistent");
+  const original = await first.send(conversation.id, "First message");
+  await first.stream(conversation.id).until(finished(original.id));
+  const settings = await first.json("/v1/settings", settingsSchema);
+  await first.json("/v1/settings", settingsSchema, "PUT", { ...settings, effort: "low" });
+  await first.host.close();
+
+  const provider = scriptedProvider([say("Second answer")]);
+  const second = await fixture({ provider }, first.dataDir);
+  expect(second.token).toBe(first.token);
+  expect(await second.json("/v1/settings", settingsSchema)).toEqual({ ...settings, effort: "low" });
+  expect(await second.json("/v1/conversations", conversationsSchema)).toEqual([conversation]);
+  expect(await second.json(`/v1/conversations/${conversation.id}/messages`, messagesSchema)).toMatchObject([
+    { text: "First message" }, { text: "First answer" },
+  ]);
+  const later = await second.send(conversation.id, "Second message");
+  const replay = second.stream(conversation.id);
+  await replay.until(finished(later.id));
+  expect(replay.received.some(finished(original.id))).toBe(true);
+  expect(provider.requests[0]?.messages).toMatchObject([
+    { role: "user", content: "First message" }, { role: "assistant" }, { role: "user", content: "Second message" },
+  ]);
+});
+
+it("requires loopback Host and bearer authentication on HTTP and WebSocket", async () => {
+  const app = await fixture({ provider: scriptedProvider([]) });
+  const conversation = await app.create();
+  expect(new URL(app.host.url).hostname).toBe("127.0.0.1");
+  const unauthorized = await fetch(app.host.url + "/v1/conversations", { signal: AbortSignal.timeout(4000) });
+  expect(unauthorized.status).toBe(401);
+  expect(unauthorized.headers.get("access-control-allow-origin")).toBeNull();
+  const status = await new Promise<number | undefined>((resolve, reject) => {
+    const req = request(app.host.url + "/v1/conversations", {
+      headers: { Host: "example.invalid", Authorization: `Bearer ${app.token}` },
+    }, (response) => { response.resume(); resolve(response.statusCode); });
+    req.on("error", reject);
+    req.end();
+  });
+  expect(status).toBe(403);
+
+  const wsUrl = app.host.url.replace("http:", "ws:") + `/v1/stream?conversationId=${conversation.id}`;
+  for (const [headers, code] of [
+    [{}, 401],
+    [{ Host: "example.invalid", Authorization: `Bearer ${app.token}` }, 403],
+  ] as const) {
+    const denied = new WebSocket(wsUrl, { headers, handshakeTimeout: 2000 });
+    const message = await new Promise<string>((resolve) => denied.once("error", (error) => resolve(error.message)));
+    expect(message).toContain(String(code));
+  }
+});
+
+it("stops a non-cooperative provider turn and runs the queued message next", async () => {
+  const provider = scriptedProvider([() => new Promise(() => {}), say("Next answer")]);
+  const app = await fixture({ provider });
+  const conversation = await app.create();
+  const ws = app.stream(conversation.id);
+  const first = await app.send(conversation.id, "First");
+  await ws.until((event) => event.runId === first.id && event.data.type === "harness.event");
+  const second = await app.send(conversation.id, "Second");
+  expect(await app.json(`/v1/runs/${second.id}`, runSchema)).toMatchObject({ status: "queued" });
+  expect(provider.requests).toHaveLength(1);
+  await app.json(`/v1/runs/${first.id}/stop`, runSchema, "POST", {});
+  expect((await ws.until(finished(first.id))).data).toMatchObject({ run: { outcome: "stopped" } });
+  expect((await ws.until(finished(second.id))).data).toMatchObject({ run: { outcome: "done" } });
+  expect(provider.requests[1]?.messages).toEqual([{ role: "user", content: "Second" }]);
+});
+
+it("expires unanswered approval records and rejects a later decision", async () => {
+  const { tool, run: save } = testTool();
+  const app = await fixture({
+    tools: [tool], initialSettings: { model: "test-model", effort: "low", policy: { ...DEFAULT_POLICY, approvalTimeoutMs: 25 } },
+    provider: scriptedProvider([call({ name: "save", input: { text: "test value" } }), say("Approval expired.")]),
+  });
+  const conversation = await app.create();
+  const run = await app.send(conversation.id, "Save a value.");
+  const ws = app.stream(conversation.id);
+  await ws.until(finished(run.id));
+  const [approval] = await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema);
+  expect(approval?.status).toBe("expired");
+  expect(save).not.toHaveBeenCalled();
+  const late = await app.raw(`/v1/approvals/${approval?.id}/decision`, "POST", { decision: "approve" });
+  expect(late.status).toBe(409);
+});
+
+it("cancels a pending approval on stop and never starts the tool", async () => {
+  const { tool, run: save } = testTool();
+  const app = await fixture({ tools: [tool], provider: scriptedProvider([
+    call({ name: "save", input: { text: "test value" } }),
+  ]) });
+  const conversation = await app.create();
+  const run = await app.send(conversation.id, "Save a value.");
+  const ws = app.stream(conversation.id);
+  const event = await ws.until((next) => next.data.type === "approval.updated");
+  if (event.data.type !== "approval.updated") throw new Error("Expected an approval.");
+  const read = `/v1/approvals/${event.data.approval.id}`;
+  await app.json(`/v1/runs/${run.id}/stop`, runSchema, "POST", {});
+  expect((await ws.until(finished(run.id))).data).toMatchObject({ run: { outcome: "stopped" } });
+  expect(await app.json(read, approvalSchema)).toMatchObject({ status: "cancelled" });
+  expect((await app.raw(read + "/decision", "POST", { decision: "approve" })).status).toBe(409);
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("recovers a stored queue without running an interrupted action again", async () => {
+  const dataDir = await directory();
+  const store = new SqliteStore(join(dataDir, "host.sqlite"));
+  const conversationId = randomUUID();
+  const now = Date.now();
+  const base = { conversationId, createdAt: now, finishedAt: null, outcome: null, error: null };
+  const running: Run = { ...base, id: randomUUID(), status: "running", startedAt: now };
+  const queued: Run = { ...base, id: randomUUID(), status: "queued", startedAt: null };
+  const approval: Approval = {
+    id: randomUUID(), runId: running.id, conversationId, status: "pending", createdAt: now,
+    expiresAt: now + 5000, resolvedAt: null, tool: "save", actionClass: "write", input: {},
+  };
+  store.transaction(() => {
+    store.createConversation({ id: conversationId, title: "Recovery", createdAt: now });
+    store.saveRun(running);
+    store.appendMessage(running.id, now, { role: "user", content: "Unfinished request" });
+    store.saveApproval(approval);
+    store.saveRun(queued);
+    store.appendMessage(queued.id, now, { role: "user", content: "Queued request" });
+  });
+  store.close();
+
+  const provider = scriptedProvider([say("Resumed")]);
+  const app = await fixture({ provider }, dataDir);
+  await app.stream(conversationId).until(finished(queued.id));
+  expect(await app.json(`/v1/runs/${running.id}`, runSchema)).toMatchObject({ status: "finished", outcome: "interrupted" });
+  expect(await app.json(`/v1/conversations/${conversationId}/approvals`, approvalsSchema))
+    .toMatchObject([{ id: approval.id, status: "cancelled" }]);
+  expect(provider.requests.map((req) => req.messages)).toEqual([[{ role: "user", content: "Queued request" }]]);
+  await expect(startHost({ dataDir, port: 0, provider })).rejects.toThrow("Could not lock");
+});

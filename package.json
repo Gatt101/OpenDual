@@ -11,12 +11,14 @@
   },
   "scripts": {
     "chat": "node apps/cli/src/cli.ts",
+    "host": "node apps/host/src/main.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "oxlint --deny-warnings packages apps"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "oxlint": "^1.96.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
