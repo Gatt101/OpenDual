@@ -1,12 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+/** Marks a directory the host created or adopted, so later unknown files in it do not block startup. */
+const MARKER = ".opendual-data";
+
 const runtimeFiles = new Set([
-  "notes.md", "events.jsonl", "host-token",
+  MARKER, "notes.md", "events.jsonl", "host-token",
   "host.sqlite", "host.sqlite-wal", "host.sqlite-shm", "host.sqlite-journal",
   "host-lock.sqlite", "host-lock.sqlite-wal", "host-lock.sqlite-shm", "host-lock.sqlite-journal",
 ]);
+
+/** Files an operating system drops into folders on its own; they never make a folder someone else's. */
+const systemFiles = new Set(["desktop.ini", "thumbs.db", ".ds_store"]);
 
 const windowsAclScript = `
   $ErrorActionPreference = 'Stop'
@@ -46,11 +52,24 @@ export function prepareDataDirectory(path: string): void {
   const info = lstatSync(directory);
   if (!info.isDirectory()) throw new Error("The OpenDual data directory must be a real directory.");
 
-  const entries = readdirSync(directory);
-  if (entries.some((name) => !runtimeFiles.has(name))) {
-    throw new Error("Choose a dedicated OpenDual data directory before changing its access permissions.");
+  // Restricting a directory restricts everything in it, so an unmarked one is adopted only if it holds nothing
+  // but OpenDual's own files. A marked one is ours: unknown files there (an editor backup, a newer version's
+  // file) are left alone instead of blocking startup.
+  let entries = readdirSync(directory);
+  if (!entries.includes(MARKER)) {
+    if (entries.some((name) => !runtimeFiles.has(name) && !systemFiles.has(name.toLowerCase()))) {
+      throw new Error("Choose a dedicated OpenDual data directory before changing its access permissions.");
+    }
+    try {
+      writeFileSync(join(directory, MARKER), "This directory holds OpenDual's private data.\n", { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+    }
+    entries = readdirSync(directory);
   }
-  const files = entries.map((name) => join(directory, name));
+  // Only OpenDual's own files are checked and restricted one by one. Others are covered by the directory's
+  // restrictions (inherited on Windows, unreachable through a 0700 directory elsewhere).
+  const files = entries.filter((name) => runtimeFiles.has(name)).map((name) => join(directory, name));
   const uid = process.getuid?.();
   if (uid !== undefined && info.uid !== uid) throw new Error("The OpenDual data directory must belong to the current user.");
   for (const file of files) {

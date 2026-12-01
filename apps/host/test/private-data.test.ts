@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,3 +39,30 @@ it("makes an existing data directory and legacy runtime files private", async ()
     await rm(directory, { recursive: true, force: true });
   }
 }, 12_000);
+
+it("keeps starting when unknown files appear in its own directory", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "opendual-owned-"));
+  try {
+    // Legacy layout: OpenDual's files plus OS clutter, no marker yet.
+    await writeFile(join(directory, "notes.md"), "Test note");
+    await writeFile(join(directory, "desktop.ini"), "[.ShellClassInfo]");
+    prepareDataDirectory(directory);
+    expect(existsSync(join(directory, ".opendual-data"))).toBe(true);
+    // Once marked, files OpenDual does not know about no longer block startup.
+    await writeFile(join(directory, "notes.md~"), "Editor backup");
+    expect(() => prepareDataDirectory(directory)).not.toThrow();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 20_000);
+
+it("still refuses a directory that holds someone else's files", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "opendual-foreign-"));
+  try {
+    await writeFile(join(directory, "report.docx"), "Not OpenDual's");
+    expect(() => prepareDataDirectory(directory)).toThrow("dedicated OpenDual data directory");
+    expect(existsSync(join(directory, ".opendual-data"))).toBe(false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
