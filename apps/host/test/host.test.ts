@@ -86,6 +86,21 @@ function testTool(run = vi.fn(() => "Saved.")) {
 const finished = (runId: string) => (event: StreamEvent) =>
   event.runId === runId && event.data.type === "run.updated" && event.data.run.status === "finished";
 
+it("redacts provider error detail before streaming or persisting it", async () => {
+  const credential = "fixture-credential";
+  const app = await fixture({
+    provider: scriptedProvider([{ error: `Invalid key: ${credential}`, transient: false }]),
+    redactProviderError: (detail) => detail.replaceAll(credential, "[redacted]"),
+  });
+  const conversation = await app.create();
+  const updates = app.stream(conversation.id);
+  const run = await app.send(conversation.id, "Hello.");
+  await updates.until(finished(run.id));
+  expect(JSON.stringify(updates.received)).not.toContain(credential);
+  const saved = await app.json(`/v1/runs/${run.id}`, runSchema);
+  expect(saved).toMatchObject({ outcome: "provider_error", error: "Invalid key: [redacted]" });
+});
+
 it("streams, persists, and replays an approval and completed run over HTTP and WebSocket", async () => {
   const { tool, run: save } = testTool();
   const app = await fixture({ tools: [tool], provider: scriptedProvider([

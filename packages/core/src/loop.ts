@@ -23,6 +23,7 @@ export interface RunOptions {
   breaker?: ProviderBreaker;
   onEvent?: EventSink;
   onText?: (delta: string) => void;
+  redactProviderError?: (message: string) => string;
   signal?: AbortSignal;
   now?: () => number;
 }
@@ -115,7 +116,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         const aborted = interrupted();
         if (aborted) return aborted;
         if (!(error instanceof ProviderError && !error.transient)) breaker.failure();
-        return finish("provider_error", error instanceof Error ? error.message : String(error));
+        const detail = error instanceof Error ? error.message : String(error);
+        return finish("provider_error", options.redactProviderError?.(detail) ?? detail);
       }
 
       const tooLate = interrupted();

@@ -24,6 +24,7 @@ export interface HostOptions {
   dataDir: string;
   port?: number;
   provider?: Provider;
+  redactProviderError?: (message: string) => string;
   system?: string;
   tools?: readonly Tool[];
   initialSettings?: Settings;
@@ -138,6 +139,7 @@ async function listen(options: HostOptions, token: string, store: SqliteStore, c
   let selected: { model: string; effort: Settings["effort"]; provider: Provider } | undefined;
   const manager = new RunManager({
     store, settings, system: options.system ?? DEMO_SYSTEM, tools: options.tools ?? demoTools(options.dataDir),
+    redactProviderError: options.redactProviderError,
     provider: ({ model, effort }) => {
       if (options.provider) return options.provider;
       if (!selected || selected.model !== model || selected.effort !== effort) {

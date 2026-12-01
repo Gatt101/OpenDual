@@ -22,6 +22,7 @@ interface RunManagerOptions {
   store: Store;
   settings: () => Settings;
   provider: (settings: Settings) => Provider;
+  redactProviderError?: (message: string) => string;
   system: string;
   tools: readonly Tool[];
   publish: (event: StreamEvent) => void;
@@ -135,6 +136,7 @@ export class RunManager {
         runId: run.id,
         provider, breaker, policy: settings.policy, system: this.options.system, tools: this.options.tools,
         history: this.store.modelHistory(run.id), signal: controller.signal,
+        redactProviderError: this.options.redactProviderError,
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
         approver: (request) => this.ask(run, request, settings.policy.approvalTimeoutMs, controller),
