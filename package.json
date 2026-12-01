@@ -14,6 +14,7 @@
     "host": "node apps/host/src/main.ts",
     "desktop": "pnpm --filter @opendual/desktop start",
     "desktop:smoke": "pnpm --filter @opendual/desktop smoke",
+    "desktop:package": "pnpm --filter @opendual/desktop package:win",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "oxlint --deny-warnings packages apps"
