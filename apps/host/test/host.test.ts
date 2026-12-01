@@ -16,6 +16,7 @@ import { WebSocket } from "ws";
 import { z, type ZodType } from "zod";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
+import { INTERRUPTED_NOTE } from "../src/run-manager.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
 
 const hosts: OpenDualHost[] = [];
@@ -264,7 +265,18 @@ it("recovers a stored queue without running an interrupted action again", async 
   expect(await app.json(`/v1/runs/${running.id}`, runSchema)).toMatchObject({ status: "finished", outcome: "interrupted" });
   expect(await app.json(`/v1/conversations/${conversationId}/approvals`, approvalsSchema))
     .toMatchObject([{ id: approval.id, status: "cancelled" }]);
-  expect(provider.requests.map((req) => req.messages)).toEqual([[{ role: "user", content: "Queued request" }]]);
+  // The interrupted request stays visible to the model, closed by a note, so it is neither lost nor resumed.
+  expect(provider.requests.map((req) => req.messages)).toEqual([[
+    { role: "user", content: "Unfinished request" },
+    { role: "assistant", content: INTERRUPTED_NOTE },
+    { role: "user", content: "Queued request" },
+  ]]);
+  expect(await app.json(`/v1/conversations/${conversationId}/messages`, messagesSchema)).toMatchObject([
+    { runId: running.id, role: "user", text: "Unfinished request" },
+    { runId: running.id, role: "assistant", text: INTERRUPTED_NOTE },
+    { runId: queued.id, role: "user", text: "Queued request" },
+    { runId: queued.id, role: "assistant", text: "Resumed" },
+  ]);
   await expect(startHost({ dataDir, port: 0, provider })).rejects.toThrow("Could not lock");
 });
 
@@ -299,4 +311,40 @@ it("saves each completed step while the run is still going", async () => {
   }
   await app.json(`/v1/runs/${run.id}/stop`, runSchema, "POST", {});
   await ws.until(finished(run.id));
+});
+
+it("closes a tool call left open by a crash before the next request", async () => {
+  const dataDir = await directory();
+  const store = new SqliteStore(join(dataDir, "host.sqlite"));
+  const conversationId = randomUUID();
+  const now = Date.now();
+  const base = { conversationId, createdAt: now, finishedAt: null, outcome: null, error: null };
+  const crashed: Run = { ...base, id: randomUUID(), status: "running", startedAt: now };
+  const queued: Run = { ...base, id: randomUUID(), status: "queued", startedAt: null };
+  const toolCall = { type: "tool_use" as const, id: "toolu_crash", name: "save", input: { text: "test value" } };
+  store.transaction(() => {
+    store.createConversation({ id: conversationId, title: "Crash", createdAt: now });
+    store.saveRun(crashed);
+    store.appendMessage(crashed.id, now, { role: "user", content: "Save a value." });
+    store.appendMessage(crashed.id, now, { role: "assistant", content: [toolCall] });
+    store.saveRun(queued);
+    store.appendMessage(queued.id, now, { role: "user", content: "Did it save?" });
+  });
+  store.close();
+
+  const { tool, run: save } = testTool();
+  const provider = scriptedProvider([say("It may not have.")]);
+  const app = await fixture({ tools: [tool], provider }, dataDir);
+  await app.stream(conversationId).until(finished(queued.id));
+  expect(save).not.toHaveBeenCalled();
+  expect(provider.requests[0]?.messages).toEqual([
+    { role: "user", content: "Save a value." },
+    { role: "assistant", content: [toolCall] },
+    { role: "user", content: [{
+      type: "tool_result", tool_use_id: "toolu_crash", is_error: true,
+      content: "Interrupted: OpenDual stopped before this tool reported a result. It may or may not have run.",
+    }] },
+    { role: "assistant", content: INTERRUPTED_NOTE },
+    { role: "user", content: "Did it save?" },
+  ]);
 });

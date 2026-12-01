@@ -4,8 +4,12 @@ import { runAgent, type RunResult } from "@opendual/core/loop";
 import type { ApprovalRequest } from "@opendual/core/policy";
 import type { Store } from "@opendual/core/store";
 import type { Tool } from "@opendual/core/tools";
-import type { Provider } from "@opendual/core/types";
+import type { MessageParam, Provider } from "@opendual/core/types";
 import type { Approval, ApprovalDecision, Run, Settings, StreamEvent } from "@opendual/protocol";
+
+/** What the model and the owner read for a request the host could not finish. */
+export const INTERRUPTED_NOTE =
+  "This request was interrupted because OpenDual stopped before finishing it. I will not continue it unless you ask again.";
 
 interface ActiveRun {
   id: string;
@@ -137,7 +141,7 @@ export class RunManager {
         provider, breaker, policy: settings.policy, system: this.options.system, tools: this.options.tools,
         history: this.store.modelHistory(run.id), signal: controller.signal,
         redactProviderError: this.options.redactProviderError,
-        // Saved as produced, so a crash keeps every completed step.
+        // Saved as produced, so a crash keeps every completed step (see recoveryMessages).
         onMessage: (message) => {
           if (writeFailed) return;
           try {
@@ -216,11 +220,35 @@ export class RunManager {
         this.store.saveApproval(approval);
         changes.push(this.append(run, { type: "approval.updated", approval }, at));
       }
+      if (outcome === "interrupted" || outcome === "host_error") {
+        for (const message of this.recoveryMessages(run)) this.store.appendMessage(run.id, at, message);
+      }
       this.store.saveRun(finished);
       changes.push(this.append(run, { type: "run.updated", run: finished }, at));
       return changes;
     });
     for (const event of events) this.options.publish(event);
+  }
+
+  /**
+   * Closes a run the loop never finished, so later runs get a valid, honest history: every tool call it left open
+   * gets an "interrupted" result, and a short note says the request stopped. Without the note the run has no
+   * reply and the model would never see the request; without the results the next request would be rejected.
+   */
+  private recoveryMessages(run: Run): MessageParam[] {
+    const own = this.store.listMessages(run.conversationId).filter((stored) => stored.runId === run.id);
+    const last = own.at(-1)?.message;
+    const repairs: MessageParam[] = [];
+    if (last?.role === "assistant") {
+      const calls = typeof last.content === "string" ? [] : last.content.filter((block) => block.type === "tool_use");
+      if (!calls.length) return repairs; // It already ended with a reply.
+      repairs.push({ role: "user", content: calls.map((call) => ({
+        type: "tool_result" as const, tool_use_id: call.id, is_error: true,
+        content: "Interrupted: OpenDual stopped before this tool reported a result. It may or may not have run.",
+      })) });
+    }
+    repairs.push({ role: "assistant", content: INTERRUPTED_NOTE });
+    return repairs;
   }
 
   private append(run: Pick<Run, "id" | "conversationId">, data: StreamEvent["data"], at = Date.now()): StreamEvent {
