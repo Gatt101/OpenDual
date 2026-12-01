@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, expect, it } from "vitest";
 import { anthropicProvider } from "../src/providers/anthropic.ts";
-import { ProviderError, type TurnRequest } from "../src/core/types.ts";
+import { ProviderError, type TurnRequest } from "../src/types.ts";
 
 let server: Server | undefined;
 afterEach(() => server?.close());

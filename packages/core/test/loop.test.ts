@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { runAgent, type RunOptions } from "../src/core/loop.ts";
-import { ProviderBreaker } from "../src/core/guards.ts";
-import { defineTool } from "../src/core/tools.ts";
-import type { MessageParam, RunEvent } from "../src/core/types.ts";
+import { runAgent, type RunOptions } from "../src/loop.ts";
+import { ProviderBreaker } from "../src/guards.ts";
+import { defineTool } from "../src/tools.ts";
+import type { MessageParam, RunEvent } from "../src/types.ts";
 import { call, say, scriptedProvider, type ScriptedTurn } from "../src/providers/scripted.ts";
 
 const echo = defineTool({

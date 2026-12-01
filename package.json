@@ -5,18 +5,15 @@
   "description": "OpenDual: an open-source, self-hostable personal AI agent.",
   "license": "Apache-2.0",
   "type": "module",
+  "packageManager": "pnpm@10.7.0",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "chat": "node src/node/cli.ts",
+    "chat": "node apps/cli/src/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "oxlint --deny-warnings src test"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.14.0",
-    "zod": "^4.6.7"
+    "lint": "oxlint --deny-warnings packages apps"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

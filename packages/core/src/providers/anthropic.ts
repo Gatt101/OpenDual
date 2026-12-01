@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { ProviderError, type Message, type Provider } from "../core/types.ts";
+import { ProviderError, type Message, type Provider } from "../types.ts";
 
 export interface AnthropicProviderOptions {
   client?: Anthropic;

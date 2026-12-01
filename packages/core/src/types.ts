@@ -1,4 +1,4 @@
-// Core types of the OpenDual harness. Portable: nothing in src/core imports a Node-only module.
+// Core types of the OpenDual harness. The package is portable across runtimes.
 import type Anthropic from "@anthropic-ai/sdk";
 
 // The model message shape is the Anthropic beta Messages shape. Other providers translate to and from it.

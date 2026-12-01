@@ -1,7 +1,7 @@
 node_modules/
 .pnpm-store/
-/dist/
-/coverage/
+dist/
+coverage/
 *.tsbuildinfo
 
 # Credentials and runtime data

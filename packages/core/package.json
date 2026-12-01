@@ -1,0 +1,19 @@
+{
+  "name": "@opendual/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./guards": "./src/guards.ts",
+    "./loop": "./src/loop.ts",
+    "./policy": "./src/policy.ts",
+    "./tools": "./src/tools.ts",
+    "./types": "./src/types.ts",
+    "./providers/anthropic": "./src/providers/anthropic.ts",
+    "./providers/scripted": "./src/providers/scripted.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "zod": "^4.6.7"
+  }
+}

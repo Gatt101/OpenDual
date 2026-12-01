@@ -4,11 +4,11 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { z } from "zod";
-import { runAgent } from "../core/loop.ts";
-import { ProviderBreaker } from "../core/guards.ts";
-import { defineTool } from "../core/tools.ts";
-import type { MessageParam } from "../core/types.ts";
-import { anthropicProvider } from "../providers/anthropic.ts";
+import { runAgent } from "@opendual/core/loop";
+import { ProviderBreaker } from "@opendual/core/guards";
+import { defineTool } from "@opendual/core/tools";
+import type { MessageParam } from "@opendual/core/types";
+import { anthropicProvider } from "@opendual/core/providers/anthropic";
 import { jsonlSink } from "./jsonl-log.ts";
 
 const DIR = ".opendual";

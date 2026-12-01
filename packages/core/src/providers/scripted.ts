@@ -1,5 +1,5 @@
 // A provider that replays scripted model turns, so the harness is tested without a model or an API key.
-import { ProviderError, type Message, type Provider, type TurnRequest } from "../core/types.ts";
+import { ProviderError, type Message, type Provider, type TurnRequest } from "../types.ts";
 
 type FixedTurn =
   | { text?: string; calls?: Array<{ name: string; input: unknown; id?: string }>; stop?: string; outputTokens?: number }
