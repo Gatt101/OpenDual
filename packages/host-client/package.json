@@ -1,0 +1,13 @@
+{
+  "name": "@opendual/host-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@opendual/host": "workspace:*",
+    "@opendual/protocol": "workspace:*",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  }
+}

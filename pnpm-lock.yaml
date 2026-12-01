@@ -32,12 +32,12 @@ importers:
       '@opendual/host':
         specifier: workspace:*
         version: link:../host
+      '@opendual/host-client':
+        specifier: workspace:*
+        version: link:../../packages/host-client
       '@opendual/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      ws:
-        specifier: ^8.23.1
-        version: 8.23.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -65,6 +65,21 @@ importers:
       '@opendual/protocol':
         specifier: workspace:*
         version: link:../protocol
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  packages/host-client:
+    dependencies:
+      '@opendual/host':
+        specifier: workspace:*
+        version: link:../../apps/host
+      '@opendual/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      ws:
+        specifier: ^8.23.1
+        version: 8.23.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7

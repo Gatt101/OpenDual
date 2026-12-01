@@ -9,10 +9,10 @@ import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import { startHost } from "@opendual/host";
 import { hostIdentityProof, LOOPBACK } from "@opendual/host/config";
+import { hostClient } from "@opendual/host-client";
 import { conversationSchema } from "@opendual/protocol";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { hostClient } from "../src/host-client.ts";
 import { terminalText } from "../src/terminal.ts";
 
 it("authenticates the terminal chat, approves a tool, and displays a final-only reply", async () => {

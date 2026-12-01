@@ -1,8 +1,8 @@
 import { on } from "node:events";
 import { stdout } from "node:process";
 import { localConfig, readToken } from "@opendual/host/config";
+import { HostError, hostClient } from "@opendual/host-client";
 import { approvalSchema, conversationSchema, runSchema, streamEventSchema, type Run } from "@opendual/protocol";
-import { HostError, hostClient } from "./host-client.ts";
 import { terminalText, type Terminal } from "./terminal.ts";
 
 export async function hostChat(terminal: Terminal): Promise<void> {
@@ -13,7 +13,7 @@ export async function hostChat(terminal: Terminal): Promise<void> {
   } catch {
     throw new Error("Could not read the local host token. Start the host with pnpm host.");
   }
-  const client = hostClient(port, token);
+  const client = hostClient(port, token, "Could not verify the local OpenDual host. Start it with pnpm host.");
   let conversationId: string | undefined;
   for (;;) {
     const text = (await terminal.ask("you › "))?.trim();
@@ -33,7 +33,7 @@ export async function hostChat(terminal: Terminal): Promise<void> {
 }
 
 async function watchRun(client: ReturnType<typeof hostClient>, terminal: Terminal, run: Run, signal: AbortSignal): Promise<void> {
-  const socket = await client.stream(run);
+  const socket = await client.stream({ conversationId: run.conversationId, runId: run.id });
   let pending: { id: string; controller: AbortController } | undefined;
   const stopRun = () => {
     pending?.controller.abort();

@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Agent, request, type IncomingMessage } from "node:http";
 import { hostIdentityProof, LOOPBACK } from "@opendual/host/config";
-import { errorSchema, hostIdentitySchema, type Run } from "@opendual/protocol";
+import { errorSchema, hostIdentitySchema } from "@opendual/protocol";
 import { WebSocket } from "ws";
 import type { ZodType } from "zod";
 
@@ -13,16 +13,17 @@ export class HostError extends Error {
   }
 }
 
-async function jsonRequest(url: URL, agent: Agent, { token, post, maxBytes = 4 * 1024 * 1024 }: {
+async function jsonRequest(url: URL, agent: Agent, { token, body: value, method = "GET", maxBytes = 4 * 1024 * 1024 }: {
   token?: string;
-  post?: object;
+  body?: object;
+  method?: "GET" | "POST" | "PUT";
   maxBytes?: number;
 }) {
-  const body = post === undefined ? undefined : JSON.stringify(post);
+  const body = value === undefined ? undefined : JSON.stringify(value);
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     const outbound = request(url, {
       agent,
-      method: post === undefined ? "GET" : "POST",
+      method,
       headers: {
         ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
         ...(body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }),
@@ -40,8 +41,8 @@ async function jsonRequest(url: URL, agent: Agent, { token, post, maxBytes = 4 *
     if (bytes > maxBytes) throw new Error("OpenDual host response is too large.");
     chunks.push(chunk);
   }
-  const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  return { status: response.statusCode ?? 0, value, socket };
+  const result: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return { status: response.statusCode ?? 0, value: result, socket };
 }
 
 async function authenticateHost(base: URL, port: number, token: string): Promise<Agent> {
@@ -66,17 +67,18 @@ async function authenticateHost(base: URL, port: number, token: string): Promise
     return agent;
   } catch (cause) {
     agent.destroy();
-    throw new Error("Could not verify the local OpenDual host. Start it with pnpm host.", { cause });
+    throw new Error("Could not verify the local OpenDual host.", { cause });
   }
 }
 
-export function hostClient(port: number, token: string) {
+export function hostClient(port: number, token: string, verifyError = "Could not verify the local OpenDual host.") {
   const base = new URL(`http://${LOOPBACK}:${port}`);
+  const connect = () => authenticateHost(base, port, token).catch((cause: unknown) => { throw new Error(verifyError, { cause }); });
   return {
-    async request<T>(path: string, schema: ZodType<T>, post?: object): Promise<T> {
-      const agent = await authenticateHost(base, port, token);
+    async request<T>(path: string, schema: ZodType<T>, body?: object, method: "GET" | "POST" | "PUT" = body === undefined ? "GET" : "POST"): Promise<T> {
+      const agent = await connect();
       try {
-        const { status, value } = await jsonRequest(new URL(path, base), agent, { token, post });
+        const { status, value } = await jsonRequest(new URL(path, base), agent, { token, body, method });
         if (status < 200 || status >= 300) {
           const error = errorSchema.safeParse(value);
           throw new HostError(status, error.success ? error.data.error : "OpenDual host request failed.");
@@ -86,11 +88,13 @@ export function hostClient(port: number, token: string) {
         agent.destroy();
       }
     },
-    async stream(run: Run): Promise<WebSocket> {
-      const agent = await authenticateHost(base, port, token);
+    async stream({ conversationId, runId, after }: { conversationId: string; runId?: string; after?: number }): Promise<WebSocket> {
+      const agent = await connect();
       const streamUrl = new URL("/v1/stream", base);
       streamUrl.protocol = "ws:";
-      streamUrl.search = new URLSearchParams({ conversationId: run.conversationId, runId: run.id }).toString();
+      streamUrl.searchParams.set("conversationId", conversationId);
+      if (runId !== undefined) streamUrl.searchParams.set("runId", runId);
+      if (after !== undefined) streamUrl.searchParams.set("after", String(after));
       try {
         const socket = new WebSocket(streamUrl, {
           agent, headers: { Authorization: `Bearer ${token}` },
@@ -105,3 +109,5 @@ export function hostClient(port: number, token: string) {
     },
   };
 }
+
+export type HostClient = ReturnType<typeof hostClient>;
