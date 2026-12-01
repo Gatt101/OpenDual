@@ -34,6 +34,20 @@ it("streams in order, suppresses duplicate replay, and ignores another conversat
   expect(selected.cursor).toBe(3);
 });
 
+it("keeps streaming a running run after a snapshot that already holds its first steps", () => {
+  const draft = receiveEvent(emptyThread("thread"), event(1, { type: "text.delta", delta: "Saving it now." }));
+  const partial = { id: 1, conversationId: "thread", runId: running.id, role: "assistant" as const, text: "Saving it now.", createdAt: 1 };
+  const reopened = mergeThread(draft, "thread", { runs: [running], approvals: [], messages: [partial] });
+  expect(reopened.drafts[running.id]).toBe("Saving it now.");
+  const more = receiveEvent(reopened, event(2, { type: "text.delta", delta: " Done." }));
+  expect(more.drafts[running.id]).toBe("Saving it now. Done.");
+
+  const finished: Run = { ...running, status: "finished", outcome: "done", finishedAt: 3 };
+  const final = mergeThread(more, "thread", { runs: [finished], approvals: [], messages: [{ ...partial, text: "Saving it now. Done." }] });
+  expect(final.drafts[running.id]).toBeUndefined();
+  expect(receiveEvent(final, event(4, { type: "text.delta", delta: " replayed" })).drafts[running.id]).toBeUndefined();
+});
+
 it("keeps a newly created conversation when an older list response arrives", () => {
   const created = { id: "new", title: "New message", createdAt: 20 };
   const retained = { id: "previous", title: "Previous conversation", createdAt: 10 };

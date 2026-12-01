@@ -22,6 +22,8 @@ export interface RunOptions {
   /** Share one breaker per provider across runs. */
   breaker?: ProviderBreaker;
   onEvent?: EventSink;
+  /** Each message as the run adds it, so a host can save progress before the run ends. */
+  onMessage?: (message: MessageParam) => void;
   onText?: (delta: string) => void;
   redactProviderError?: (message: string) => string;
   signal?: AbortSignal;
@@ -63,6 +65,15 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       options.onEvent?.({ ...event, runId, at: now() } as RunEvent);
     } catch {
       // ponytail: a failing log sink must not kill the run; its events are lost. Report sink health if that matters.
+    }
+  };
+
+  const append = (message: MessageParam) => {
+    added.push(message);
+    try {
+      options.onMessage?.(message);
+    } catch {
+      // The host handles its own storage failures (it stops the run); the loop keeps its own copy either way.
     }
   };
 
@@ -135,7 +146,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const truncated = stop === "max_tokens" || stop === "model_context_window_exceeded";
       // A cut-off tool call cannot be answered. Keep complete blocks on all other turns.
       if (truncated && calls.length) return finish("truncated");
-      added.push({ role: "assistant", content: message.content });
+      append({ role: "assistant", content: message.content });
       if (!streamedText && options.onText) {
         const text = lastText(added);
         if (text) options.onText(text);
@@ -147,7 +158,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       }
 
       const batch = await runTools(calls, guards.steps);
-      added.push({ role: "user", content: batch.results });
+      append({ role: "user", content: batch.results });
       const cancelled = interrupted();
       if (cancelled) return cancelled;
       if (batch.tripped) return trip(batch.tripped);

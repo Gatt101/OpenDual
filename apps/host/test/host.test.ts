@@ -267,3 +267,36 @@ it("recovers a stored queue without running an interrupted action again", async 
   expect(provider.requests.map((req) => req.messages)).toEqual([[{ role: "user", content: "Queued request" }]]);
   await expect(startHost({ dataDir, port: 0, provider })).rejects.toThrow("Could not lock");
 });
+
+it("saves each completed step while the run is still going", async () => {
+  const { tool, run: save } = testTool();
+  const app = await fixture({
+    tools: [tool],
+    initialSettings: { model: "test-model", effort: "low", policy: { ...DEFAULT_POLICY, classes: { ...DEFAULT_POLICY.classes, write: "allow" } } },
+    provider: scriptedProvider([
+      { text: "Saving it now.", calls: [{ name: "save", input: { text: "test value" } }] },
+      () => new Promise(() => {}), // the second model call never returns
+    ]),
+  });
+  const conversation = await app.create();
+  const ws = app.stream(conversation.id);
+  const run = await app.send(conversation.id, "Save a value.");
+  await ws.until((event) => event.data.type === "harness.event" && event.data.event.type === "tool.result");
+  expect(save).toHaveBeenCalledTimes(1);
+  // Still running, yet the first answer and the tool's result are already stored.
+  expect(await app.json(`/v1/runs/${run.id}`, runSchema)).toMatchObject({ status: "running" });
+  const dataDir = app.dataDir;
+  const reader = new SqliteStore(join(dataDir, "host.sqlite"));
+  try {
+    const saved = reader.listMessages(conversation.id).map(({ message }) => message);
+    expect(saved).toMatchObject([
+      { role: "user", content: "Save a value." },
+      { role: "assistant", content: [{ type: "text", text: "Saving it now." }, { type: "tool_use", name: "save" }] },
+      { role: "user", content: [{ type: "tool_result", content: "Saved." }] },
+    ]);
+  } finally {
+    reader.close();
+  }
+  await app.json(`/v1/runs/${run.id}/stop`, runSchema, "POST", {});
+  await ws.until(finished(run.id));
+});

@@ -137,6 +137,16 @@ export class RunManager {
         provider, breaker, policy: settings.policy, system: this.options.system, tools: this.options.tools,
         history: this.store.modelHistory(run.id), signal: controller.signal,
         redactProviderError: this.options.redactProviderError,
+        // Saved as produced, so a crash keeps every completed step.
+        onMessage: (message) => {
+          if (writeFailed) return;
+          try {
+            this.store.appendMessage(run.id, Date.now(), message);
+          } catch {
+            writeFailed = true;
+            controller.abort();
+          }
+        },
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
         approver: (request) => this.ask(run, request, settings.policy.approvalTimeoutMs, controller),
@@ -146,7 +156,7 @@ export class RunManager {
       return;
     }
     if (writeFailed) this.finish(run, "host_error", "The host could not save the run log.");
-    else this.finish(run, result.outcome, result.error, result.added);
+    else this.finish(run, result.outcome, result.error);
   }
 
   private ask(run: Run, request: ApprovalRequest, timeout: number, controller: AbortController): Promise<boolean> {
@@ -196,7 +206,7 @@ export class RunManager {
     return updated;
   }
 
-  private finish(run: Run, outcome: NonNullable<Run["outcome"]>, error?: string, added: RunResult["added"] = []): void {
+  private finish(run: Run, outcome: NonNullable<Run["outcome"]>, error?: string): void {
     const at = Date.now();
     const finished: Run = { ...run, status: "finished", finishedAt: at, outcome, error: error ?? null };
     const events = this.store.transaction(() => {
@@ -206,7 +216,6 @@ export class RunManager {
         this.store.saveApproval(approval);
         changes.push(this.append(run, { type: "approval.updated", approval }, at));
       }
-      for (const message of added) this.store.appendMessage(run.id, at, message);
       this.store.saveRun(finished);
       changes.push(this.append(run, { type: "run.updated", run: finished }, at));
       return changes;

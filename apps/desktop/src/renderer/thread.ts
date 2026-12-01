@@ -40,7 +40,9 @@ export function mergeThread(thread: Thread, id: string, snapshot: ConversationSt
   if (thread.id !== id) return thread;
   let withMessages = thread;
   if (snapshot.messages.length >= thread.messages.length) {
-    const answered = new Set(snapshot.messages.filter((message) => message.role === "assistant").map(({ runId }) => runId));
+    // A running run's saved messages are partial; its live draft stays until the run finishes.
+    const finished = new Set(snapshot.runs.filter(({ status }) => status === "finished").map(({ id }) => id));
+    const answered = new Set(snapshot.messages.filter((message) => message.role === "assistant" && finished.has(message.runId)).map(({ runId }) => runId));
     const drafts = Object.fromEntries(Object.entries(thread.drafts).filter(([runId]) => !answered.has(runId)));
     withMessages = { ...thread, messages: snapshot.messages, drafts };
   }
@@ -52,7 +54,8 @@ export function receiveEvent(thread: Thread, event: StreamEvent): Thread {
   const { data } = event;
   const next: Thread = { ...thread, cursor: event.seq };
   if (data.type === "text.delta") {
-    if (thread.messages.some((message) => message.runId === event.runId && message.role === "assistant")) return next;
+    const done = thread.runs.some((run) => run.id === event.runId && run.status === "finished");
+    if (done && thread.messages.some((message) => message.runId === event.runId && message.role === "assistant")) return next;
     return { ...next, drafts: { ...next.drafts, [event.runId]: (next.drafts[event.runId] ?? "") + data.delta } };
   }
   next.events = [...thread.events, event];

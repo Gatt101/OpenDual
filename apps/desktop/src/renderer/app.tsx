@@ -192,8 +192,11 @@ export function App({ api }: { api: DesktopApi }) {
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
               const messages = current.messages.filter((message) => message.runId === run.id);
-              const answers = messages.filter(({ role }) => role === "assistant");
-              const partial = !answers.length ? current.drafts[run.id] : undefined;
+              const saved = messages.filter(({ role }) => role === "assistant");
+              // While a run is going its live stream is the full picture; once finished, the saved messages are.
+              const live = run.status !== "finished" ? current.drafts[run.id] : undefined;
+              const answers = live ? [] : saved;
+              const partial = live ?? (!saved.length ? current.drafts[run.id] : undefined);
               return <section className="turn" key={run.id}>
                 {messages.filter(({ role }) => role === "user").map((message) => <Message key={message.id} message={message} />)}
                 {current.approvals.filter(({ runId }) => runId === run.id).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} />)}
