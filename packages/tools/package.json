@@ -1,0 +1,14 @@
+{
+  "name": "@opendual/tools",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./workspace": "./src/workspace.ts"
+  },
+  "dependencies": {
+    "@opendual/core": "workspace:*",
+    "@opendual/protocol": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

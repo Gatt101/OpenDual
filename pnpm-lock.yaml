@@ -283,6 +283,18 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/tools:
+    dependencies:
+      '@opendual/core':
+        specifier: workspace:*
+        version: link:../core
+      '@opendual/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
 packages:
 
   2g@1.0.1:
