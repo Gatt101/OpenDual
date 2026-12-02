@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ActionClass, Decision, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { words } from "./approval.tsx";
+import { PhoneSection } from "./phone.tsx";
 
 const classes: Record<ActionClass, string> = { read: "Read", write: "Write", external: "External actions", commitment: "Commitments" };
 const classNames = Object.keys(classes) as ActionClass[];
@@ -118,6 +119,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
             {credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
           </fieldset>
         )}
+        <PhoneSection api={api} />
       </div>
       <footer className="settings-footer">
         {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "inline-error" : ""}>{feedback.text}</p>}

@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 
 await Promise.all([
   bundle({
-    entryPoints: { main: "src/main/main.ts", preload: "src/preload/preload.ts", host: "src/main/host-worker.ts" },
+    entryPoints: { main: "src/main/main.ts", preload: "src/preload/preload.ts", host: "src/main/host-worker.ts", companion: "src/main/companion-worker.ts" },
     bundle: true,
     platform: "node",
     format: "cjs",

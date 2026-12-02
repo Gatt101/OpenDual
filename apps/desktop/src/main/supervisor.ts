@@ -18,6 +18,7 @@ export class Supervisor {
   private child?: UtilityProcess;
   private opening?: Promise<HostClient>;
   private restartInProgress?: Promise<HostClient>;
+  private readonly ports = new WeakMap<HostClient, number>();
   private closed = false;
 
   constructor(directory: string, worker: string, credentials: Credentials, smoke: boolean) {
@@ -30,6 +31,19 @@ export class Supervisor {
   client(): Promise<HostClient> {
     if (this.closed) return Promise.reject(new Error("OpenDual is closing."));
     return this.restartInProgress ?? this.open();
+  }
+
+  /** The running host's loopback port, starting the host if needed. It changes when the host restarts. */
+  async port(): Promise<number> {
+    const client = await this.client();
+    const port = this.ports.get(client);
+    if (port === undefined) throw new Error("The local OpenDual host has no port.");
+    return port;
+  }
+
+  /** Where the host keeps its token, for local processes that verify it. */
+  get dataDirectory(): string {
+    return this.directory;
   }
 
   restart(): Promise<HostClient> {
@@ -87,7 +101,9 @@ export class Supervisor {
           if (message.type === "error") throw new Error(message.message);
           const url = new URL(message.url);
           if (url.protocol !== "http:" || url.hostname !== LOOPBACK || !url.port) throw new Error("Invalid local host address.");
-          resolve(hostClient(Number(url.port), readToken(this.directory)));
+          const client = hostClient(Number(url.port), readToken(this.directory));
+          this.ports.set(client, Number(url.port));
+          resolve(client);
         } catch (error) {
           reject(error);
           child.kill();

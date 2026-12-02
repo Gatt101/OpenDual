@@ -160,3 +160,10 @@ select, .settings input { appearance: auto; padding: 6px 8px; border: 1px solid 
   .timeline { position: absolute; inset: 0 0 0 auto; width: 230px; z-index: 2; box-shadow: -8px 0 28px #24312722; }
   .sidebar { padding-inline: 11px; }
 }
+
+.phone-toggle { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; font-weight: 600; }
+.pairing { display: grid; grid-template-columns: 168px 1fr; gap: 14px; align-items: center; margin: 8px 0; font-size: 12px; }
+.qr { width: 168px; height: 168px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.device-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.device-list li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.device-list small { display: block; color: var(--muted); }

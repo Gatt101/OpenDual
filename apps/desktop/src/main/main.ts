@@ -4,9 +4,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, Menu, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
+import { deviceIdSchema } from "@opendual/secure-channel";
+import { z } from "zod";
 import { channels } from "../shared/bridge.ts";
 import { Credentials } from "./credentials.ts";
 import { Feed } from "./feed.ts";
+import { PhoneAccess } from "./phone.ts";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
 import { Supervisor } from "./supervisor.ts";
@@ -40,6 +43,7 @@ async function start() {
   const credentialPath = join(data, "anthropic-key.bin");
   const credentials = new Credentials(credentialPath);
   const host = new Supervisor(join(data, "host-data"), join(__dirname, "host.cjs"), credentials, smoke);
+  const phone = new PhoneAccess(join(data, "phone-access.json"), join(__dirname, "companion.cjs"), join(data, "companion-data"), host, smoke);
   const feed = new Feed(host, window.webContents);
   const service = hostService(host, credentials);
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) =>
@@ -52,6 +56,11 @@ async function start() {
     [channels.settings]: service.settings, [channels.credential]: service.credential, [channels.saveSettings]: service.saveSettings,
     [channels.saveKey]: service.saveKey,
     [channels.watch]: (id) => feed.watch(id === null ? null : idSchema.parse(id)),
+    [channels.phone]: () => phone.state(),
+    [channels.setPhone]: (enabled) => phone.enable(z.boolean().parse(enabled)),
+    [channels.pairPhone]: () => phone.pair(),
+    [channels.revokePhone]: (deviceId) => phone.revoke(deviceIdSchema.parse(deviceId)),
+    [channels.cancelPairing]: (deviceId) => phone.cancelPairing(deviceIdSchema.parse(deviceId)),
   };
   for (const [channel, handle] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
@@ -63,6 +72,7 @@ async function start() {
   let shuttingDown = false;
   const shutdown = async () => {
     feed.close();
+    await phone.stop();
     await host.close();
   };
   if (!smoke) {
@@ -95,7 +105,7 @@ async function start() {
       } finally {
         clearTimeout(timer);
       }
-      await desktopSmoke(service, host, credentialPath);
+      await desktopSmoke(service, host, credentialPath, phone);
       console.log("OpenDual desktop smoke passed.");
     } finally {
       await shutdown();
@@ -104,6 +114,7 @@ async function start() {
     return;
   }
   void host.client().catch(() => {});
+  if (phone.enabled) void phone.start().catch(() => {}); // a failure shows in Settings
   await window.loadFile(mainFile);
 }
 
