@@ -7,7 +7,7 @@
 // response or a stream frame. Inside, every message carries a timestamp and a random id, so the receiver can turn
 // away old or repeated messages (see FreshnessGuard).
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
-import { bytesToUtf8, randomBytes, utf8ToBytes } from "@noble/ciphers/utils.js";
+import { randomBytes } from "@noble/ciphers/utils.js";
 import { z } from "zod";
 
 export const PROTOCOL = "opendual-companion/v1";
@@ -58,6 +58,50 @@ export function fromBase64Url(text: string): Uint8Array {
   // Leftover bits must be zero, so every byte string has exactly one encoding.
   if (value & ((1 << bits) - 1)) throw new Error("Invalid base64url text.");
   return out;
+}
+
+/**
+ * UTF-8 without TextEncoder or TextDecoder, which React Native has not always provided. JSON.stringify never emits
+ * a lone surrogate, so encoding needs no replacement; decoding is strict, since the bytes were authenticated.
+ */
+export function utf8ToBytes(text: string): Uint8Array {
+  const out: number[] = [];
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    if (code < 0x80) out.push(code);
+    else if (code < 0x800) out.push(0xc0 | (code >> 6), 0x80 | (code & 63));
+    else if (code < 0x10000) out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+    else out.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+  }
+  return Uint8Array.from(out);
+}
+
+export function bytesToUtf8(bytes: Uint8Array): string {
+  const units: number[] = [];
+  let text = "";
+  let i = 0;
+  const next = () => {
+    const byte = bytes[i++];
+    if (byte === undefined || (byte & 0xc0) !== 0x80) throw new Error("Invalid UTF-8.");
+    return byte & 63;
+  };
+  while (i < bytes.length) {
+    const first = bytes[i++]!;
+    let code: number;
+    if (first < 0x80) code = first;
+    else if (first >= 0xc2 && first < 0xe0) code = ((first & 31) << 6) | next();
+    else if (first >= 0xe0 && first < 0xf0) {
+      code = ((first & 15) << 12) | (next() << 6) | next();
+      if (code < 0x800 || (code >= 0xd800 && code <= 0xdfff)) throw new Error("Invalid UTF-8.");
+    } else if (first >= 0xf0 && first < 0xf5) {
+      code = ((first & 7) << 18) | (next() << 12) | (next() << 6) | next();
+      if (code < 0x10000 || code > 0x10ffff) throw new Error("Invalid UTF-8.");
+    } else throw new Error("Invalid UTF-8.");
+    if (code < 0x10000) units.push(code);
+    else units.push(0xd800 + ((code - 0x10000) >> 10), 0xdc00 + ((code - 0x10000) & 1023));
+    if (units.length >= 8192) text += String.fromCharCode(...units.splice(0));
+  }
+  return text + String.fromCharCode(...units);
 }
 
 export function newKey(random: Random = randomBytes): Uint8Array {
@@ -121,28 +165,35 @@ export interface Pairing {
   key: Uint8Array;
 }
 
+// Built and parsed by hand: React Native's URL and URLSearchParams have been incomplete.
+const pairingUrl = /^http:\/\/(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):\d{1,5}$/;
+
 export function pairingLink({ urls, deviceId, key }: Pairing): string {
-  const params = new URLSearchParams({ v: "1", d: deviceId, k: toBase64Url(key) });
-  for (const url of urls) params.append("u", url);
-  return `opendual://pair?${params.toString()}`;
+  const parts = ["v=1", `d=${deviceId}`, `k=${toBase64Url(key)}`, ...urls.map((url) => `u=${encodeURIComponent(url)}`)];
+  return `opendual://pair?${parts.join("&")}`;
 }
 
 export function parsePairingLink(text: string): Pairing {
   const prefix = "opendual://pair?";
   if (!text.startsWith(prefix)) throw new Error("Not an OpenDual pairing code.");
-  const params = new URLSearchParams(text.slice(prefix.length));
-  if (params.get("v") !== "1") throw new Error("This pairing code needs a newer OpenDual app.");
-  const deviceId = deviceIdSchema.parse(params.get("d"));
-  const key = fromBase64Url(params.get("k") ?? "");
-  if (key.length !== KEY_BYTES) throw new Error("Invalid pairing key.");
-  const urls = params.getAll("u").filter((url) => {
+  const params = text.slice(prefix.length).split("&").map((part) => {
+    const at = part.indexOf("=");
     try {
-      const parsed = new URL(url);
-      return parsed.protocol === "http:" && !parsed.pathname.replace(/\/$/, "") && !parsed.search && !parsed.username;
+      return at < 0 ? [part, ""] : [part.slice(0, at), decodeURIComponent(part.slice(at + 1))];
     } catch {
-      return false;
+      throw new Error("Not an OpenDual pairing code.");
     }
   });
+  const all = (name: string) => params.filter(([key]) => key === name).map(([, value]) => value!);
+  const one = (name: string) => {
+    const values = all(name);
+    return values.length === 1 ? values[0] : undefined;
+  };
+  if (one("v") !== "1") throw new Error("This pairing code needs a newer OpenDual app.");
+  const deviceId = deviceIdSchema.parse(one("d"));
+  const key = fromBase64Url(one("k") ?? "");
+  if (key.length !== KEY_BYTES) throw new Error("Invalid pairing key.");
+  const urls = all("u").filter((url) => pairingUrl.test(url));
   if (!urls.length || urls.length > 4) throw new Error("Invalid pairing addresses.");
   return { urls, deviceId, key };
 }
