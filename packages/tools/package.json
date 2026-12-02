@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./shell": "./src/shell.ts",
+    "./web": "./src/web.ts",
     "./workspace": "./src/workspace.ts"
   },
   "dependencies": {
