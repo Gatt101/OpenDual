@@ -5,6 +5,8 @@ export interface ApprovalRequest {
   tool: string;
   actionClass: ActionClass;
   input: unknown;
+  /** The tool asks before every call, whatever the policy allows. */
+  alwaysAsk?: boolean;
   signal: AbortSignal;
 }
 
@@ -23,8 +25,9 @@ export const DEFAULT_POLICY: Policy = {
   approvalTimeoutMs: 120_000,
 };
 
-export function decide(policy: Policy, tool: string, actionClass: ActionClass): Decision {
-  return (policy.tools && Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined) ?? policy.classes[actionClass];
+export function decide(policy: Policy, tool: string, actionClass: ActionClass, alwaysAsk = false): Decision {
+  const decision = (policy.tools && Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined) ?? policy.classes[actionClass];
+  return alwaysAsk && decision === "allow" ? "ask" : decision;
 }
 
 export type GateResult = "allowed" | "denied" | "approved" | "rejected" | "expired" | "stopped";
@@ -36,7 +39,7 @@ export async function gate(
   request: Omit<ApprovalRequest, "signal">,
   signal: AbortSignal,
 ): Promise<{ decision: Decision; result: GateResult }> {
-  const decision = decide(policy, request.tool, request.actionClass);
+  const decision = decide(policy, request.tool, request.actionClass, request.alwaysAsk);
   if (decision === "allow") return { decision, result: "allowed" };
   // No approver means nobody can say yes, so an ask cannot pass.
   if (decision === "deny" || !approver) return { decision, result: "denied" };

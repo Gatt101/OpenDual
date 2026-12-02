@@ -210,7 +210,9 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         done(call, index, `Invalid input: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ")}`, true, started);
         continue;
       }
-      const gated = await gate(policy, options.approver, { tool: tool.name, actionClass: tool.actionClass, input: parsed.data }, signal);
+      const gated = await gate(policy, options.approver, {
+        tool: tool.name, actionClass: tool.actionClass, input: parsed.data, ...(tool.alwaysAsk ? { alwaysAsk: true } : {}),
+      }, signal);
       emit({ type: "policy.decision", callId: call.id, tool: tool.name, actionClass: tool.actionClass, decision: gated.decision, result: gated.result });
       if (gated.result === "stopped" || signal.aborted || guards.deadline()) {
         notRun(call, index, "the run was stopped", started);

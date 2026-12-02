@@ -10,6 +10,10 @@ export interface Tool<I = unknown> {
   description: string;
   actionClass: ActionClass;
   input: z.ZodType<I>;
+  /** The schema sent to the model, when it comes from elsewhere (an MCP server). `input` still validates every call. */
+  inputSchema?: ToolSpec["input_schema"];
+  /** Ask the owner before every call, whatever the policy says for the class. A `deny` still wins. */
+  alwaysAsk?: boolean;
   run(input: I, context: ToolContext): Promise<string> | string;
 }
 
@@ -20,6 +24,6 @@ export function defineTool<S extends z.ZodType>(tool: Omit<Tool<z.infer<S>>, "in
 
 /** The API's tool definition, generated from the zod schema. */
 export function toolSpec(tool: Tool): ToolSpec {
-  const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.input) as Record<string, unknown>;
+  const { $schema: _ignored, ...schema } = (tool.inputSchema ?? z.toJSONSchema(tool.input)) as Record<string, unknown>;
   return { name: tool.name, description: tool.description, input_schema: schema as ToolSpec["input_schema"] };
 }
