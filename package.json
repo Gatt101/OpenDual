@@ -16,9 +16,10 @@
     "desktop:smoke": "pnpm --filter @opendual/desktop smoke",
     "desktop:package": "pnpm --filter @opendual/desktop package:win",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && pnpm --filter @opendual/mobile typecheck",
     "lint": "oxlint --deny-warnings packages apps",
-    "companion": "node apps/companion/src/main.ts"
+    "companion": "node apps/companion/src/main.ts",
+    "mobile": "pnpm --filter @opendual/mobile start"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
