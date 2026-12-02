@@ -1,5 +1,7 @@
+// What a client knows about one conversation: a snapshot from the host, merged with the live event stream.
+// Shared by the desktop and the phone app, so both show runs, approvals and streamed text the same way.
 import type { Approval, Conversation, Run, StreamEvent } from "@opendual/protocol";
-import type { ConversationState } from "../shared/bridge.ts";
+import type { ConversationState } from "@opendual/protocol/companion";
 
 export interface Thread extends ConversationState {
   id: string | null;
@@ -62,4 +64,42 @@ export function receiveEvent(thread: Thread, event: StreamEvent): Thread {
   if (data.type === "run.updated") return recordRun(next, data.run);
   if (data.type === "approval.updated") return recordApproval(next, data.approval);
   return next;
+}
+
+/** "tool_error_streak" → "Tool error streak": readable labels for ids. */
+export function words(value: string): string {
+  const text = value.replaceAll("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export interface EventLine {
+  title: string;
+  detail?: string;
+  tone?: "good" | "warn";
+}
+
+/** One line of a run timeline, or undefined for events a timeline does not show. */
+export function describeEvent(event: StreamEvent): EventLine | undefined {
+  const { data } = event;
+  if (data.type === "run.updated") {
+    if (data.run.status === "queued") return { title: "Message queued" };
+    if (data.run.status === "finished") return { title: words(data.run.outcome ?? "Finished"), detail: data.run.error ?? undefined, tone: data.run.outcome === "done" ? "good" : "warn" };
+  }
+  if (data.type !== "harness.event") return;
+  const item = data.event;
+  switch (item.type) {
+    case "run.started": return { title: "Run started", detail: item.provider };
+    case "tool.call": return { title: words(item.tool), detail: "Tool requested" };
+    case "tool.result": return { title: words(item.tool), detail: item.isError ? "Tool returned an error" : "Tool finished", tone: item.isError ? "warn" : undefined };
+    case "policy.decision": return { title: words(item.result), detail: `${words(item.tool)} · ${words(item.actionClass)}`, tone: item.result === "approved" || item.result === "allowed" ? "good" : "warn" };
+    case "guard.tripped": return { title: words(item.guard), detail: item.detail, tone: "warn" };
+    default: return;
+  }
+}
+
+/** An approval's input as indented JSON, with direction-control characters shown as escapes so text cannot hide. */
+export function approvalInput(value: unknown): string {
+  return JSON.stringify(value ?? null, null, 2).replace(/\p{Bidi_Control}/gu, (character) =>
+    "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"),
+  );
 }

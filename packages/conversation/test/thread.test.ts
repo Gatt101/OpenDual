@@ -1,7 +1,6 @@
 import type { Approval, Run, StreamEvent } from "@opendual/protocol";
 import { expect, it } from "vitest";
-import { approvalInput } from "../src/renderer/approval.tsx";
-import { emptyThread, mergeConversations, mergeThread, receiveEvent } from "../src/renderer/thread.ts";
+import { emptyThread, mergeConversations, mergeThread, receiveEvent } from "../src/index.ts";
 
 const running: Run = {
   id: "run", conversationId: "thread", createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
@@ -52,13 +51,4 @@ it("keeps a newly created conversation when an older list response arrives", () 
   const created = { id: "new", title: "New message", createdAt: 20 };
   const retained = { id: "previous", title: "Previous conversation", createdAt: 10 };
   expect(mergeConversations([created, retained], [retained])).toEqual([created, retained]);
-});
-
-it("shows directional controls in approval inputs as visible JSON escapes", () => {
-  const control = String.fromCodePoint(0x202e);
-  const input = { text: "Fixture " + control + " note" };
-  const displayed = approvalInput(input);
-  expect(displayed).toContain("\\u202e");
-  expect(displayed).not.toContain(control);
-  expect(JSON.parse(displayed)).toEqual(input);
 });

@@ -1,16 +1,10 @@
 import { useEffect, useState } from "react";
+import { approvalInput, words } from "@opendual/conversation";
 import type { Approval, ApprovalDecision } from "@opendual/protocol";
 
-export function words(value: string): string {
-  const text = value.replaceAll("_", " ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
+export { approvalInput, words } from "@opendual/conversation";
 
-export function approvalInput(value: unknown): string {
-  return JSON.stringify(value ?? null, null, 2).replace(/\p{Bidi_Control}/gu, (character) =>
-    "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"),
-  );
-}
+
 
 export function ApprovalCard({ approval, decide }: {
   approval: Approval;

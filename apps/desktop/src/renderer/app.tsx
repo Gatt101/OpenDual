@@ -3,7 +3,7 @@ import type { ApprovalDecision, Conversation, Run, TranscriptMessage } from "@op
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { ApprovalCard, words } from "./approval.tsx";
 import { SettingsDialog } from "./settings.tsx";
-import { emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "./thread.ts";
+import { emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 import { Timeline } from "./timeline.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });

@@ -1,34 +1,16 @@
 import { useState } from "react";
-import type { Run, StreamEvent } from "@opendual/protocol";
-import { words } from "./approval.tsx";
-import type { Thread } from "./thread.ts";
+import type { Run } from "@opendual/protocol";
+import { describeEvent, words, type Thread } from "@opendual/conversation";
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-function timelineRow(event: StreamEvent): { title: string; detail?: string; tone?: string } | undefined {
-  const { data } = event;
-  if (data.type === "run.updated") {
-    if (data.run.status === "queued") return { title: "Message queued" };
-    if (data.run.status === "finished") return { title: words(data.run.outcome ?? "Finished"), detail: data.run.error ?? undefined, tone: data.run.outcome === "done" ? "good" : "warn" };
-  }
-  if (data.type !== "harness.event") return;
-  const item = data.event;
-  switch (item.type) {
-    case "run.started": return { title: "Run started", detail: item.provider };
-    case "tool.call": return { title: words(item.tool), detail: "Tool requested" };
-    case "tool.result": return { title: words(item.tool), detail: item.isError ? "Tool returned an error" : "Tool finished", tone: item.isError ? "warn" : undefined };
-    case "policy.decision": return { title: words(item.result), detail: `${words(item.tool)} · ${words(item.actionClass)}`, tone: item.result === "approved" || item.result === "allowed" ? "good" : "warn" };
-    case "guard.tripped": return { title: words(item.guard), detail: item.detail, tone: "warn" };
-    default: return;
-  }
-}
 
 export function Timeline({ thread, close }: { thread: Thread; close: () => void }) {
   const [selection, select] = useState<string | null>(null);
   const run = thread.runs.find(({ id }) => id === selection) ?? thread.runs.at(-1);
   const rows = thread.events.flatMap((event) => {
     if (event.runId !== run?.id) return [];
-    const row = timelineRow(event);
+    const row = describeEvent(event);
     return row ? [{ ...row, seq: event.seq, at: event.at }] : [];
   });
   return (

@@ -1,10 +1,7 @@
-import type { Approval, ApprovalDecision, Conversation, Run, Settings, StreamEvent, TranscriptMessage } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Conversation, Run, Settings, StreamEvent } from "@opendual/protocol";
+import type { ConversationState } from "@opendual/protocol/companion";
 
-export interface ConversationState {
-  messages: TranscriptMessage[];
-  runs: Run[];
-  approvals: Approval[];
-}
+export type { ConversationState } from "@opendual/protocol/companion";
 
 export interface CredentialState {
   source: "stored" | "environment" | "missing";
