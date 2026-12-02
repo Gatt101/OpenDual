@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./shell": "./src/shell.ts",
     "./workspace": "./src/workspace.ts"
   },
   "dependencies": {
