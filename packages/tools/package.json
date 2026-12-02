@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    ".": "./src/config.ts",
+    "./mcp": "./src/mcp.ts",
     "./shell": "./src/shell.ts",
     "./web": "./src/web.ts",
     "./workspace": "./src/workspace.ts"

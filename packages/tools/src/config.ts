@@ -1,0 +1,133 @@
+// The owner's tools config (tools.json in the data directory) and the tool set it produces.
+import { mkdir, readFile, realpath } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { Tool } from "@opendual/core/tools";
+import { actionClassSchema } from "@opendual/protocol";
+import { z } from "zod";
+import { httpTransport, McpClient, mcpTools, stdioTransport } from "./mcp.ts";
+import { shellTool } from "./shell.ts";
+import { webFetchTool } from "./web.ts";
+import { workspaceTools } from "./workspace.ts";
+
+export const TOOLS_CONFIG_FILE = "tools.json";
+
+const classes = {
+  /** The class for every tool of the server. Without one, tools are `external` and ask first. */
+  class: actionClassSchema.optional(),
+  /** Per tool, by the server's tool name. */
+  tools: z.record(z.string(), actionClassSchema).optional(),
+};
+
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+const serverSchema = z.strictObject({
+  ...classes,
+  /** A local server, started as a child process and spoken to over stdio. */
+  command: z.string().min(1).optional(),
+  args: z.array(z.string()).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  cwd: z.string().optional(),
+  /** A remote server, spoken to over streamable HTTP. */
+  url: z.url({ protocol: /^https?$/ }).refine((value) => {
+    const url = new URL(value);
+    return url.protocol === "https:" || loopbackHosts.has(url.hostname);
+  }, "Use https, except for a server on this computer.").optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+}).refine((server) => server.command !== undefined
+  ? server.url === undefined && server.headers === undefined
+  : server.url !== undefined && server.args === undefined && server.env === undefined && server.cwd === undefined,
+"Give each server either a command (with args, env, cwd) or a url (with headers).");
+
+const SERVER_NAME = /^[A-Za-z0-9-]{1,32}$/;
+
+export const toolsConfigSchema = z.strictObject({
+  /** The folder the file and shell tools work in. Relative paths start at the data directory. */
+  workspace: z.string().min(1).optional(),
+  /** MCP servers by name. The name prefixes their tools, as `<name>__<tool>`. */
+  servers: z.record(z.string(), serverSchema)
+    .refine((servers) => Object.keys(servers).every((name) => SERVER_NAME.test(name)), "Server names use letters, digits and -, at most 32.")
+    .default({}),
+});
+
+export type ToolsConfig = z.infer<typeof toolsConfigSchema>;
+
+export async function readToolsConfig(dataDir: string): Promise<ToolsConfig> {
+  let text: string;
+  try {
+    text = await readFile(join(dataDir, TOOLS_CONFIG_FILE), "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return toolsConfigSchema.parse({});
+    throw error;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error(`${TOOLS_CONFIG_FILE} is not valid JSON.`);
+  }
+  const parsed = toolsConfigSchema.safeParse(value);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join(".") || "(file)"}: ${issue.message}`).join("; ");
+    throw new Error(`${TOOLS_CONFIG_FILE} is invalid: ${issues}`);
+  }
+  return parsed.data;
+}
+
+export interface LoadedTools {
+  tools: Tool[];
+  /** Servers or tools that could not be offered, for the host's log. */
+  problems: string[];
+  /** Disconnects every MCP server. */
+  close(): Promise<void>;
+}
+
+/** The built-in tools plus every configured MCP server that connects in time. A server that fails is left out. */
+export async function loadTools(dataDir: string, options: { connectTimeoutMs?: number; reserved?: readonly string[] } = {}): Promise<LoadedTools> {
+  const config = await readToolsConfig(dataDir);
+  const workspace = resolve(dataDir, config.workspace ?? "workspace");
+  // read_file runs without asking, so the workspace may never hold the host's token, keys or databases.
+  await mkdir(workspace, { recursive: true });
+  const fromWorkspace = relative(await realpath(workspace), await realpath(dataDir));
+  if (fromWorkspace === "" || (fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace))) {
+    throw new Error(`${TOOLS_CONFIG_FILE}: the workspace may not be the OpenDual data directory or a folder that contains it.`);
+  }
+  const builtIn = [...workspaceTools(workspace), webFetchTool(), shellTool(workspace)];
+  const taken = new Set([...(options.reserved ?? []), ...builtIn.map((tool) => tool.name)]);
+  const clients: McpClient[] = [];
+  const problems: string[] = [];
+  const signal = AbortSignal.timeout(options.connectTimeoutMs ?? 15_000);
+
+  const servers = await Promise.all(Object.entries(config.servers).map(async ([server, settings]) => {
+    try {
+      const { command, args, env, cwd, url, headers } = settings;
+      const transport = command !== undefined
+        ? stdioTransport({ command, args, env, cwd: cwd && resolve(dataDir, cwd) })
+        : httpTransport({ url: url!, headers });
+      const client = await McpClient.connect(transport, signal);
+      clients.push(client);
+      const found = await mcpTools(client, { server, actionClass: settings.class, toolClasses: settings.tools }, signal);
+      problems.push(...found.problems);
+      return found.tools;
+    } catch (error) {
+      problems.push(`${server}: not connected: ${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    }
+  }));
+
+  const tools = [...builtIn];
+  for (const tool of servers.flat()) {
+    if (taken.has(tool.name)) {
+      problems.push(`skipped tool "${tool.name}": the name is already used.`);
+      continue;
+    }
+    taken.add(tool.name);
+    tools.push(tool);
+  }
+  return {
+    tools,
+    problems,
+    close: async () => {
+      await Promise.allSettled(clients.map((client) => client.close()));
+    },
+  };
+}
