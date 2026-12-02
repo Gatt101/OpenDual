@@ -66,6 +66,14 @@ describe("workspace tools", () => {
     expect(await readFile(join(base, "outside", "linked.txt"), "utf8")).toBe("linked");
   });
 
+  it("keeps the host's folders out of error messages", async () => {
+    for (const [name, input] of [["read_file", { path: "missing.txt" }], ["list_files", { path: "missing" }]] as const) {
+      const error = await use(name, input).then(() => undefined, (caught: Error) => caught);
+      expect(error?.message).toContain("missing");
+      expect(error?.message).not.toContain("opendual-workspace-");
+    }
+  });
+
   it("splits plain relative paths", () => {
     expect(workspaceParts("a//b/./c")).toEqual(["a", "b", "c"]);
     expect(workspaceParts(".")).toEqual([]);

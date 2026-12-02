@@ -69,6 +69,19 @@ export function workspaceTools(root: string): Tool[] {
   // Each tool awaits it and reports the failure; this keeps it from counting as unhandled before the first call.
   realRoot.catch(() => {});
   const nofollow = constants.O_NOFOLLOW ?? 0;
+  // Node's file errors name the full path; the model (and its provider) should see paths relative to the workspace only.
+  const relativeErrors = (tool: Tool): Tool => ({
+    ...tool,
+    run: async (input, context) => {
+      try {
+        return await tool.run(input, context);
+      } catch (error) {
+        const root = await realRoot.catch(() => "");
+        if (!root || !(error instanceof Error) || !error.message.includes(root)) throw error;
+        throw new Error(error.message.replaceAll(`${root}${sep}`, "").replaceAll(root, "."));
+      }
+    },
+  });
 
   return [
     defineTool({
@@ -134,5 +147,5 @@ export function workspaceTools(root: string): Tool[] {
         return `Wrote ${Buffer.byteLength(content)} bytes to ${parts.join("/")}.`;
       },
     }),
-  ];
+  ].map(relativeErrors);
 }

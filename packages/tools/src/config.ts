@@ -98,17 +98,20 @@ export async function loadTools(dataDir: string, options: { connectTimeoutMs?: n
   const signal = AbortSignal.timeout(options.connectTimeoutMs ?? 15_000);
 
   const servers = await Promise.all(Object.entries(config.servers).map(async ([server, settings]) => {
+    let client: McpClient | undefined;
     try {
       const { command, args, env, cwd, url, headers } = settings;
       const transport = command !== undefined
         ? stdioTransport({ command, args, env, cwd: cwd && resolve(dataDir, cwd) })
         : httpTransport({ url: url!, headers });
-      const client = await McpClient.connect(transport, signal);
-      clients.push(client);
+      client = await McpClient.connect(transport, signal);
       const found = await mcpTools(client, { server, actionClass: settings.class, toolClasses: settings.tools }, signal);
+      clients.push(client);
       problems.push(...found.problems);
       return found.tools;
     } catch (error) {
+      // A server that connected but could not list its tools is not used, so it should not keep running.
+      await client?.close();
       problems.push(`${server}: not connected: ${error instanceof Error ? error.message : String(error)}`);
       return [];
     }
