@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 
 const builtins = new Set(builtinModules);
 
-it.each(["core", "protocol", "secure-channel", "conversation"])("packages/%s imports no Node built-in module", (name) => {
+it.each(["core", "protocol", "secure-channel", "conversation", "companion-client"])("packages/%s imports no Node built-in module", (name) => {
   const dir = fileURLToPath(new URL(`../../${name}/src/`, import.meta.url));
   const files = readdirSync(dir, { encoding: "utf8", recursive: true }).filter((path) => path.endsWith(".ts"));
   expect(files.length).toBeGreaterThan(0);

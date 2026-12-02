@@ -284,7 +284,8 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         }
         const auth = authenticate(parsedRaw, "stream-open");
         const request = auth && streamOpenSchema.safeParse(auth.payload);
-        if (!auth || !request?.success || !auth.device.paired) return phone.close(1008, "Unauthorized");
+        // 4401 tells the phone it is not paired, so it stops retrying (1008 below means try again, e.g. clock skew).
+        if (!auth || !request?.success || !auth.device.paired) return phone.close(4401, "Unauthorized");
         const { device, envelope } = auth;
         if (!fresh(device.id, request.data)) return phone.close(1008, "Stale or repeated request");
         registry.touch(device.id);

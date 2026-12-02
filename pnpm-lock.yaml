@@ -158,6 +158,31 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/companion-client:
+    dependencies:
+      '@opendual/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@opendual/secure-channel':
+        specifier: workspace:*
+        version: link:../secure-channel
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@opendual/companion':
+        specifier: workspace:*
+        version: link:../../apps/companion
+      '@opendual/core':
+        specifier: workspace:*
+        version: link:../core
+      '@opendual/host':
+        specifier: workspace:*
+        version: link:../../apps/host
+      '@opendual/host-client':
+        specifier: workspace:*
+        version: link:../host-client
+
   packages/conversation:
     dependencies:
       '@opendual/protocol':
