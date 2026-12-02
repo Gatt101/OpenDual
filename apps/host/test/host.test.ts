@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { on } from "node:events";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -347,4 +348,23 @@ it("closes a tool call left open by a crash before the next request", async () =
     { role: "assistant", content: INTERRUPTED_NOTE },
     { role: "user", content: "Did it save?" },
   ]);
+});
+
+it("offers the built-in tools and refuses to start with an invalid tools.json", async () => {
+  const dataDir = await directory();
+  writeFileSync(join(dataDir, "tools.json"), JSON.stringify({ servers: { "bad name": { command: "x" } } }));
+  await expect(startHost({ dataDir, port: 0, provider: scriptedProvider([]) })).rejects.toThrow("tools.json is invalid");
+
+  // The failed start released the data directory, so a fixed config starts.
+  writeFileSync(join(dataDir, "tools.json"), JSON.stringify({ workspace: "files" }));
+  const provider = scriptedProvider([call({ name: "list_files", input: {} }), say("Listed.")]);
+  const app = await fixture({ provider }, dataDir);
+  const conversation = await app.create();
+  const run = await app.send(conversation.id, "What is in my workspace?");
+  await app.stream(conversation.id).until(finished(run.id));
+  expect(provider.requests[0]!.tools.map((tool) => tool.name)).toEqual([
+    "current_time", "write_note", "read_file", "list_files", "write_file", "web_fetch", "run_shell",
+  ]);
+  expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");
+  expect(existsSync(join(dataDir, "files"))).toBe(true);
 });

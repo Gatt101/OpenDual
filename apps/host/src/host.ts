@@ -8,6 +8,7 @@ import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL } from "@opendual/core/provi
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
+import { loadTools, type LoadedTools } from "@opendual/tools";
 import {
   approvalDecisionSchema, createConversationSchema, cursorSchema, hostNonceSchema, idSchema, sendMessageSchema, settingsSchema,
   type Settings, type StreamEvent, type TranscriptMessage,
@@ -26,6 +27,7 @@ export interface HostOptions {
   provider?: Provider;
   redactProviderError?: (message: string) => string;
   system?: string;
+  /** Replaces the default tools: the demo tools, the built-in tools and the MCP servers in tools.json. */
   tools?: readonly Tool[];
   initialSettings?: Settings;
 }
@@ -108,27 +110,36 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
   }
 
   let store: SqliteStore | undefined;
-  try {
-    const token = loadToken(options.dataDir);
-    store = new SqliteStore(join(options.dataDir, "host.sqlite"));
-    return await listen(options, token, store, () => {
+  let loaded: LoadedTools | undefined;
+  const release = async () => {
+    try {
+      await loaded?.close();
+    } finally {
       try {
         store?.close();
       } finally {
         lease.close();
       }
-    });
-  } catch (error) {
-    try {
-      store?.close();
-    } finally {
-      lease.close();
     }
+  };
+  try {
+    const token = loadToken(options.dataDir);
+    store = new SqliteStore(join(options.dataDir, "host.sqlite"));
+    let tools = options.tools;
+    if (!tools) {
+      const demo = demoTools(options.dataDir);
+      loaded = await loadTools(options.dataDir, { reserved: demo.map((tool) => tool.name) });
+      for (const problem of loaded.problems) console.warn(`OpenDual tools: ${problem}`);
+      tools = [...demo, ...loaded.tools];
+    }
+    return await listen({ ...options, tools }, token, store, release);
+  } catch (error) {
+    await release();
     throw error;
   }
 }
 
-async function listen(options: HostOptions, token: string, store: SqliteStore, closeStorage: () => void): Promise<OpenDualHost> {
+async function listen(options: HostOptions & { tools: readonly Tool[] }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Map<WebSocket, Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);
@@ -138,7 +149,7 @@ async function listen(options: HostOptions, token: string, store: SqliteStore, c
   const settings = () => store.getSettings() ?? defaults;
   let selected: { model: string; effort: Settings["effort"]; provider: Provider } | undefined;
   const manager = new RunManager({
-    store, settings, system: options.system ?? DEMO_SYSTEM, tools: options.tools ?? demoTools(options.dataDir),
+    store, settings, system: options.system ?? DEMO_SYSTEM, tools: options.tools,
     redactProviderError: options.redactProviderError,
     provider: ({ model, effort }) => {
       if (options.provider) return options.provider;
@@ -323,7 +334,7 @@ async function listen(options: HostOptions, token: string, store: SqliteStore, c
       try {
         await Promise.all([stopped, manager.close()]);
       } finally {
-        closeStorage();
+        await release();
       }
     })(),
   };

@@ -12,6 +12,7 @@
   "dependencies": {
     "@opendual/core": "workspace:*",
     "@opendual/protocol": "workspace:*",
+    "@opendual/tools": "workspace:*",
     "ws": "^8.23.1",
     "zod": "^4.6.7"
   }

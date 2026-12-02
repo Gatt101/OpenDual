@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 const MARKER = ".opendual-data";
 
 const runtimeFiles = new Set([
-  MARKER, "notes.md", "events.jsonl", "host-token",
+  MARKER, "notes.md", "events.jsonl", "host-token", "tools.json",
   "host.sqlite", "host.sqlite-wal", "host.sqlite-shm", "host.sqlite-journal",
   "host-lock.sqlite", "host-lock.sqlite-wal", "host-lock.sqlite-shm", "host-lock.sqlite-journal",
 ]);
