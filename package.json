@@ -17,7 +17,8 @@
     "desktop:package": "pnpm --filter @opendual/desktop package:win",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "oxlint --deny-warnings packages apps"
+    "lint": "oxlint --deny-warnings packages apps",
+    "companion": "node apps/companion/src/main.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

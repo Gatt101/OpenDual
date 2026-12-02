@@ -13,6 +13,8 @@ coverage/
 *.pfx
 *.jsonl
 .opendual/
+.opendual-companion/
+devices.json
 host-token
 host.sqlite*
 host-lock.sqlite*
