@@ -1,4 +1,4 @@
-import type { Approval, ApprovalDecision, Conversation, ProviderKind, Run, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 
 export type { ConversationState } from "@opendual/protocol/companion";
@@ -45,10 +45,18 @@ export interface DesktopApi {
   send(id: string, text: string): Promise<Run>;
   stop(id: string): Promise<Run>;
   decide(id: string, decision: ApprovalDecision): Promise<Approval>;
+  openLink(url: string): Promise<void>;
+  workspace(): Promise<WorkspaceStatus>;
+  setWorkspaceAccess(mode: WorkspaceStatus["codexSandbox"]): Promise<WorkspaceStatus>;
+  openWorkspace(): Promise<void>;
   settings(): Promise<Settings>;
-  credential(provider: ProviderKind): Promise<CredentialState>;
+  /** For an OpenAI-compatible provider, the key for the server at `baseUrl`. */
+  credential(provider: KeyKind, baseUrl?: string): Promise<CredentialState>;
+  /** Model ids the provider offers, as suggestions. */
+  models(provider: ProviderKind, baseUrl?: string): Promise<ModelOption[]>;
+  codexStatus(): Promise<CodexStatus>;
   saveSettings(value: Settings): Promise<Settings>;
-  saveKey(provider: ProviderKind, value: string | null, baseUrl?: string): Promise<CredentialState>;
+  saveKey(provider: KeyKind, value: string | null, baseUrl?: string): Promise<CredentialState>;
   watch(conversationId: string | null): Promise<void>;
   phone(): Promise<PhoneState>;
   setPhone(enabled: boolean): Promise<PhoneState>;
@@ -67,8 +75,14 @@ export const channels = {
   send: "opendual:send",
   stop: "opendual:stop",
   decide: "opendual:decide",
+  openLink: "opendual:open-link",
+  workspace: "opendual:workspace",
+  setWorkspaceAccess: "opendual:set-workspace-access",
+  openWorkspace: "opendual:open-workspace",
   settings: "opendual:settings",
   credential: "opendual:credential",
+  models: "opendual:models",
+  codexStatus: "opendual:codex-status",
   saveSettings: "opendual:save-settings",
   saveKey: "opendual:save-key",
   watch: "opendual:watch",

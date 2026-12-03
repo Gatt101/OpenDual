@@ -1,5 +1,6 @@
 import { memoryMigration } from "./memory-migration.ts";
 import { schedulingMigration } from "./scheduling-migration.ts";
+import { codexMigration } from "./codex-migration.ts";
 
 export const migrations = [
   `
@@ -45,4 +46,5 @@ export const migrations = [
   `,
   memoryMigration,
   schedulingMigration,
+  codexMigration,
 ] as const;

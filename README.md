@@ -48,7 +48,19 @@ For a single-terminal demo, use `pnpm chat --direct` with `ANTHROPIC_API_KEY` se
 
 ## Use another model provider
 
-OpenDual can also run on any server that speaks OpenAI chat completions, such as OpenAI, OpenRouter, Ollama or LM Studio. In the desktop app, open Settings, choose **OpenAI-compatible**, pick a server URL and enter the model name. For the host and the terminal demo, set these variables before starting:
+In the desktop app, open **Settings** and pick a provider:
+
+- **Anthropic (Claude)**, with an API key.
+- **Codex (your ChatGPT plan)**: runs your own Codex, signed in with ChatGPT, with no API key. See below.
+- **API-key services:** OpenAI, OpenRouter, Google Gemini, Groq, DeepSeek, Mistral, xAI (Grok), Together AI, Fireworks and Cerebras.
+- **On your own computer:** Ollama and LM Studio, which need no key.
+- **Other:** any other server that speaks OpenAI chat completions.
+
+OpenAI itself is called through its current Responses API, which newer models need for tools; every other server uses chat completions.
+
+Each server keeps its own saved key. A key is sent only to the server it was saved for, and only over https unless that server is on your machine. The Model list shows the models the provider offers; for Codex, the models your ChatGPT plan offers.
+
+For the host and the terminal demo, set these variables before starting:
 
 ```sh
 OPENDUAL_PROVIDER=openai-compatible
@@ -57,7 +69,17 @@ OPENDUAL_MODEL=llama3.2
 OPENAI_API_KEY=...                            # not needed for local servers
 ```
 
-Settings saved in the app take precedence over these variables. An API key is sent only to the server it was saved for (`OPENAI_API_KEY` from the environment goes only to `OPENDUAL_BASE_URL`, or to OpenAI when that is unset), and only over https unless the server is on your own machine.
+Settings saved in the app take precedence over these variables. `OPENAI_API_KEY` from the environment goes only to `OPENDUAL_BASE_URL`, or to OpenAI when that is unset.
+
+### Codex (ChatGPT plan)
+
+Choosing **Codex** hands each message to your own installed Codex: the Codex app, or the `codex` CLI on your PATH (`OPENDUAL_CODEX_PATH` overrides). Codex uses its own ChatGPT sign-in, so sign in with Codex first. OpenDual never sees that sign-in, and API keys are kept out of Codex's environment.
+
+- **Tools:** Codex runs its own tools inside its own sandbox, so OpenDual's approval policy does not apply inside a Codex run.
+- **Workspace access:** starts read-only. Use **Allow workspace edits** above the chat box for workspace-scoped writes, and **Open workspace** to find the files. You can configure the workspace path in `tools.json`.
+- **Reminders and follow-ups:** reminders are delivered as plain messages. Follow-up drafts need an API-key provider.
+
+Claude Pro and Max subscriptions are not supported: Anthropic does not allow other apps to sign in with Claude.ai accounts.
 
 ## The Vision
 

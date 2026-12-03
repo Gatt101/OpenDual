@@ -1,6 +1,7 @@
 import {
   approvalDecisionSchema, approvalSchema, approvalsSchema, conversationSchema, conversationsSchema,
-  createConversationSchema, idSchema, messagesSchema, providerKinds, runSchema, runsSchema, sendMessageSchema, settingsSchema,
+  codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
+  runSchema, runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema,
 } from "@opendual/protocol";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
 import { z } from "zod";
@@ -8,7 +9,9 @@ import type { Credentials } from "./credentials.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
-const kindSchema = z.enum(providerKinds);
+const kindSchema = z.enum(keyKinds);
+/** The origin an OpenAI-compatible key belongs to: the server URL in Settings, or OpenAI's. */
+const originOf = (baseUrl: unknown) => new URL(settingsSchema.shape.baseUrl.parse(baseUrl ?? undefined) ?? DEFAULT_OPENAI_BASE_URL).origin;
 
 export function hostService(supervisor: Supervisor, credentials: Credentials) {
   let keyUpdate: Promise<unknown> = Promise.resolve();
@@ -43,8 +46,22 @@ export function hostService(supervisor: Supervisor, credentials: Credentials) {
     async settings() {
       return (await supervisor.client()).request("/v1/settings", settingsSchema);
     },
-    credential(kind: unknown) {
-      return credentials.info(kindSchema.parse(kind));
+    async workspace() {
+      return (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema);
+    },
+    async setWorkspaceAccess(codexSandbox: unknown) {
+      const value = workspaceAccessSchema.parse({ codexSandbox });
+      return (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema, value, "PUT");
+    },
+    credential(kind: unknown, baseUrl?: unknown) {
+      return credentials.info(kindSchema.parse(kind), originOf(baseUrl));
+    },
+    async models(provider: unknown, baseUrl?: unknown) {
+      const body = modelsRequestSchema.parse({ provider, baseUrl: baseUrl ?? undefined });
+      return (await (await supervisor.client()).request("/v1/models", modelsSchema, body)).models;
+    },
+    async codexStatus() {
+      return (await supervisor.client()).request("/v1/engines/codex", codexStatusSchema);
     },
     async saveSettings(input: unknown) {
       const value = settingsSchema.parse(input);
@@ -53,14 +70,14 @@ export function hostService(supervisor: Supervisor, credentials: Credentials) {
     async saveKey(kindInput: unknown, input: unknown, baseUrlInput?: unknown) {
       const kind = kindSchema.parse(kindInput);
       // An OpenAI-compatible key is saved for the server shown in Settings, and the host sends it nowhere else.
-      const origin = new URL(settingsSchema.shape.baseUrl.parse(baseUrlInput ?? undefined) ?? DEFAULT_OPENAI_BASE_URL).origin;
+      const origin = originOf(baseUrlInput);
       // Zod errors for the password field are replaced with a fixed message before IPC sees them.
       const result = secretSchema.safeParse(input);
       if (!result.success) throw new Error("Use a nonempty API key without spaces.");
       const update = keyUpdate.then(async () => {
         await credentials.save(kind, result.data, origin);
         await supervisor.restart();
-        return credentials.info(kind);
+        return credentials.info(kind, origin);
       });
       keyUpdate = update.catch(() => {});
       return update;

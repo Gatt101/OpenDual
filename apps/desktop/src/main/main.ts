@@ -1,12 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, Menu, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
 import { deviceIdSchema } from "@opendual/secure-channel";
 import { z } from "zod";
 import { channels } from "../shared/bridge.ts";
+import { webLink } from "../shared/web-link.ts";
 import { Credentials } from "./credentials.ts";
 import { Feed } from "./feed.ts";
 import { PhoneAccess } from "./phone.ts";
@@ -26,7 +28,7 @@ async function start() {
   Menu.setApplicationMenu(null);
   const window = new BrowserWindow({
     width: 1240, height: 820, minWidth: 760, minHeight: 590, show: false,
-    title: "OpenDual", backgroundColor: "#f6f3eb",
+    title: "OpenDual", backgroundColor: "#f8f7f2",
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
@@ -53,8 +55,20 @@ async function start() {
     [channels.list]: service.list, [channels.create]: service.create,
     [channels.conversation]: service.conversation, [channels.send]: service.send,
     [channels.stop]: service.stop, [channels.decide]: service.decide,
+    [channels.workspace]: service.workspace, [channels.setWorkspaceAccess]: service.setWorkspaceAccess,
+    [channels.openWorkspace]: async () => {
+      const { path } = await service.workspace();
+      if (!path || !(await stat(path).catch(() => undefined))?.isDirectory() || await shell.openPath(path)) {
+        throw new Error("The workspace folder could not be opened.");
+      }
+    },
+    [channels.openLink]: (value) => {
+      const url = webLink(value);
+      if (!url) throw new Error("That link could not be opened.");
+      return shell.openExternal(url).catch(() => { throw new Error("That link could not be opened."); });
+    },
     [channels.settings]: service.settings, [channels.credential]: service.credential, [channels.saveSettings]: service.saveSettings,
-    [channels.saveKey]: service.saveKey,
+    [channels.saveKey]: service.saveKey, [channels.models]: service.models, [channels.codexStatus]: service.codexStatus,
     [channels.watch]: (id) => feed.watch(id === null ? null : idSchema.parse(id)),
     [channels.phone]: () => phone.state(),
     [channels.setPhone]: (enabled) => phone.enable(z.boolean().parse(enabled)),

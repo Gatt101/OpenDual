@@ -1,7 +1,8 @@
 import { settingsSchema } from "@opendual/protocol";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { expect, it } from "vitest";
-import { defaultSettings, providerFor } from "../src/host.ts";
+import { secretRedactor } from "../src/config.ts";
+import { defaultSettings, openaiKeyFor, providerFor } from "../src/host.ts";
 
 it("keeps Claude for settings saved before providers could be chosen", () => {
   const saved = { model: "claude-opus-5-5", effort: "high", policy: DEFAULT_POLICY };
@@ -43,4 +44,18 @@ it("sends the OpenAI-compatible key only to the server it belongs to", async () 
 
 it("rejects credentials written into the server URL", () => {
   expect(() => defaultSettings({ OPENDUAL_PROVIDER: "openai-compatible", OPENDUAL_BASE_URL: "https://u:p@example.com/v1", OPENDUAL_MODEL: "m" })).toThrow(/credentials/);
+});
+
+it("keeps a saved key per server and sends each only to its own server", () => {
+  const env = { OPENDUAL_OPENAI_KEYS: JSON.stringify({ "https://openrouter.ai": "or-key", "https://api.groq.com": "groq-key" }), OPENAI_API_KEY: "ambient" };
+  expect(openaiKeyFor("https://openrouter.ai/api/v1", env)).toBe("or-key");
+  expect(openaiKeyFor("https://api.groq.com/openai/v1", env)).toBe("groq-key");
+  expect(openaiKeyFor("https://evil.example/v1", env)).toBeUndefined();
+  expect(openaiKeyFor(undefined, env)).toBe("ambient"); // OpenAI itself, from the environment
+  expect(secretRedactor(env)("bad or-key and groq-key")).toBe("bad [redacted] and [redacted]");
+});
+
+it("starts Codex with its own default model unless one is named", () => {
+  expect(defaultSettings({ OPENDUAL_PROVIDER: "codex" })).toMatchObject({ provider: "codex", model: "default", codexSandbox: "read-only" });
+  expect(() => providerFor(defaultSettings({ OPENDUAL_PROVIDER: "codex" }), {})).toThrow(/Codex engine/);
 });

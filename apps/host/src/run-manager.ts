@@ -5,6 +5,8 @@ import type { ApprovalRequest } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { MessageParam, Provider } from "@opendual/core/types";
 import type { Approval, ApprovalDecision, Run, Settings, StreamEvent } from "@opendual/protocol";
+import { DEFAULT_LIMITS } from "@opendual/core/types";
+import { runCodex, type CodexCommand } from "./codex.ts";
 import { compactedHistory } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
@@ -32,6 +34,8 @@ interface RunManagerOptions {
   system: () => string;
   tools: readonly Tool[];
   publish: (event: StreamEvent) => void;
+  /** The owner's Codex, found when first needed, and the workspace a writing Codex run is confined to. */
+  codex?: { command: () => Promise<CodexCommand | undefined>; workspace: string | undefined; env?: NodeJS.ProcessEnv };
 }
 
 export class RunManager {
@@ -141,10 +145,28 @@ export class RunManager {
       this.finish(run, "host_error", error instanceof Error ? error.message : "The system prompt could not be built.");
       return;
     }
+    // Saved as produced, so a crash keeps every completed step (see recoveryMessages).
+    const onMessage = (message: MessageParam) => {
+      if (writeFailed) return;
+      try {
+        this.store.appendMessage(run.id, Date.now(), message);
+      } catch {
+        writeFailed = true;
+        controller.abort();
+      }
+    };
     let result: RunResult;
     try {
       const settings = this.options.settings();
       const kind = this.store.schedule.runKind(run.id);
+      if (settings.provider === "codex") {
+        result = kind === "reminder" || kind === "follow_up"
+          ? this.withoutModel(run, kind, onMessage, journal)
+          : await this.onCodex(run, settings, system, controller, onMessage, journal);
+        if (writeFailed) this.finish(run, "host_error", "The host could not save the run log.");
+        else this.finish(run, result.outcome, result.error);
+        return;
+      }
       const provider = this.options.provider(settings);
       const breaker = this.breakers.get(provider) ?? new ProviderBreaker();
       this.breakers.set(provider, breaker);
@@ -155,16 +177,7 @@ export class RunManager {
         tools: kind === "follow_up" ? [followUpTool] : kind === "reminder" ? [] : this.options.tools,
         history: (request) => compactedHistory(this.store, run.id, provider, request), signal: controller.signal,
         redactProviderError: this.options.redactProviderError,
-        // Saved as produced, so a crash keeps every completed step (see recoveryMessages).
-        onMessage: (message) => {
-          if (writeFailed) return;
-          try {
-            this.store.appendMessage(run.id, Date.now(), message);
-          } catch {
-            writeFailed = true;
-            controller.abort();
-          }
-        },
+        onMessage,
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
         approver: (request) => this.ask(run, request, settings.policy.approvalTimeoutMs, controller),
@@ -175,6 +188,49 @@ export class RunManager {
     }
     if (writeFailed) this.finish(run, "host_error", "The host could not save the run log.");
     else this.finish(run, result.outcome, result.error);
+  }
+
+  private async onCodex(run: Run, settings: Settings, system: string, controller: AbortController,
+    onMessage: (message: MessageParam) => void, journal: (data: StreamEvent["data"], at?: number) => void): Promise<RunResult> {
+    const command = await this.options.codex?.command();
+    if (!command) {
+      return { outcome: "provider_error", added: [], text: "", steps: 0, outputTokens: 0,
+        error: "Codex was not found. Install the Codex app (or the codex CLI) and sign in with ChatGPT, or set OPENDUAL_CODEX_PATH." };
+    }
+    return runCodex({
+      command, runId: run.id, settings, system, history: this.store.modelHistory(run.id),
+      threadId: this.store.codexThread(run.conversationId),
+      saveThreadId: (threadId) => this.store.saveCodexThread(run.conversationId, threadId),
+      workspace: this.options.codex?.workspace, signal: controller.signal, deadlineMs: DEFAULT_LIMITS.deadlineMs,
+      env: this.options.codex?.env, onMessage, redactError: this.options.redactProviderError,
+      onText: (delta) => journal({ type: "text.delta", delta }),
+      onEvent: (event) => journal({ type: "harness.event", event }, event.at),
+    });
+  }
+
+  /**
+   * Scheduled reminders and follow-ups with Codex selected. A reminder needs no model, and a follow-up draft needs
+   * an approval Codex cannot ask for, so both are delivered as plain messages.
+   */
+  private withoutModel(run: Run, kind: "reminder" | "follow_up", onMessage: (message: MessageParam) => void,
+    journal: (data: StreamEvent["data"], at?: number) => void): RunResult {
+    const last = this.store.modelHistory(run.id).at(-1);
+    const prompt = typeof last?.content === "string" ? last.content : "";
+    let detail: unknown;
+    try {
+      detail = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
+    } catch { /* an older prompt shape: fall back to generic text */ }
+    const text = kind === "reminder"
+      ? `Reminder: ${typeof detail === "string" ? detail : "a reminder you set is due."}`
+      : `A follow-up is due: ${detail && typeof detail === "object" ? JSON.stringify(detail) : "a commitment you made."} `
+        + "Codex runs cannot ask for your approval, so no draft was written. Choose an API-key provider in Settings for drafted follow-ups.";
+    const at = Date.now();
+    const event = (body: object) => journal({ type: "harness.event", event: { runId: run.id, at, ...body } as never }, at);
+    event({ type: "run.started", provider: "opendual:scheduled" });
+    journal({ type: "text.delta", delta: text });
+    onMessage({ role: "assistant", content: [{ type: "text", text, citations: null }] });
+    event({ type: "run.finished", outcome: "done", steps: 0, outputTokens: 0 });
+    return { outcome: "done", added: [], text, steps: 0, outputTokens: 0 };
   }
 
   private ask(run: Run, request: ApprovalRequest, timeout: number, controller: AbortController): Promise<boolean> {

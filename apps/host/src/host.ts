@@ -4,23 +4,25 @@ import { writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL } from "@opendual/core/providers/anthropic";
-import { DEFAULT_OPENAI_BASE_URL, openaiCompatibleProvider } from "@opendual/core/providers/openai";
+import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
+import { DEFAULT_OPENAI_BASE_URL, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools } from "@opendual/tools";
 import {
-  approvalDecisionSchema, createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, sendMessageSchema, settingsSchema,
-  type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
+  approvalDecisionSchema, createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
+  sendMessageSchema, settingsSchema, workspaceAccessSchema,
+  type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
-import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, secretRedactor, tokenPath } from "./config.ts";
+import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { DEMO_SYSTEM, demoTools } from "./demo.ts";
 import { memoryTools, withOwnerProfile } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { RunManager } from "./run-manager.ts";
+import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 
@@ -34,6 +36,8 @@ export interface HostOptions {
   tools?: readonly Tool[];
   initialSettings?: SettingsInput;
   scheduleClock?: SchedulerClock;
+  /** Replaces finding the owner's Codex, and the folder a writing Codex run may change (tests). */
+  codex?: { command?: CodexCommand; workspace?: string; env?: NodeJS.ProcessEnv };
 }
 
 export interface OpenDualHost {
@@ -45,7 +49,10 @@ interface Subscription {
   conversationId: string;
   runId?: string;
   cursor: number;
+  send(event: StreamEvent): boolean;
 }
+
+const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 
 class RequestError extends Error {
   readonly status: number;
@@ -139,7 +146,8 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     }
     const ledger = store.schedule;
     const commitments = (tool: Tool) => withCommitmentDetails(tool, (runId, details) => ledger.recordCommitment(runId, details, scheduleClock.now()));
-    return await listen({ ...options, tools: tools.map(commitments), scheduleClock }, token, store, release);
+    const codex = { ...options.codex, workspace: options.codex?.workspace ?? loaded?.workspace };
+    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, codex }, token, store, release);
   } catch (error) {
     await release();
     throw error;
@@ -148,13 +156,17 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
 
 async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
-  const subscribers = new Map<WebSocket, Subscription>();
+  const subscribers = new Set<Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);
   // Read only when nothing is saved, so a bad environment cannot stop a host that has saved settings.
   let defaults = options.initialSettings;
   const settings = () => settingsSchema.parse(store.getSettings() ?? (defaults ??= environmentSettings()));
   let selected: { key: string; provider: Provider } | undefined;
+  // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
+  let codexFound = options.codex?.command;
+  const codexCommand = async () => (codexFound ??= await findCodex());
   const manager = new RunManager({
+    codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, system: () => withOwnerProfile(options.system ?? DEMO_SYSTEM, options.dataDir), tools: options.tools,
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
@@ -164,9 +176,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       return selected.provider;
     },
     publish: (event) => {
-      for (const [socket, subscription] of subscribers) {
+      for (const subscription of subscribers) {
         if (event.conversationId === subscription.conversationId && event.seq > subscription.cursor
-          && (!subscription.runId || event.runId === subscription.runId) && send(socket, event)) {
+          && (!subscription.runId || event.runId === subscription.runId) && subscription.send(event)) {
           subscription.cursor = event.seq;
         }
       }
@@ -205,6 +217,53 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
   }
 
+  function subscriptionFor(url: URL, lastEventId?: string): Omit<Subscription, "send"> {
+    const conversationId = validate(idSchema, url.searchParams.get("conversationId"));
+    found(store.getConversation(conversationId));
+    const runId = url.searchParams.get("runId") ?? undefined;
+    if (runId !== undefined && store.getRun(validate(idSchema, runId))?.conversationId !== conversationId) {
+      throw new RequestError(404, "Not found.");
+    }
+    const rawCursor = lastEventId ?? url.searchParams.get("after") ?? "0";
+    if (!/^\d+$/.test(rawCursor)) throw new RequestError(400, "Invalid replay cursor.");
+    return { conversationId, runId, cursor: validate(cursorSchema, Number(rawCursor)) };
+  }
+
+  function subscribe(subscription: Subscription): void {
+    // Replay and register in the same tick so live events cannot fall between them.
+    for (;;) {
+      const page = store.listEvents(subscription.conversationId, subscription.cursor, 100, subscription.runId);
+      for (const event of page) {
+        if (!subscription.send(event)) return;
+        subscription.cursor = event.seq;
+      }
+      if (page.length < 100) break;
+    }
+    subscribers.add(subscription);
+  }
+
+  function openEventStream(url: URL, request: IncomingMessage, response: ServerResponse): void {
+    const after = request.headers["last-event-id"];
+    const selection = subscriptionFor(url, typeof after === "string" ? after : undefined);
+    response.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store" });
+    response.flushHeaders();
+    const write = (frame: string) => {
+      if (response.destroyed || response.writableEnded) return false;
+      if (response.writableLength + Buffer.byteLength(frame) > MAX_STREAM_BYTES) {
+        response.end();
+        return false;
+      }
+      response.write(frame);
+      return true;
+    };
+    const subscription = { ...selection, send: (event: StreamEvent) => write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`) };
+    const heartbeat = setInterval(() => write(": keep-alive\n\n"), 15_000);
+    heartbeat.unref();
+    response.on("error", () => response.destroy());
+    response.once("close", () => { clearInterval(heartbeat); subscribers.delete(subscription); });
+    subscribe(subscription);
+  }
+
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = checkedUrl(request);
     if (request.method === "GET" && url.pathname === "/v1/identity") {
@@ -212,6 +271,17 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       return respond(response, 200, { proof: hostIdentityProof(token, port, nonce) });
     }
     requireAuth(request);
+    if (request.method === "GET" && url.pathname === "/v1/events") return openEventStream(url, request, response);
+    if (url.pathname === "/v1/workspace" && (request.method === "GET" || request.method === "PUT")) {
+      const update = request.method === "PUT" ? await readJson(request, workspaceAccessSchema) : undefined;
+      const current = settings();
+      const path = options.codex?.workspace ?? null;
+      if (update && (current.provider !== "codex" || (update.codexSandbox === "workspace-write" && !path))) {
+        throw new RequestError(409, "Select Codex and configure a workspace before changing its access.");
+      }
+      if (update) store.saveSettings({ ...current, ...update });
+      return respond(response, 200, { path, provider: current.provider, codexSandbox: update?.codexSandbox ?? current.codexSandbox });
+    }
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
     const method = request.method;
@@ -276,6 +346,21 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         return respond(response, 200, approval);
       }
     }
+    if (collection === "models" && id === undefined && method === "POST") {
+      const { provider, baseUrl } = await readJson(request, modelsRequestSchema);
+      try {
+        if (provider !== "codex") return respond(response, 200, { models: await modelsFor(provider, baseUrl) });
+        const command = await codexCommand();
+        if (!command) throw new Error("Codex was not found.");
+        return respond(response, 200, { models: await listCodexModels(command, options.codex?.env) });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new RequestError(502, `Could not list models: ${secretRedactor(process.env)(detail).slice(0, 300)}`);
+      }
+    }
+    if (collection === "engines" && id === "codex" && action === undefined && method === "GET") {
+      return respond(response, 200, await codexStatus(await codexCommand(), options.codex?.env));
+    }
     if (collection === "settings" && id === undefined) {
       if (method === "GET") return respond(response, 200, settings());
       if (method === "PUT") {
@@ -293,31 +378,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const url = checkedUrl(request);
       requireAuth(request);
       if (url.pathname !== "/v1/stream") throw new RequestError(404, "Not found.");
-      const conversationId = validate(idSchema, url.searchParams.get("conversationId"));
-      found(store.getConversation(conversationId));
-      const runId = url.searchParams.get("runId") ?? undefined;
-      if (runId !== undefined && store.getRun(validate(idSchema, runId))?.conversationId !== conversationId) {
-        throw new RequestError(404, "Not found.");
-      }
-      const rawCursor = url.searchParams.get("after") ?? "0";
-      if (!/^\d+$/.test(rawCursor)) throw new RequestError(400, "Invalid replay cursor.");
-      const after = validate(cursorSchema, Number(rawCursor));
+      const selection = subscriptionFor(url);
       wsServer.handleUpgrade(request, socket, head, (client) => {
+        const subscription = { ...selection, send: (event: StreamEvent) => send(client, event) };
         client.on("error", () => client.terminate());
-        client.on("close", () => subscribers.delete(client));
+        client.on("close", () => subscribers.delete(subscription));
         client.on("message", () => client.close(1008, "Use HTTP for commands"));
         try {
-          let cursor = after;
-          // Replay and register without yielding so a live event cannot fall between them.
-          for (;;) {
-            const page = store.listEvents(conversationId, cursor, 100, runId);
-            for (const event of page) {
-              if (!send(client, event)) return;
-              cursor = event.seq;
-            }
-            if (page.length < 100) break;
-          }
-          subscribers.set(client, { conversationId, runId, cursor });
+          subscribe(subscription);
         } catch {
           client.terminate();
         }
@@ -366,7 +434,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
 function send(socket: WebSocket, event: StreamEvent): boolean {
   if (socket.readyState !== WebSocket.OPEN) return false;
   const data = JSON.stringify(event);
-  if (socket.bufferedAmount + Buffer.byteLength(data) > 4 * 1024 * 1024) {
+  if (socket.bufferedAmount + Buffer.byteLength(data) > MAX_STREAM_BYTES) {
     socket.terminate();
     return false;
   }
@@ -375,17 +443,33 @@ function send(socket: WebSocket, event: StreamEvent): boolean {
 }
 
 /**
- * The model provider the owner chose. `OPENAI_API_KEY` is bound to one server: the origin in
- * OPENDUAL_OPENAI_KEY_ORIGIN (the desktop sets it with a saved key), else OPENDUAL_BASE_URL's, else OpenAI's.
- * Any other server gets no key, so switching servers in Settings never hands one server's key to another.
+ * The key for an OpenAI-compatible server, bound to that server's origin: a key the desktop saved for it, or else
+ * `OPENAI_API_KEY` when it belongs there (OPENDUAL_OPENAI_KEY_ORIGIN, else OPENDUAL_BASE_URL, else OpenAI).
+ * Any other server gets no key, so switching servers never hands one server's key to another.
  */
+export function openaiKeyFor(baseUrl: string | undefined, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const origin = new URL(baseUrl ?? DEFAULT_OPENAI_BASE_URL).origin;
+  const saved = savedOpenAIKeys(env)[origin];
+  if (saved) return saved;
+  const keyFor = env.OPENDUAL_OPENAI_KEY_ORIGIN || env.OPENDUAL_BASE_URL || DEFAULT_OPENAI_BASE_URL;
+  return URL.canParse(keyFor) && new URL(keyFor).origin === origin ? env.OPENAI_API_KEY || undefined : undefined;
+}
+
+/** The model provider the owner chose. Codex is not a model provider: the run manager hands it whole runs. */
 export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process.env): Provider {
   if (settings.provider === "openai-compatible") {
-    const keyFor = env.OPENDUAL_OPENAI_KEY_ORIGIN || env.OPENDUAL_BASE_URL || DEFAULT_OPENAI_BASE_URL;
-    const bound = URL.canParse(keyFor) && new URL(keyFor).origin === new URL(settings.baseUrl ?? DEFAULT_OPENAI_BASE_URL).origin;
-    return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey: bound ? env.OPENAI_API_KEY || undefined : undefined });
+    return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey: openaiKeyFor(settings.baseUrl, env) });
   }
+  if (settings.provider === "codex") throw new Error("Codex runs through the Codex engine, not a model provider.");
   return anthropicProvider({ model: settings.model, effort: settings.effort });
+}
+
+/** Models an API-key provider offers, for the picker in Settings. Codex's list comes from Codex (listCodexModels). */
+export async function modelsFor(provider: Settings["provider"], baseUrl: string | undefined, env: NodeJS.ProcessEnv = process.env): Promise<ModelOption[]> {
+  const signal = AbortSignal.timeout(10_000);
+  if (provider === "openai-compatible") return (await listModels({ baseUrl, apiKey: openaiKeyFor(baseUrl, env), signal })).map((id) => ({ id }));
+  if (provider === "anthropic") return (await listAnthropicModels({ signal })).map((id) => ({ id }));
+  return [];
 }
 
 /** The environment's settings, or Claude's defaults with a warning, so a bad variable never locks Settings. */
@@ -405,7 +489,7 @@ function environmentSettings(): Settings {
 export function defaultSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   const result = settingsSchema.safeParse({
     provider: env.OPENDUAL_PROVIDER || undefined, baseUrl: env.OPENDUAL_BASE_URL || undefined,
-    model: env.OPENDUAL_MODEL || DEFAULT_ANTHROPIC_MODEL, effort: "high", policy: DEFAULT_POLICY,
+    model: env.OPENDUAL_MODEL || (env.OPENDUAL_PROVIDER === "codex" ? "default" : DEFAULT_ANTHROPIC_MODEL), effort: "high", policy: DEFAULT_POLICY,
   });
   if (!result.success) {
     throw new Error(`Check OPENDUAL_PROVIDER, OPENDUAL_BASE_URL and OPENDUAL_MODEL: ${result.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ")}`);

@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { on } from "node:events";
 import { readFileSync } from "node:fs";
-import { streamEventSchema } from "@opendual/protocol";
 import { companionResponseSchema } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, parsePairingLink, seal } from "@opendual/secure-channel";
 import type { PhoneAccess } from "./phone.ts";
@@ -11,16 +9,17 @@ import type { Supervisor } from "./supervisor.ts";
 /** Uses the bundled window and the real host without calling a live model. */
 export async function desktopSmoke(service: HostService, host: Supervisor, credentialPath: string, phone: PhoneAccess): Promise<void> {
   const conversation = await service.create("Desktop smoke fixture");
-  const socket = await (await host.client()).stream({ conversationId: conversation.id });
-  const events = on(socket, "message", { close: ["close"], signal: AbortSignal.timeout(14_000) });
+  const controller = new AbortController();
+  const events = await (await host.client()).events({ conversationId: conversation.id }, AbortSignal.any([
+    controller.signal, AbortSignal.timeout(14_000),
+  ]));
   try {
     const initial = await service.send(conversation.id, "Say hello.");
     const write = await service.send(conversation.id, "Save a note.");
     let greeted = false;
     let approved = false;
     let completed = false;
-    for await (const [raw] of events) {
-      const event = streamEventSchema.parse(JSON.parse(String(raw)));
+    for await (const event of events) {
       if (event.runId === initial.id && event.data.type === "text.delta" && event.data.delta === "I can help.") greeted = true;
       if (event.runId === write.id && event.data.type === "approval.updated" && event.data.approval.status === "pending") {
         const approval = await service.decide(event.data.approval.id, "approve");
@@ -47,7 +46,7 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     }
     await phoneSmoke(phone, conversation.id);
   } finally {
-    socket.close();
+    controller.abort();
   }
 }
 

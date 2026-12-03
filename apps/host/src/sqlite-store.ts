@@ -170,6 +170,17 @@ export class SqliteStore implements Store {
     return rows.map((row) => ({ ...decode<Omit<StreamEvent, "seq">>(row), seq: Number(row.seq) }));
   }
 
+  /** Codex keeps its own copy of a conversation; this is the id of that thread. */
+  codexThread(conversationId: string): string | undefined {
+    const row = this.db.prepare("SELECT thread_id FROM codex_threads WHERE conversation_id = ?").get(conversationId);
+    return row && String(row.thread_id);
+  }
+
+  saveCodexThread(conversationId: string, threadId: string | undefined): void {
+    if (threadId === undefined) this.db.prepare("DELETE FROM codex_threads WHERE conversation_id = ?").run(conversationId);
+    else this.db.prepare("INSERT INTO codex_threads (conversation_id, thread_id) VALUES (?, ?) ON CONFLICT(conversation_id) DO UPDATE SET thread_id = excluded.thread_id").run(conversationId, threadId);
+  }
+
   getSettings(): Settings | undefined {
     return optional(this.db.prepare("SELECT body FROM settings WHERE id = 1").get());
   }

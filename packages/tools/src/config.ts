@@ -75,6 +75,8 @@ export async function readToolsConfig(dataDir: string): Promise<ToolsConfig> {
 
 export interface LoadedTools {
   tools: Tool[];
+  /** The owner's workspace folder: the only place file tools (and a writing Codex run) may change. */
+  workspace: string;
   /** Servers or tools that could not be offered, for the host's log. */
   problems: string[];
   /** Disconnects every MCP server. */
@@ -128,6 +130,7 @@ export async function loadTools(dataDir: string, options: { connectTimeoutMs?: n
   }
   return {
     tools,
+    workspace,
     problems,
     close: async () => {
       await Promise.allSettled(clients.map((client) => client.close()));

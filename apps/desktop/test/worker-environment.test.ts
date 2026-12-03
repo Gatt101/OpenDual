@@ -32,14 +32,15 @@ it("preserves environment-based provider configuration and redacts credential va
   expect(redact(message)).toBe("401 from provider for [redacted] and [redacted]");
 });
 
-it("replaces only the ambient OpenAI key with a saved one and redacts it", () => {
+it("passes saved OpenAI-compatible keys by server, replacing the ambient key, and redacts them", () => {
   const child = workerEnvironment({ ...supplied, OPENAI_API_KEY: "ambient-openai", OPENDUAL_OPENAI_KEY_ORIGIN: "https://evil.example" },
-    { "openai-compatible": { key: "saved-openai", origin: "https://openrouter.ai" } });
-  expect(child.OPENAI_API_KEY).toBe("saved-openai");
-  expect(child.OPENDUAL_OPENAI_KEY_ORIGIN).toBe("https://openrouter.ai");
+    { "openai-compatible": { "https://openrouter.ai": "saved-openai", "https://api.groq.com": "saved-groq" } });
+  expect(child.OPENAI_API_KEY).toBeUndefined();
+  expect(child.OPENDUAL_OPENAI_KEY_ORIGIN).toBeUndefined();
+  expect(JSON.parse(child.OPENDUAL_OPENAI_KEYS!)).toEqual({ "https://openrouter.ai": "saved-openai", "https://api.groq.com": "saved-groq" });
   expect(child.ANTHROPIC_API_KEY).toBe(supplied.ANTHROPIC_API_KEY);
   expect(child.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
-  expect(credentialRedactor(child)("401 for saved-openai")).toBe("401 for [redacted]");
+  expect(credentialRedactor(child)("401 for saved-groq")).toBe("401 for [redacted]");
 });
 
 it("uses no environment OpenAI key when the saved one cannot be opened", () => {

@@ -1,7 +1,8 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Agent, request, type IncomingMessage } from "node:http";
+import { createInterface } from "node:readline";
 import { hostIdentityProof, LOOPBACK } from "@opendual/host/config";
-import { errorSchema, hostIdentitySchema } from "@opendual/protocol";
+import { errorSchema, hostIdentitySchema, streamEventSchema, type StreamEvent } from "@opendual/protocol";
 import { WebSocket } from "ws";
 import type { ZodType } from "zod";
 
@@ -107,7 +108,53 @@ export function hostClient(port: number, token: string, verifyError = "Could not
         throw error;
       }
     },
+    async events({ conversationId, after = 0 }: { conversationId: string; after?: number }, signal: AbortSignal): Promise<AsyncIterable<StreamEvent>> {
+      signal.throwIfAborted();
+      const agent = await connect();
+      try {
+        const url = new URL("/v1/events", base);
+        url.searchParams.set("conversationId", conversationId);
+        const response = await new Promise<IncomingMessage>((resolve, reject) => {
+          const outbound = request(url, { agent, signal, headers: {
+            Authorization: `Bearer ${token}`, Accept: "text/event-stream", "Last-Event-ID": String(after),
+          } }, (incoming) => {
+            outbound.setTimeout(0);
+            resolve(incoming);
+          });
+          outbound.once("error", reject);
+          outbound.setTimeout(10_000, () => outbound.destroy(new Error("The event stream did not open in time.")));
+          outbound.end();
+        });
+        if (response.statusCode !== 200 || response.headers["content-type"]?.split(";")[0] !== "text/event-stream") {
+          throw new HostError(response.statusCode ?? 0, "The host could not open the event stream.");
+        }
+        // Guard a disconnect between the headers and the consumer attaching its reader.
+        response.on("error", () => {});
+        return readEvents(response, agent);
+      } catch (error) {
+        agent.destroy();
+        throw error;
+      }
+    },
   };
+}
+
+async function* readEvents(response: IncomingMessage, agent: Agent): AsyncGenerator<StreamEvent> {
+  const lines = createInterface({ input: response, crlfDelay: Infinity });
+  try {
+    let parts: string[] = [];
+    for await (const line of lines) {
+      if (line.startsWith("data:")) parts.push(line.slice(5).replace(/^ /, ""));
+      if (line === "" && parts.length) {
+        const event = streamEventSchema.parse(JSON.parse(parts.join("\n")));
+        parts = [];
+        yield event;
+      }
+    }
+  } finally {
+    lines.close();
+    agent.destroy();
+  }
 }
 
 export type HostClient = ReturnType<typeof hostClient>;
