@@ -17,6 +17,7 @@ import { WebSocket } from "ws";
 import { z, type ZodType } from "zod";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
+import { HISTORY_CHARS } from "../src/memory.ts";
 import { INTERRUPTED_NOTE } from "../src/run-manager.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
 
@@ -363,10 +364,107 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   const run = await app.send(conversation.id, "What is in my workspace?");
   await app.stream(conversation.id).until(finished(run.id));
   expect(provider.requests[0]!.tools.map((tool) => tool.name)).toEqual([
-    "current_time", "write_note", "read_file", "list_files", "write_file", "web_fetch", "run_shell",
+    "current_time", "write_note", "remember", "forget", "recall",
+    "read_file", "list_files", "write_file", "web_fetch", "run_shell",
   ]);
   expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");
   expect(existsSync(join(dataDir, "files"))).toBe(true);
+});
+
+it("loads an editable owner profile and recalls approved facts in new conversations after restarting", async () => {
+  const dataDir = await directory();
+  const profile = join(dataDir, "owner.md");
+  writeFileSync(profile, "Prefer concise status updates.\n");
+  const fact = "The owner takes coffee with oat milk.";
+  const firstProvider = scriptedProvider([call({ name: "remember", input: { fact } }), say("Saved.")]);
+  const first = await fixture({ provider: firstProvider, system: "Base prompt" }, dataDir);
+  const conversation = await first.create();
+  const stream = first.stream(conversation.id);
+  const run = await first.send(conversation.id, "Remember my coffee preference.");
+  const pending = await stream.until((event) => event.data.type === "approval.updated" && event.data.approval.status === "pending");
+  if (pending.data.type !== "approval.updated") throw new Error("Expected a memory approval.");
+  expect(pending.data.approval).toMatchObject({ tool: "remember", actionClass: "write", input: { fact } });
+  await first.json(`/v1/approvals/${pending.data.approval.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+  await stream.until(finished(run.id));
+  expect(firstProvider.requests.map(({ system }) => system)).toEqual([
+    "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
+    "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
+  ]);
+  await first.host.close();
+
+  const secondProvider = scriptedProvider([call({ name: "recall", input: { query: "MILK coffee" } }), say("Oat milk.")]);
+  const second = await fixture({ provider: secondProvider, system: "Base prompt" }, dataDir);
+  writeFileSync(profile, "Prefer detailed status updates.\n");
+  const next = await second.create();
+  const recall = await second.send(next.id, "What kind of milk do I take?");
+  await second.stream(next.id).until(finished(recall.id));
+  expect(secondProvider.requests[0]?.system).toBe("Base prompt\n\n# Owner profile\nPrefer detailed status updates.");
+  expect(secondProvider.requests[1]?.messages.at(-1)).toMatchObject({
+    content: [{ type: "tool_result", content: JSON.stringify([fact]) }],
+  });
+});
+
+it("compacts complete history with a tool-free summary turn and keeps the transcript and current tool pair", async () => {
+  const { tool } = testTool();
+  const text = "Past context ".repeat(Math.ceil(HISTORY_CHARS / 13));
+  const firstProvider = scriptedProvider([call({ name: "save", input: { text: "older" }, id: "old_call" }), say(text)]);
+  const initialSettings = {
+    model: "scripted", effort: "low" as const,
+    policy: { ...DEFAULT_POLICY, classes: { ...DEFAULT_POLICY.classes, write: "allow" as const } },
+  };
+  const first = await fixture({ tools: [tool], provider: firstProvider, initialSettings });
+  const conversation = await first.create();
+  const firstRun = await first.send(conversation.id, "Save the first item.");
+  await first.stream(conversation.id).until(finished(firstRun.id));
+  await first.host.close();
+
+  const provider = scriptedProvider([
+    say("The first item was saved."), call({ name: "save", input: { text: "current" }, id: "new_call" }), say("Saved both items."),
+  ]);
+  const second = await fixture({ tools: [tool], provider, initialSettings }, first.dataDir);
+  const next = await second.send(conversation.id, "Save a second item.");
+  await second.stream(conversation.id).until(finished(next.id));
+  const summaryInput = provider.requests[0]!;
+  expect(summaryInput.tools).toEqual([]);
+  expect(JSON.parse(String(summaryInput.messages[0]?.content))).toMatchObject([
+    { role: "user", content: "Save the first item." },
+    { role: "assistant", content: [{ type: "tool_use", id: "old_call" }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "old_call" }] },
+    { role: "assistant" },
+  ]);
+  expect(provider.requests[2]?.messages).toMatchObject([
+    { role: "user", content: expect.stringContaining("The first item was saved.") },
+    { role: "user", content: "Save a second item." },
+    { role: "assistant", content: [{ type: "tool_use", id: "new_call" }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "new_call" }] },
+  ]);
+  expect(await second.json(`/v1/conversations/${conversation.id}/messages`, messagesSchema)).toMatchObject([
+    { text: "Save the first item." }, { text }, { text: "Save a second item." }, { text: "Saved both items." },
+  ]);
+});
+
+it("reuses a native compaction verbatim after a host restart", async () => {
+  const block = { type: "compaction" as const, content: "Previous context", encrypted_content: "opaque", signature: "signed" };
+  const provider = {
+    ...scriptedProvider([say("x".repeat(HISTORY_CHARS)), say("Second answer")]),
+    compact: vi.fn(async () => ({ block, outputTokens: 12 })),
+  };
+  const first = await fixture({ provider });
+  const conversation = await first.create();
+  const stream = first.stream(conversation.id);
+  const earlier = await first.send(conversation.id, "First question");
+  await stream.until(finished(earlier.id));
+  const later = await first.send(conversation.id, "Second question");
+  await stream.until(finished(later.id));
+  expect(provider.compact).toHaveBeenCalledTimes(1);
+  expect(provider.requests[1]?.messages[0]).toEqual({ role: "assistant", content: [block] });
+  await first.host.close();
+
+  const restarted = scriptedProvider([say("Last answer")]);
+  const second = await fixture({ provider: restarted }, first.dataDir);
+  const last = await second.send(conversation.id, "Last question");
+  await second.stream(conversation.id).until(finished(last.id));
+  expect(restarted.requests[0]?.messages[0]).toEqual({ role: "assistant", content: [block] });
 });
 
 it("keeps Settings readable when the environment's provider settings are invalid", async () => {
@@ -381,5 +479,15 @@ it("keeps Settings readable when the environment's provider settings are invalid
     warn.mockRestore();
     vi.unstubAllEnvs();
   }
+});
+
+it("explains a broken owner profile instead of failing runs silently", async () => {
+  const app = await fixture({ provider: scriptedProvider([say("unused")]) });
+  writeFileSync(join(app.dataDir, "owner.md"), "x".repeat(33 * 1024));
+  const conversation = await app.create();
+  const stream = app.stream(conversation.id);
+  const run = await app.send(conversation.id, "Hello");
+  await stream.until(finished(run.id));
+  expect(await app.json(`/v1/runs/${run.id}`, runSchema)).toMatchObject({ outcome: "host_error", error: expect.stringContaining("owner profile") });
 });
 

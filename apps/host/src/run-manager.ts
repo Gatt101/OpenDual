@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { ProviderBreaker } from "@opendual/core/guards";
 import { runAgent, type RunResult } from "@opendual/core/loop";
 import type { ApprovalRequest } from "@opendual/core/policy";
-import type { Store } from "@opendual/core/store";
 import type { Tool } from "@opendual/core/tools";
 import type { MessageParam, Provider } from "@opendual/core/types";
 import type { Approval, ApprovalDecision, Run, Settings, StreamEvent } from "@opendual/protocol";
+import { compactedHistory } from "./memory.ts";
+import type { SqliteStore } from "./sqlite-store.ts";
 
 /** What the model and the owner read for a request the host could not finish. */
 export const INTERRUPTED_NOTE =
@@ -23,18 +24,18 @@ interface WaitingApproval {
 }
 
 interface RunManagerOptions {
-  store: Store;
+  store: SqliteStore;
   settings: () => Settings;
   provider: (settings: Settings) => Provider;
   redactProviderError?: (message: string) => string;
-  system: string;
+  system: () => string;
   tools: readonly Tool[];
   publish: (event: StreamEvent) => void;
 }
 
 export class RunManager {
   private readonly options: RunManagerOptions;
-  private readonly store: Store;
+  private readonly store: SqliteStore;
   private readonly active = new Map<string, ActiveRun>();
   private readonly waiting = new Map<string, WaitingApproval>();
   private readonly breakers = new WeakMap<Provider, ProviderBreaker>();
@@ -130,6 +131,14 @@ export class RunManager {
         controller.abort();
       }
     };
+    let system: string;
+    try {
+      system = this.options.system();
+    } catch (error) {
+      // A broken owner.md stops runs (it may hold instructions the owner relies on), with a message that says why.
+      this.finish(run, "host_error", error instanceof Error ? error.message : "The system prompt could not be built.");
+      return;
+    }
     let result: RunResult;
     try {
       const settings = this.options.settings();
@@ -138,8 +147,9 @@ export class RunManager {
       this.breakers.set(provider, breaker);
       result = await runAgent({
         runId: run.id,
-        provider, breaker, policy: settings.policy, system: this.options.system, tools: this.options.tools,
-        history: this.store.modelHistory(run.id), signal: controller.signal,
+        provider, breaker, policy: settings.policy, system,
+        tools: this.options.tools,
+        history: (request) => compactedHistory(this.store, run.id, provider, request), signal: controller.signal,
         redactProviderError: this.options.redactProviderError,
         // Saved as produced, so a crash keeps every completed step (see recoveryMessages).
         onMessage: (message) => {

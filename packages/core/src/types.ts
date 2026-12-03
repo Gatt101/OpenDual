@@ -6,6 +6,7 @@ export type { ActionClass, Decision, Outcome, RunEvent } from "@opendual/protoco
 // The model message shape is the Anthropic beta Messages shape. Other providers translate to and from it.
 export type MessageParam = Anthropic.Beta.Messages.BetaMessageParam;
 export type Message = Anthropic.Beta.Messages.BetaMessage;
+export type CompactionBlock = Anthropic.Beta.Messages.BetaCompactionBlockParam;
 export type ToolSpec = Anthropic.Beta.Messages.BetaTool;
 export type ToolUseBlock = Anthropic.Beta.Messages.BetaToolUseBlock;
 export type ToolResultBlock = Anthropic.Beta.Messages.BetaToolResultBlockParam;
@@ -38,6 +39,8 @@ export class ProviderError extends Error {
 export interface Provider {
   readonly id: string;
   turn(request: TurnRequest): Promise<Message>;
+  /** Summarizes completed turns using the provider's native format, when available. */
+  compact?(request: Omit<TurnRequest, "maxTokens" | "onText">): Promise<{ block: CompactionBlock; outputTokens: number } | undefined>;
 }
 
 export interface Limits {

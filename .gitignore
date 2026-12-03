@@ -22,6 +22,7 @@ host-lock.sqlite*
 anthropic-key.bin*
 openai-compatible-key.bin*
 notes.md
+owner.md
 
 # Local project instructions and planning
 AGENTS.md

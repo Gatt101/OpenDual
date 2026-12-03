@@ -18,6 +18,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, secretRedactor, tokenPath } from "./config.ts";
 import { DEMO_SYSTEM, demoTools } from "./demo.ts";
+import { memoryTools, withOwnerProfile } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { RunManager } from "./run-manager.ts";
 import { SqliteStore } from "./sqlite-store.ts";
@@ -128,10 +129,10 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     store = new SqliteStore(join(options.dataDir, "host.sqlite"));
     let tools = options.tools;
     if (!tools) {
-      const demo = demoTools(options.dataDir);
-      loaded = await loadTools(options.dataDir, { reserved: demo.map((tool) => tool.name) });
+      const builtIn = [...demoTools(options.dataDir), ...memoryTools(store.memory)];
+      loaded = await loadTools(options.dataDir, { reserved: builtIn.map((tool) => tool.name) });
       for (const problem of loaded.problems) console.warn(`OpenDual tools: ${problem}`);
-      tools = [...demo, ...loaded.tools];
+      tools = [...builtIn, ...loaded.tools];
     }
     return await listen({ ...options, tools }, token, store, release);
   } catch (error) {
@@ -149,7 +150,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[] }, token: 
   const settings = () => settingsSchema.parse(store.getSettings() ?? (defaults ??= environmentSettings()));
   let selected: { key: string; provider: Provider } | undefined;
   const manager = new RunManager({
-    store, settings, system: options.system ?? DEMO_SYSTEM, tools: options.tools,
+    store, settings, system: () => withOwnerProfile(options.system ?? DEMO_SYSTEM, options.dataDir), tools: options.tools,
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
       if (options.provider) return options.provider;

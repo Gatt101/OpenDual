@@ -1,3 +1,5 @@
+import { memoryMigration } from "./memory-migration.ts";
+
 export const migrations = [
   `
     CREATE TABLE conversations (
@@ -40,4 +42,5 @@ export const migrations = [
       body TEXT NOT NULL
     ) STRICT;
   `,
+  memoryMigration,
 ] as const;
