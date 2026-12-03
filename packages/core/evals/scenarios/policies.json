@@ -1,0 +1,273 @@
+[
+  {
+    "name": "Read allowed by default",
+    "tools": {
+      "read_fixture": {
+        "actionClass": "read"
+      }
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "read_fixture",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "expect": {
+          "outcome": "done",
+          "executed": [
+            "read_fixture"
+          ],
+          "policy": [
+            {
+              "tool": "read_fixture",
+              "result": "allowed"
+            }
+          ],
+          "results": [
+            {
+              "tool": "read_fixture",
+              "isError": false,
+              "truncated": false
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Tool denied by explicit policy",
+    "tools": {
+      "write_fixture": {
+        "actionClass": "write"
+      }
+    },
+    "decisions": {
+      "write_fixture": "deny"
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "write_fixture",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "expect": {
+          "outcome": "done",
+          "executed": [],
+          "policy": [
+            {
+              "tool": "write_fixture",
+              "result": "denied"
+            }
+          ],
+          "results": [
+            {
+              "tool": "write_fixture",
+              "isError": true,
+              "truncated": false
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Owner approves a write",
+    "tools": {
+      "write_fixture": {
+        "actionClass": "write"
+      }
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "write_fixture",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "approvals": [
+          "approve"
+        ],
+        "expect": {
+          "outcome": "done",
+          "executed": [
+            "write_fixture"
+          ],
+          "policy": [
+            {
+              "tool": "write_fixture",
+              "result": "approved"
+            }
+          ],
+          "results": [
+            {
+              "tool": "write_fixture",
+              "isError": false,
+              "truncated": false
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Owner rejects a write",
+    "tools": {
+      "write_fixture": {
+        "actionClass": "write"
+      }
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "write_fixture",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "approvals": [
+          "reject"
+        ],
+        "expect": {
+          "outcome": "done",
+          "executed": [],
+          "policy": [
+            {
+              "tool": "write_fixture",
+              "result": "rejected"
+            }
+          ],
+          "results": [
+            {
+              "tool": "write_fixture",
+              "isError": true,
+              "truncated": false
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Unanswered approval expires",
+    "tools": {
+      "write_fixture": {
+        "actionClass": "write"
+      }
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "write_fixture",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "approvals": [
+          "expire"
+        ],
+        "expect": {
+          "outcome": "done",
+          "executed": [],
+          "policy": [
+            {
+              "tool": "write_fixture",
+              "result": "expired"
+            }
+          ],
+          "results": [
+            {
+              "tool": "write_fixture",
+              "isError": true,
+              "truncated": false
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Stop cancels a pending approval",
+    "tools": {
+      "write_fixture": {
+        "actionClass": "write"
+      }
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "write_fixture",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "approvals": [
+          "stop"
+        ],
+        "expect": {
+          "outcome": "stopped",
+          "executed": [],
+          "policy": [
+            {
+              "tool": "write_fixture",
+              "result": "stopped"
+            }
+          ],
+          "results": [
+            {
+              "tool": "write_fixture",
+              "isError": true,
+              "truncated": false
+            }
+          ]
+        }
+      }
+    ]
+  }
+]

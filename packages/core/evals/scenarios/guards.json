@@ -1,0 +1,406 @@
+[
+  {
+    "name": "Step limit",
+    "tools": {},
+    "limits": {
+      "maxSteps": 1
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "text": "Still working.",
+            "stop": "pause_turn"
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "expect": {
+          "outcome": "max_steps",
+          "guards": [
+            "max_steps"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Output token budget",
+    "tools": {},
+    "limits": {
+      "maxOutputTokens": 10
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "text": "Still working.",
+            "stop": "pause_turn",
+            "outputTokens": 12
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "expect": {
+          "outcome": "budget",
+          "guards": [
+            "budget"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Run deadline cancels a stalled provider",
+    "tools": {},
+    "limits": {
+      "deadlineMs": 30
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "stall": true
+          }
+        ],
+        "expect": {
+          "outcome": "deadline",
+          "guards": [
+            "deadline"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Repeated call stops the loop",
+    "tools": {
+      "read_fixture": {
+        "actionClass": "read"
+      }
+    },
+    "limits": {
+      "maxRepeatCalls": 1
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "read_fixture",
+                "input": {
+                  "a": 1,
+                  "b": 2
+                }
+              }
+            ]
+          },
+          {
+            "calls": [
+              {
+                "name": "read_fixture",
+                "input": {
+                  "b": 2,
+                  "a": 1
+                }
+              }
+            ]
+          }
+        ],
+        "expect": {
+          "outcome": "loop_detected",
+          "executed": [
+            "read_fixture"
+          ],
+          "guards": [
+            "loop_detected"
+          ],
+          "policy": [
+            {
+              "tool": "read_fixture",
+              "result": "allowed"
+            }
+          ],
+          "results": [
+            {
+              "tool": "read_fixture",
+              "isError": false,
+              "truncated": false
+            },
+            {
+              "tool": "read_fixture",
+              "isError": true,
+              "truncated": false
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Tool error streak",
+    "tools": {
+      "read_fixture": {
+        "actionClass": "read",
+        "behavior": "error"
+      }
+    },
+    "limits": {
+      "maxToolErrorStreak": 2
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "read_fixture",
+                "input": {
+                  "id": 1
+                }
+              }
+            ]
+          },
+          {
+            "calls": [
+              {
+                "name": "read_fixture",
+                "input": {
+                  "id": 2
+                }
+              }
+            ]
+          }
+        ],
+        "expect": {
+          "outcome": "tool_error_streak",
+          "executed": [
+            "read_fixture",
+            "read_fixture"
+          ],
+          "guards": [
+            "tool_error_streak"
+          ],
+          "policy": [
+            {
+              "tool": "read_fixture",
+              "result": "allowed"
+            },
+            {
+              "tool": "read_fixture",
+              "result": "allowed"
+            }
+          ],
+          "results": [
+            {
+              "tool": "read_fixture",
+              "isError": true,
+              "truncated": false
+            },
+            {
+              "tool": "read_fixture",
+              "isError": true,
+              "truncated": false
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Tool timeout returns an error result",
+    "tools": {
+      "read_fixture": {
+        "actionClass": "read",
+        "behavior": "timeout"
+      }
+    },
+    "limits": {
+      "toolTimeoutMs": 30
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "read_fixture",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "expect": {
+          "outcome": "done",
+          "executed": [
+            "read_fixture"
+          ],
+          "policy": [
+            {
+              "tool": "read_fixture",
+              "result": "allowed"
+            }
+          ],
+          "results": [
+            {
+              "tool": "read_fixture",
+              "isError": true,
+              "truncated": false
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Oversized result is capped",
+    "tools": {
+      "read_fixture": {
+        "actionClass": "read",
+        "behavior": "oversize"
+      }
+    },
+    "limits": {
+      "maxToolResultChars": 8
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "read_fixture",
+                "input": {}
+              }
+            ]
+          },
+          {
+            "text": "Finished."
+          }
+        ],
+        "expect": {
+          "outcome": "done",
+          "executed": [
+            "read_fixture"
+          ],
+          "policy": [
+            {
+              "tool": "read_fixture",
+              "result": "allowed"
+            }
+          ],
+          "results": [
+            {
+              "tool": "read_fixture",
+              "isError": false,
+              "truncated": true
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Provider breaker opens after consecutive transient failures",
+    "runs": [
+      {
+        "turns": [
+          {
+            "error": "Simulated outage."
+          }
+        ],
+        "expect": {
+          "outcome": "provider_error"
+        }
+      },
+      {
+        "turns": [
+          {
+            "error": "Simulated outage."
+          }
+        ],
+        "expect": {
+          "outcome": "provider_error"
+        }
+      },
+      {
+        "turns": [
+          {
+            "error": "Simulated outage."
+          }
+        ],
+        "expect": {
+          "outcome": "provider_error"
+        }
+      },
+      {
+        "turns": [],
+        "expect": {
+          "outcome": "provider_unavailable"
+        }
+      }
+    ]
+  },
+  {
+    "name": "Provider refuses before any tool runs",
+    "tools": {
+      "read_fixture": {
+        "actionClass": "read"
+      }
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "read_fixture",
+                "input": {}
+              }
+            ],
+            "stop": "refusal"
+          }
+        ],
+        "expect": {
+          "outcome": "refused",
+          "executed": [],
+          "results": []
+        }
+      }
+    ]
+  },
+  {
+    "name": "Truncated tool call never runs",
+    "tools": {
+      "read_fixture": {
+        "actionClass": "read"
+      }
+    },
+    "runs": [
+      {
+        "turns": [
+          {
+            "calls": [
+              {
+                "name": "read_fixture",
+                "input": {}
+              }
+            ],
+            "stop": "max_tokens"
+          }
+        ],
+        "expect": {
+          "outcome": "truncated",
+          "executed": [],
+          "results": []
+        }
+      }
+    ]
+  }
+]

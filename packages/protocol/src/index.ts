@@ -5,10 +5,11 @@ const timestamp = z.int().nonnegative();
 export const cursorSchema = z.int().nonnegative();
 export const actionClassSchema = z.enum(["read", "write", "external", "commitment"]);
 export const decisionSchema = z.enum(["allow", "ask", "deny"]);
-const outcomeSchema = z.enum([
+export const outcomeSchema = z.enum([
   "done", "stopped", "refused", "truncated", "max_steps", "budget", "deadline",
   "loop_detected", "tool_error_streak", "provider_error", "provider_unavailable",
 ]);
+export const policyResultSchema = z.enum(["allowed", "denied", "approved", "rejected", "expired", "stopped"]);
 
 const eventFields = { runId: z.string(), at: timestamp };
 const toolFields = { callId: z.string(), tool: z.string() };
@@ -17,7 +18,7 @@ export const runEventSchema = z.discriminatedUnion("type", [
   z.object({ ...eventFields, type: z.literal("model.response"), step: z.int(), stopReason: z.string().nullable(), outputTokens: z.int(), inputTokens: z.int() }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("tool.call"), step: z.int(), input: z.unknown() }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("policy.decision"), actionClass: actionClassSchema, decision: decisionSchema,
-    result: z.enum(["allowed", "denied", "approved", "rejected", "expired", "stopped"]) }),
+    result: policyResultSchema }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("tool.result"), isError: z.boolean(), ms: z.number(), truncated: z.boolean() }),
   z.object({ ...eventFields, type: z.literal("guard.tripped"), guard: outcomeSchema, detail: z.string() }),
   z.object({ ...eventFields, type: z.literal("run.finished"), outcome: outcomeSchema, steps: z.int(), outputTokens: z.int(), error: z.string().optional() }),

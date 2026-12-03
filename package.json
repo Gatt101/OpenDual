@@ -16,6 +16,7 @@
     "desktop:smoke": "pnpm --filter @opendual/desktop smoke",
     "desktop:package": "pnpm --filter @opendual/desktop package:win",
     "test": "vitest run",
+    "eval": "node packages/core/evals/cli.ts",
     "typecheck": "tsc -p tsconfig.json && pnpm --filter @opendual/mobile typecheck",
     "lint": "oxlint --deny-warnings packages apps",
     "companion": "node apps/companion/src/main.ts",

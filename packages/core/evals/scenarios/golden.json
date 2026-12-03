@@ -1,0 +1,59 @@
+{
+  "name": "Golden trace from a completed run",
+  "tools": {
+    "tool_1": {
+      "actionClass": "write",
+      "behavior": "success"
+    }
+  },
+  "decisions": {
+    "tool_1": "ask"
+  },
+  "runs": [
+    {
+      "turns": [
+        {
+          "calls": [
+            {
+              "name": "tool_1",
+              "input": {
+                "fixture": 1
+              }
+            }
+          ],
+          "stop": "tool_use",
+          "outputTokens": 52
+        },
+        {
+          "text": "Redacted model response.",
+          "calls": [],
+          "stop": "end_turn",
+          "outputTokens": 15
+        }
+      ],
+      "approvals": [
+        "approve"
+      ],
+      "expect": {
+        "outcome": "done",
+        "executed": [
+          "tool_1"
+        ],
+        "policy": [
+          {
+            "tool": "tool_1",
+            "result": "approved"
+          }
+        ],
+        "guards": [],
+        "results": [
+          {
+            "tool": "tool_1",
+            "isError": false,
+            "truncated": false
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ node_modules/
 dist/
 .expo/
 coverage/
+eval-report.md
 *.tsbuildinfo
 
 # Credentials and runtime data
