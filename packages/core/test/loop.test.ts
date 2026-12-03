@@ -33,6 +33,8 @@ const big = defineTool({
 });
 
 const user: MessageParam[] = [{ role: "user", content: "hi" }];
+// pause_turn is Anthropic-only: chat completions have no such stop. loop-openai.test.ts reruns this suite without it.
+const anthropicOnly = it.skipIf(process.env.OPENDUAL_LOOP_VIA === "openai");
 
 async function run(script: ScriptedTurn[], extra: Partial<RunOptions> = {}) {
   const provider = scriptedProvider(script);
@@ -56,6 +58,7 @@ describe("runAgent", () => {
     expect(result.outcome).toBe("done");
     expect(result.text).toBe("hello");
     expect(events.at(0)?.type).toBe("run.started");
+    expect(events.at(0)).toMatchObject({ provider: process.env.OPENDUAL_LOOP_VIA === "openai" ? "openai-compatible:fake@127.0.0.1:9" : "scripted" });
     expect(events.filter((e) => e.type === "run.finished")).toHaveLength(1);
   });
 
@@ -226,7 +229,7 @@ describe("stop reasons", () => {
     expect(events.some((e) => e.type === "tool.call")).toBe(false);
   });
 
-  it("continues after pause_turn", async () => {
+  anthropicOnly("continues after pause_turn", async () => {
     const { result } = await run([{ text: "part", stop: "pause_turn" }, say("rest")]);
     expect(result.outcome).toBe("done");
     expect(result.steps).toBe(2);
@@ -306,7 +309,7 @@ describe("review fixes", () => {
     expect(result.outcome).toBe("done");
   });
 
-  it("answers tool calls that arrive with pause_turn", async () => {
+  anthropicOnly("answers tool calls that arrive with pause_turn", async () => {
     const { result, provider } = await run([{ calls: [{ name: "echo", input: { text: "p" } }], stop: "pause_turn" }, say("ok")]);
     expect(result.outcome).toBe("done");
     const sent = provider.requests[1]!.messages;

@@ -11,6 +11,7 @@
     "./tools": "./src/tools.ts",
     "./types": "./src/types.ts",
     "./providers/anthropic": "./src/providers/anthropic.ts",
+    "./providers/openai": "./src/providers/openai.ts",
     "./providers/scripted": "./src/providers/scripted.ts"
   },
   "dependencies": {

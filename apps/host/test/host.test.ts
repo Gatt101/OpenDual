@@ -368,3 +368,18 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");
   expect(existsSync(join(dataDir, "files"))).toBe(true);
 });
+
+it("keeps Settings readable when the environment's provider settings are invalid", async () => {
+  vi.stubEnv("OPENDUAL_PROVIDER", "openai-compatible");
+  vi.stubEnv("OPENDUAL_MODEL", "");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const app = await fixture({ provider: scriptedProvider([]) });
+    expect(await app.json("/v1/settings", settingsSchema)).toMatchObject({ provider: "anthropic" });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("OPENDUAL_MODEL"));
+  } finally {
+    warn.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
+

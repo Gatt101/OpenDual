@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { ActionClass, Decision, Settings } from "@opendual/protocol";
+import type { ActionClass, Decision, ProviderKind, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { words } from "./approval.tsx";
 import { PhoneSection } from "./phone.tsx";
@@ -8,6 +8,11 @@ const classes: Record<ActionClass, string> = { read: "Read", write: "Write", ext
 const classNames = Object.keys(classes) as ActionClass[];
 const decisions: Decision[] = ["allow", "ask", "deny"];
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
+const providerNames: Record<ProviderKind, string> = { anthropic: "Anthropic", "openai-compatible": "OpenAI-compatible" };
+const servers = [
+  ["https://api.openai.com/v1", "OpenAI"], ["https://openrouter.ai/api/v1", "OpenRouter"],
+  ["http://localhost:11434/v1", "Ollama"], ["http://localhost:1234/v1", "LM Studio"],
+] as const;
 
 export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -25,13 +30,21 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     }).catch((error: unknown) => {
       if (current) setFeedback({ text: error instanceof Error ? error.message : "Could not load settings.", error: true });
     });
-    void api.credential().then((value) => {
+    return () => { current = false; };
+  }, [api]);
+
+  // Before settings load (or when the host cannot start) the Anthropic key stays reachable, so a broken key can be replaced.
+  const provider = settings?.provider ?? "anthropic";
+  useEffect(() => {
+    let current = true;
+    setCredential(undefined);
+    void api.credential(provider).then((value) => {
       if (current) setCredential(value);
     }).catch((error: unknown) => {
       if (current) setFeedback({ text: error instanceof Error ? error.message : "Could not read credential status.", error: true });
     });
     return () => { current = false; };
-  }, [api]);
+  }, [api, provider]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -52,7 +65,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     setBusy(true);
     setFeedback(undefined);
     try {
-      setCredential(await api.saveKey(value));
+      setCredential(await api.saveKey(provider, value, settings?.baseUrl));
       setKey("");
       if (!settings) setSettings(await api.settings());
       setFeedback({ text: value === null ? "Saved key removed." : "API key stored securely." });
@@ -73,10 +86,25 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
             <fieldset disabled={busy}>
               <legend>Model</legend>
               <div className="settings-grid">
-                <label>Model name<input required maxLength={160} value={settings.model} onChange={(event) => setSettings({ ...settings, model: event.target.value })} /></label>
-                <label>Effort<select value={settings.effort} onChange={(event) => setSettings({ ...settings, effort: event.target.value as Settings["effort"] })}>
-                  {efforts.map((effort) => <option key={effort} value={effort}>{effort === "xhigh" ? "Extra high" : words(effort)}</option>)}
+                <label>Provider<select value={settings.provider} onChange={(event) => {
+                  // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
+                  const next = event.target.value as ProviderKind;
+                  if (next !== settings.provider) setSettings({ ...settings, provider: next, model: "" });
+                }}>
+                  {Object.entries(providerNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
                 </select></label>
+                {settings.provider === "openai-compatible" && <label>Server URL
+                  <input type="url" list="provider-servers" maxLength={2048} placeholder={servers[0][0]} value={settings.baseUrl ?? ""}
+                    onChange={(event) => {
+                      const { baseUrl: _, ...rest } = settings;
+                      setSettings(event.target.value ? { ...rest, baseUrl: event.target.value } : rest);
+                    }} />
+                  <datalist id="provider-servers">{servers.map(([url, name]) => <option key={url} value={url}>{name}</option>)}</datalist>
+                </label>}
+                <label>Model name<input required maxLength={160} value={settings.model} onChange={(event) => setSettings({ ...settings, model: event.target.value })} /></label>
+                {settings.provider === "anthropic" && <label>Effort<select value={settings.effort} onChange={(event) => setSettings({ ...settings, effort: event.target.value as Settings["effort"] })}>
+                  {efforts.map((effort) => <option key={effort} value={effort}>{effort === "xhigh" ? "Extra high" : words(effort)}</option>)}
+                </select></label>}
               </div>
             </fieldset>
             <fieldset disabled={busy}>
@@ -106,12 +134,13 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
         ) : !feedback && <p>Loading settings…</p>}
         {credential && (
           <fieldset disabled={busy}>
-            <legend>Anthropic API key</legend>
-            <p className="key-state">{credential?.source === "stored" ? "Encrypted on this device" :
-              credential?.source === "environment" ? "Using a key from the environment" : "No key saved"}</p>
+            <legend>{providerNames[provider]} API key</legend>
+            <p className="key-state">{credential?.source === "stored" ? `Encrypted on this device${credential.origin ? `, sent only to ${credential.origin}` : ""}` :
+              credential?.source === "environment" ? "Using a key from the environment" :
+              provider === "openai-compatible" ? "No key saved. Local servers such as Ollama need none." : "No key saved"}</p>
             <p className="settings-note">Changing the key restarts the local host and stops active runs.</p>
             <div className="key-row">
-              <input type="password" aria-label="New Anthropic API key" autoComplete="off" placeholder="Enter API key" value={key}
+              <input type="password" aria-label={`New ${providerNames[provider]} API key`} autoComplete="off" placeholder="Enter API key" value={key}
                 maxLength={4096} disabled={!credential?.available} onChange={(event) => setKey(event.target.value)} />
               <button type="button" className="button button-line" disabled={!key.trim() || !credential?.available} onClick={() => void submitKey(key)}>Save key</button>
             </div>

@@ -1,4 +1,4 @@
-import type { Approval, ApprovalDecision, Conversation, Run, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Conversation, ProviderKind, Run, Settings, StreamEvent } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 
 export type { ConversationState } from "@opendual/protocol/companion";
@@ -6,6 +6,8 @@ export type { ConversationState } from "@opendual/protocol/companion";
 export interface CredentialState {
   source: "stored" | "environment" | "missing";
   available: boolean;
+  /** For a stored OpenAI-compatible key: the only server origin it is sent to. */
+  origin?: string;
 }
 
 export interface PhoneDevice {
@@ -44,9 +46,9 @@ export interface DesktopApi {
   stop(id: string): Promise<Run>;
   decide(id: string, decision: ApprovalDecision): Promise<Approval>;
   settings(): Promise<Settings>;
-  credential(): Promise<CredentialState>;
+  credential(provider: ProviderKind): Promise<CredentialState>;
   saveSettings(value: Settings): Promise<Settings>;
-  saveKey(value: string | null): Promise<CredentialState>;
+  saveKey(provider: ProviderKind, value: string | null, baseUrl?: string): Promise<CredentialState>;
   watch(conversationId: string | null): Promise<void>;
   phone(): Promise<PhoneState>;
   setPhone(enabled: boolean): Promise<PhoneState>;

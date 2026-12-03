@@ -20,6 +20,7 @@ host-token
 host.sqlite*
 host-lock.sqlite*
 anthropic-key.bin*
+openai-compatible-key.bin*
 notes.md
 
 # Local project instructions and planning

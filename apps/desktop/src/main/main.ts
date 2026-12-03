@@ -41,7 +41,7 @@ async function start() {
 
   const data = app.getPath("userData");
   const credentialPath = join(data, "anthropic-key.bin");
-  const credentials = new Credentials(credentialPath);
+  const credentials = new Credentials({ anthropic: credentialPath, "openai-compatible": join(data, "openai-compatible-key.bin") });
   const host = new Supervisor(join(data, "host-data"), join(__dirname, "host.cjs"), credentials, smoke);
   const phone = new PhoneAccess(join(data, "phone-access.json"), join(__dirname, "companion.cjs"), join(data, "companion-data"), host, smoke);
   const feed = new Feed(host, window.webContents);

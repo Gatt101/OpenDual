@@ -2,9 +2,9 @@ import { join } from "node:path";
 import { stdout } from "node:process";
 import { ProviderBreaker } from "@opendual/core/guards";
 import { runAgent } from "@opendual/core/loop";
-import { anthropicProvider } from "@opendual/core/providers/anthropic";
 import type { MessageParam } from "@opendual/core/types";
-import { localConfig } from "@opendual/host/config";
+import { defaultSettings, providerFor } from "@opendual/host";
+import { localConfig, secretRedactor } from "@opendual/host/config";
 import { DEMO_SYSTEM, demoTools } from "@opendual/host/demo";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { jsonlSink } from "./jsonl-log.ts";
@@ -14,7 +14,7 @@ export async function directChat(terminal: Terminal): Promise<void> {
   const { dataDir } = localConfig();
   prepareDataDirectory(dataDir);
   const tools = demoTools(dataDir);
-  const provider = anthropicProvider();
+  const provider = providerFor(defaultSettings());
   const breaker = new ProviderBreaker();
   const history: MessageParam[] = [];
 
@@ -27,7 +27,7 @@ export async function directChat(terminal: Terminal): Promise<void> {
     terminal.onInterrupt(() => controller.abort());
     stdout.write("dual › ");
     const result = await runAgent({
-      provider, breaker, system: DEMO_SYSTEM, history, tools, signal: controller.signal,
+      provider, breaker, system: DEMO_SYSTEM, history, tools, signal: controller.signal, redactProviderError: secretRedactor(process.env),
       onText: (delta) => stdout.write(terminalText(delta)),
       onEvent: jsonlSink(join(dataDir, "events.jsonl")),
       approver: async ({ tool, actionClass, input, signal }) => {

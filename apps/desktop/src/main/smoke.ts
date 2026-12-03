@@ -39,9 +39,9 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     const settings = await service.settings();
     assert.equal((await service.saveSettings({ ...settings, effort: "low" })).effort, "low");
     if (process.platform === "win32") {
-      assert.equal((await service.credential()).available, true);
+      assert.equal((await service.credential("anthropic")).available, true);
       const dummy = "desktop-smoke-credential";
-      assert.equal((await service.saveKey(dummy)).source, "stored");
+      assert.equal((await service.saveKey("anthropic", dummy)).source, "stored");
       assert.ok(!readFileSync(credentialPath).includes(dummy));
       assert.equal((await service.settings()).effort, "low");
     }

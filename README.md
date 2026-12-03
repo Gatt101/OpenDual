@@ -46,6 +46,19 @@ Try asking “What time is it?” or “Save a note to follow up tomorrow.”
 
 For a single-terminal demo, use `pnpm chat --direct` with `ANTHROPIC_API_KEY` set in that terminal.
 
+## Use another model provider
+
+OpenDual can also run on any server that speaks OpenAI chat completions, such as OpenAI, OpenRouter, Ollama or LM Studio. In the desktop app, open Settings, choose **OpenAI-compatible**, pick a server URL and enter the model name. For the host and the terminal demo, set these variables before starting:
+
+```sh
+OPENDUAL_PROVIDER=openai-compatible
+OPENDUAL_BASE_URL=http://localhost:11434/v1   # Ollama; leave unset for OpenAI
+OPENDUAL_MODEL=llama3.2
+OPENAI_API_KEY=...                            # not needed for local servers
+```
+
+Settings saved in the app take precedence over these variables. An API key is sent only to the server it was saved for (`OPENAI_API_KEY` from the environment goes only to `OPENDUAL_BASE_URL`, or to OpenAI when that is unset), and only over https unless the server is on your own machine.
+
 ## The Vision
 
 Beyond a meeting assistant. Beyond a chatbot.

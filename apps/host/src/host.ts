@@ -5,17 +5,18 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL } from "@opendual/core/providers/anthropic";
+import { DEFAULT_OPENAI_BASE_URL, openaiCompatibleProvider } from "@opendual/core/providers/openai";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools } from "@opendual/tools";
 import {
   approvalDecisionSchema, createConversationSchema, cursorSchema, hostNonceSchema, idSchema, sendMessageSchema, settingsSchema,
-  type Settings, type StreamEvent, type TranscriptMessage,
+  type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
-import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, tokenPath } from "./config.ts";
+import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, secretRedactor, tokenPath } from "./config.ts";
 import { DEMO_SYSTEM, demoTools } from "./demo.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { RunManager } from "./run-manager.ts";
@@ -29,7 +30,7 @@ export interface HostOptions {
   system?: string;
   /** Replaces the default tools: the demo tools, the built-in tools and the MCP servers in tools.json. */
   tools?: readonly Tool[];
-  initialSettings?: Settings;
+  initialSettings?: SettingsInput;
 }
 
 export interface OpenDualHost {
@@ -143,19 +144,17 @@ async function listen(options: HostOptions & { tools: readonly Tool[] }, token: 
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Map<WebSocket, Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);
-  const defaults = options.initialSettings ?? {
-    model: DEFAULT_ANTHROPIC_MODEL, effort: "high", policy: DEFAULT_POLICY,
-  } satisfies Settings;
-  const settings = () => store.getSettings() ?? defaults;
-  let selected: { model: string; effort: Settings["effort"]; provider: Provider } | undefined;
+  // Read only when nothing is saved, so a bad environment cannot stop a host that has saved settings.
+  let defaults = options.initialSettings;
+  const settings = () => settingsSchema.parse(store.getSettings() ?? (defaults ??= environmentSettings()));
+  let selected: { key: string; provider: Provider } | undefined;
   const manager = new RunManager({
     store, settings, system: options.system ?? DEMO_SYSTEM, tools: options.tools,
-    redactProviderError: options.redactProviderError,
-    provider: ({ model, effort }) => {
+    redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
+    provider: (current) => {
       if (options.provider) return options.provider;
-      if (!selected || selected.model !== model || selected.effort !== effort) {
-        selected = { model, effort, provider: anthropicProvider({ model, effort }) };
-      }
+      const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
+      if (selected?.key !== key) selected = { key, provider: providerFor(current) };
       return selected.provider;
     },
     publish: (event) => {
@@ -349,4 +348,44 @@ function send(socket: WebSocket, event: StreamEvent): boolean {
   }
   socket.send(data);
   return true;
+}
+
+/**
+ * The model provider the owner chose. `OPENAI_API_KEY` is bound to one server: the origin in
+ * OPENDUAL_OPENAI_KEY_ORIGIN (the desktop sets it with a saved key), else OPENDUAL_BASE_URL's, else OpenAI's.
+ * Any other server gets no key, so switching servers in Settings never hands one server's key to another.
+ */
+export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process.env): Provider {
+  if (settings.provider === "openai-compatible") {
+    const keyFor = env.OPENDUAL_OPENAI_KEY_ORIGIN || env.OPENDUAL_BASE_URL || DEFAULT_OPENAI_BASE_URL;
+    const bound = URL.canParse(keyFor) && new URL(keyFor).origin === new URL(settings.baseUrl ?? DEFAULT_OPENAI_BASE_URL).origin;
+    return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey: bound ? env.OPENAI_API_KEY || undefined : undefined });
+  }
+  return anthropicProvider({ model: settings.model, effort: settings.effort });
+}
+
+/** The environment's settings, or Claude's defaults with a warning, so a bad variable never locks Settings. */
+function environmentSettings(): Settings {
+  try {
+    return defaultSettings();
+  } catch (error) {
+    console.warn(`OpenDual: ${error instanceof Error ? error.message : String(error)} Using the default provider until Settings are saved.`);
+    return defaultSettings({});
+  }
+}
+
+/**
+ * Settings for a host with none saved yet. The environment picks the model: OPENDUAL_PROVIDER (anthropic or
+ * openai-compatible), OPENDUAL_BASE_URL and OPENDUAL_MODEL. The owner's saved settings always win.
+ */
+export function defaultSettings(env: NodeJS.ProcessEnv = process.env): Settings {
+  const result = settingsSchema.safeParse({
+    provider: env.OPENDUAL_PROVIDER || undefined, baseUrl: env.OPENDUAL_BASE_URL || undefined,
+    model: env.OPENDUAL_MODEL || DEFAULT_ANTHROPIC_MODEL, effort: "high", policy: DEFAULT_POLICY,
+  });
+  if (!result.success) {
+    throw new Error(`Check OPENDUAL_PROVIDER, OPENDUAL_BASE_URL and OPENDUAL_MODEL: ${result.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ")}`);
+  }
+  if (result.data.provider === "openai-compatible" && !env.OPENDUAL_MODEL) throw new Error("Set OPENDUAL_MODEL to the model the OpenAI-compatible server should run.");
+  return result.data;
 }

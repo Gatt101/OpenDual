@@ -44,7 +44,14 @@ export const approvalSchema = z.object({
   status: z.enum(["pending", "approved", "rejected", "expired", "cancelled"]),
   createdAt: timestamp, expiresAt: timestamp, resolvedAt: timestamp.nullable(),
 });
+export const providerKinds = ["anthropic", "openai-compatible"] as const;
 export const settingsSchema = z.strictObject({
+  // Settings saved before providers could be chosen have no provider: they keep Claude.
+  provider: z.enum(providerKinds).default("anthropic"),
+  /** The API root for an OpenAI-compatible server. Unset means OpenAI itself. */
+  baseUrl: z.url({ protocol: /^https?$/ }).max(2048)
+    .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.")
+    .optional(),
   model: z.string().trim().min(1).max(160),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
   policy: z.strictObject({
@@ -82,4 +89,7 @@ export type Run = z.infer<typeof runSchema>;
 export type Approval = z.infer<typeof approvalSchema>;
 export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>["decision"];
 export type Settings = z.infer<typeof settingsSchema>;
+export type ProviderKind = (typeof providerKinds)[number];
+/** Settings as they may be written: the provider can be left out. */
+export type SettingsInput = z.input<typeof settingsSchema>;
 export type StreamEvent = z.infer<typeof streamEventSchema>;
