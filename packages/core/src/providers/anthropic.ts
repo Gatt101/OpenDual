@@ -95,3 +95,13 @@ function classify(error: unknown, connected: boolean): unknown {
   }
   return error;
 }
+
+/** The model ids this key can use, as suggestions for the owner. */
+export async function listAnthropicModels(options: { client?: Anthropic; signal?: AbortSignal } = {}): Promise<string[]> {
+  const ids: string[] = [];
+  for await (const model of (options.client ?? new Anthropic()).models.list({ limit: 100 }, { signal: options.signal })) {
+    ids.push(model.id);
+    if (ids.length >= 500) break;
+  }
+  return ids;
+}

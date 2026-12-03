@@ -2,7 +2,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { chatMessages, chatRequest, openaiCompatibleProvider, TurnBuilder } from "../src/providers/openai.ts";
+import { chatMessages, chatRequest, listModels, openaiCompatibleProvider, responsesRequest, TurnBuilder } from "../src/providers/openai.ts";
 import { ProviderError, type MessageParam, type TurnRequest } from "../src/types.ts";
 
 describe("core messages to chat completions", () => {
@@ -183,11 +183,104 @@ data: [DONE]
     expect(await openaiCompatibleProvider({ baseUrl, model: "m" }).turn(request())).toMatchObject({ content: [{ text: "ok" }] });
   });
 
+  it("lists a server's models with its key", async () => {
+    let auth: string | undefined;
+    const baseUrl = await serve((incoming) => {
+      auth = incoming.headers.authorization;
+      return { status: 200, body: JSON.stringify({ data: [{ id: "zeta" }, { id: "alpha" }, { id: "alpha" }, { id: 5 }] }) };
+    });
+    expect(await listModels({ baseUrl, apiKey: "k" })).toEqual(["alpha", "zeta"]);
+    expect(auth).toBe("Bearer k");
+  });
+
   it("refuses to send a key over plain http to another machine", async () => {
     let fetched = false;
     const provider = openaiCompatibleProvider({ baseUrl: "http://192.168.1.5:11434/v1", model: "m", apiKey: "k", fetch: async () => { fetched = true; return new Response(); } });
     const error = await provider.turn(request()).catch((e: unknown) => e);
     expect(error).toMatchObject({ transient: false });
     expect(fetched).toBe(false);
+  });
+});
+
+describe("OpenAI's Responses API", () => {
+  const sse = (...events: object[]) => events.map((event) => `event: x
+data: ${JSON.stringify(event)}
+
+`).join("");
+  const request = (messages: MessageParam[]): TurnRequest => ({
+    system: "be brief", messages, maxTokens: 100, signal: new AbortController().signal,
+    tools: [{ name: "echo", description: "Echo", input_schema: { type: "object" as const } }],
+  });
+
+  it("is used for OpenAI itself, with flat function tools, instructions, and nothing stored", async () => {
+    let seen: { url: string; body: Record<string, unknown> } | undefined;
+    const provider = openaiCompatibleProvider({
+      baseUrl: "https://api.openai.com/v1", model: "gpt-x", apiKey: "k",
+      fetch: async (url, init) => {
+        seen = { url: String(url), body: JSON.parse(String(init?.body)) };
+        return new Response(sse(
+          { type: "response.output_text.delta", delta: "Hi" },
+          { type: "response.completed", response: { id: "r1", status: "completed", usage: { input_tokens: 3, output_tokens: 1 } } },
+        ));
+      },
+    });
+    expect(await provider.turn(request([{ role: "user", content: "hello" }]))).toMatchObject({ stop_reason: "end_turn", content: [{ text: "Hi" }], usage: { input_tokens: 3, output_tokens: 1 } });
+    expect(seen?.url).toBe("https://api.openai.com/v1/responses");
+    expect(seen?.body).toMatchObject({
+      model: "gpt-x", instructions: "be brief", stream: true, store: false, max_output_tokens: 100,
+      input: [{ role: "user", content: "hello" }],
+      tools: [{ type: "function", name: "echo", description: "Echo", parameters: { type: "object" }, strict: false }],
+    });
+    expect(seen?.body).not.toHaveProperty("messages");
+  });
+
+  it("maps calls and results to function_call items and sends the call's reasoning back next turn", async () => {
+    const bodies: Array<{ input: unknown[] }> = [];
+    const replies = [
+      sse(
+        { type: "response.output_item.done", item: { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "enc" } },
+        { type: "response.output_item.done", item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "echo", arguments: "{\"text\":\"a\"}" } },
+        { type: "response.completed", response: { status: "completed", usage: { input_tokens: 5, output_tokens: 2 } } },
+      ),
+      sse({ type: "response.output_text.delta", delta: "done" }, { type: "response.completed", response: { status: "completed" } }),
+    ];
+    const provider = openaiCompatibleProvider({
+      model: "gpt-x", api: "responses",
+      fetch: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response(replies[bodies.length - 1]);
+      },
+    });
+    const first = await provider.turn(request([{ role: "user", content: "echo a" }]));
+    expect(first).toMatchObject({ stop_reason: "tool_use", content: [{ type: "tool_use", id: "call_1", name: "echo", input: { text: "a" } }] });
+    await provider.turn(request([
+      { role: "user", content: "echo a" },
+      { role: "assistant", content: first.content as never },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "call_1", content: "a", is_error: false }] },
+    ]));
+    expect(bodies[1]!.input).toEqual([
+      { role: "user", content: "echo a" },
+      { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "enc" },
+      { type: "function_call", call_id: "call_1", name: "echo", arguments: "{\"text\":\"a\"}" },
+      { type: "function_call_output", call_id: "call_1", output: "a" },
+    ]);
+  });
+
+  it("maps incomplete and refused responses, and request faults are not transient", async () => {
+    const turn = async (...events: object[]) => openaiCompatibleProvider({ model: "m", api: "responses", maxRetries: 0, fetch: async () => new Response(sse(...events)) })
+      .turn(request([{ role: "user", content: "x" }])).catch((error: unknown) => error);
+    expect(await turn({ type: "response.incomplete", response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } } })).toMatchObject({ stop_reason: "max_tokens" });
+    expect(await turn(
+      { type: "response.output_item.done", item: { type: "message", content: [{ type: "refusal", refusal: "I can't help with that." }] } },
+      { type: "response.completed", response: { status: "completed" } },
+    )).toMatchObject({ stop_reason: "refusal", content: [{ text: "I can't help with that." }] });
+    expect(await turn({ type: "error", code: "invalid_prompt", message: "bad" })).toMatchObject({ transient: false });
+    expect(await turn({ type: "error", code: "server_error", message: "oops" })).not.toBeInstanceOf(ProviderError);
+    expect(await turn({ type: "response.output_text.delta", delta: "half" })).toMatchObject({ message: expect.stringContaining("before finishing") });
+  });
+
+  it("keeps chat completions for every other server", () => {
+    expect(responsesRequest({ system: "", messages: [], tools: [], maxTokens: 5 }, "m")).not.toHaveProperty("tools");
+    expect(chatRequest({ system: "", messages: [], tools: [], maxTokens: 5 }, "m")).toHaveProperty("messages");
   });
 });
