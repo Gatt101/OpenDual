@@ -254,7 +254,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const content = await Promise.race([Promise.resolve().then(() => {
         toolSignal.throwIfAborted();
         if (guards.deadline()) throw new Error("The run deadline expired.");
-        return tool.run(input, { signal: toolSignal });
+        return tool.run(input, { signal: toolSignal, runId });
       }), aborted]);
       return { content, isError: false };
     } catch (error) {

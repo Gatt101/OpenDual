@@ -26,6 +26,29 @@ export const runEventSchema = z.discriminatedUnion("type", [
 export const createConversationSchema = z.strictObject({ title: z.string().trim().min(1).max(200).default("New conversation") });
 export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
 export const approvalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
+export const createRoutineSchema = z.strictObject({
+  cron: z.string().trim().min(1).max(120),
+  timeZone: z.string().trim().min(1).max(100).default("UTC"),
+  prompt: sendMessageSchema.shape.text,
+});
+export const commitmentDetailsSchema = z.strictObject({
+  what: z.string().trim().min(1).max(1_000),
+  to: z.string().trim().min(1).max(200),
+  by: z.iso.datetime({ offset: true }).refine((value) => Number.isFinite(Date.parse(value))),
+});
+export type CommitmentDetails = z.infer<typeof commitmentDetailsSchema>;
+const occurrenceFields = { id: idSchema, conversationId: idSchema, dueAt: timestamp, prompt: z.string() };
+export const routineSchema = z.discriminatedUnion("kind", [
+  z.object({ ...occurrenceFields, kind: z.literal("cron"), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional() }),
+  z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
+  z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
+]);
+/** A commitment whose action ran successfully. Its details are written by the assistant. */
+export const commitmentSchema = commitmentDetailsSchema.extend({ id: idSchema, conversationId: idSchema, recordedAt: timestamp });
+export const routinesSchema = z.array(routineSchema);
+export const commitmentsSchema = z.array(commitmentSchema);
+export type OwnerRoutine = z.infer<typeof routineSchema>;
+export type Commitment = z.infer<typeof commitmentSchema>;
 
 export const conversationSchema = z.object({ id: idSchema, title: z.string(), createdAt: timestamp });
 export const messageSchema = z.object({

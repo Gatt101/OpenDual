@@ -11,7 +11,7 @@ import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools } from "@opendual/tools";
 import {
-  approvalDecisionSchema, createConversationSchema, cursorSchema, hostNonceSchema, idSchema, sendMessageSchema, settingsSchema,
+  approvalDecisionSchema, createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, sendMessageSchema, settingsSchema,
   type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { WebSocket, WebSocketServer } from "ws";
@@ -21,6 +21,7 @@ import { DEMO_SYSTEM, demoTools } from "./demo.ts";
 import { memoryTools, withOwnerProfile } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { RunManager } from "./run-manager.ts";
+import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 
 export interface HostOptions {
@@ -32,6 +33,7 @@ export interface HostOptions {
   /** Replaces the default tools: the demo tools, the built-in tools and the MCP servers in tools.json. */
   tools?: readonly Tool[];
   initialSettings?: SettingsInput;
+  scheduleClock?: SchedulerClock;
 }
 
 export interface OpenDualHost {
@@ -127,21 +129,24 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
   try {
     const token = loadToken(options.dataDir);
     store = new SqliteStore(join(options.dataDir, "host.sqlite"));
+    const scheduleClock = options.scheduleClock ?? systemClock;
     let tools = options.tools;
     if (!tools) {
-      const builtIn = [...demoTools(options.dataDir), ...memoryTools(store.memory)];
+      const builtIn = [...demoTools(options.dataDir), ...memoryTools(store.memory), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, { reserved: builtIn.map((tool) => tool.name) });
       for (const problem of loaded.problems) console.warn(`OpenDual tools: ${problem}`);
       tools = [...builtIn, ...loaded.tools];
     }
-    return await listen({ ...options, tools }, token, store, release);
+    const ledger = store.schedule;
+    const commitments = (tool: Tool) => withCommitmentDetails(tool, (runId, details) => ledger.recordCommitment(runId, details, scheduleClock.now()));
+    return await listen({ ...options, tools: tools.map(commitments), scheduleClock }, token, store, release);
   } catch (error) {
     await release();
     throw error;
   }
 }
 
-async function listen(options: HostOptions & { tools: readonly Tool[] }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
+async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Map<WebSocket, Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);
@@ -239,6 +244,21 @@ async function listen(options: HostOptions & { tools: readonly Tool[] }, token: 
       }
       if (action === "runs" && method === "GET") return respond(response, 200, store.listRuns(id));
       if (action === "approvals" && method === "GET") return respond(response, 200, store.listApprovals(id));
+      if (action === "commitments" && method === "GET") return respond(response, 200, store.schedule.commitments(id));
+      if (action === "routines" && method === "GET") return respond(response, 200, store.schedule.list(id));
+      if (action === "routines" && method === "POST") {
+        found(store.getConversation(id));
+        const input = await readJson(request, createRoutineSchema);
+        if (store.schedule.count(id) >= MAX_ROUTINES) throw new RequestError(409, `A conversation can have at most ${MAX_ROUTINES} routines.`);
+        const routine = store.schedule.createRoutine(id, input, options.scheduleClock.now());
+        if (!routine) throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
+        return respond(response, 201, routine);
+      }
+    }
+    if (collection === "routines" && id && !action && method === "DELETE" && idSchema.safeParse(id).success) {
+      if (!store.schedule.cancel(id)) throw new RequestError(404, "Not found.");
+      response.writeHead(204).end();
+      return;
     }
     if (collection === "runs" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getRun(id)));
@@ -308,6 +328,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[] }, token: 
     }
   });
 
+  let stopScheduler: () => void;
   try {
     const listening = once(server, "listening");
     server.listen(options.port ?? DEFAULT_PORT, LOOPBACK);
@@ -316,6 +337,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[] }, token: 
     if (!address || typeof address === "string") throw new Error("Expected a loopback TCP listener.");
     port = address.port;
     manager.start();
+    stopScheduler = startScheduler(store.schedule, options.scheduleClock, (id, text, onQueued) => manager.enqueue(id, text, onQueued));
   } catch (error) {
     server.close();
     server.closeAllConnections();
@@ -327,6 +349,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[] }, token: 
   return {
     url: `http://${LOOPBACK}:${port}`,
     close: () => closing ??= (async () => {
+      stopScheduler();
       const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
       for (const client of wsServer.clients) client.terminate();
       server.closeAllConnections();

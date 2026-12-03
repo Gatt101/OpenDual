@@ -6,6 +6,7 @@ import type { Tool } from "@opendual/core/tools";
 import type { MessageParam, Provider } from "@opendual/core/types";
 import type { Approval, ApprovalDecision, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { compactedHistory } from "./memory.ts";
+import { followUpTool } from "./scheduling.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 /** What the model and the owner read for a request the host could not finish. */
@@ -63,7 +64,7 @@ export class RunManager {
     await Promise.all(active.map((run) => run.done));
   }
 
-  enqueue(conversationId: string, text: string): Run | undefined {
+  enqueue(conversationId: string, text: string, onQueued?: (run: Run) => void): Run | undefined {
     if (this.closing || this.failed) return undefined;
     const run: Run = {
       id: randomUUID(), conversationId, status: "queued", createdAt: Date.now(),
@@ -72,6 +73,7 @@ export class RunManager {
     const event = this.store.transaction(() => {
       this.store.saveRun(run);
       this.store.appendMessage(run.id, run.createdAt, { role: "user", content: text });
+      onQueued?.(run);
       return this.append(run, { type: "run.updated", run });
     });
     this.options.publish(event);
@@ -142,13 +144,15 @@ export class RunManager {
     let result: RunResult;
     try {
       const settings = this.options.settings();
+      const kind = this.store.schedule.runKind(run.id);
       const provider = this.options.provider(settings);
       const breaker = this.breakers.get(provider) ?? new ProviderBreaker();
       this.breakers.set(provider, breaker);
       result = await runAgent({
         runId: run.id,
         provider, breaker, policy: settings.policy, system,
-        tools: this.options.tools,
+        // Reminder text and follow-ups are model-written: reminders only deliver text, follow-ups only draft.
+        tools: kind === "follow_up" ? [followUpTool] : kind === "reminder" ? [] : this.options.tools,
         history: (request) => compactedHistory(this.store, run.id, provider, request), signal: controller.signal,
         redactProviderError: this.options.redactProviderError,
         // Saved as produced, so a crash keeps every completed step (see recoveryMessages).

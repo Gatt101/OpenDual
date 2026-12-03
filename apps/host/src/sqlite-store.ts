@@ -4,6 +4,7 @@ import type { MessageParam } from "@opendual/core/types";
 import type { Approval, Conversation, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { migrations } from "./migrations.ts";
 import { MemoryStore } from "./memory.ts";
+import { ScheduleStore } from "./scheduling.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -24,10 +25,12 @@ function storedMessage(row: Row): StoredMessage {
 export class SqliteStore implements Store {
   private readonly db: DatabaseSync;
   readonly memory: MemoryStore;
+  readonly schedule: ScheduleStore;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.memory = new MemoryStore(this.db);
+    this.schedule = new ScheduleStore(this.db);
     try {
       this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
       this.transaction(() => {

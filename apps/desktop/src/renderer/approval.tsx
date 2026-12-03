@@ -40,6 +40,7 @@ export function ApprovalCard({ approval, decide }: {
         <div><span className="kind">{pending ? "Approval requested" : words(approval.status)}</span><h3>{words(approval.tool)}</h3></div>
         <span className="action-tag">{words(approval.actionClass)}</span>
       </div>
+      {approval.actionClass === "commitment" && <p className="settings-note">The commitment details are written by the assistant. Check that the arguments do what they describe.</p>}
       <pre dir="ltr">{approvalInput(approval.input)}</pre>
       {pending && <div className="approval-actions">
         <span className="timer">{seconds ? `Expires in ${countdown}` : "Expiring"}</span>
