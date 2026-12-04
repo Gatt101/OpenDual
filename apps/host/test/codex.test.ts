@@ -26,7 +26,7 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
   const dataDir = await mkdtemp(join(tmpdir(), "opendual-codex-"));
   const workspace = await mkdtemp(join(tmpdir(), "opendual-workspace-"));
   const log = join(dataDir, "..", `${dataDir.split(/[\\/]/).at(-1)}-calls.jsonl`);
-  const env = { ...process.env, FAKE_CODEX_LOG: log, OPENAI_API_KEY: "must-not-reach-codex" };
+  const env = { ...process.env, FAKE_CODEX_LOG: log, OPENAI_API_KEY: "must-not-reach-codex", COMPOSIO_API_KEY: "must-not-reach-codex" };
   const host: OpenDualHost = await startHost({
     dataDir, port: 0, tools: [],
     codex: { command: { file: process.execPath, args: [fake] }, workspace, env },
@@ -56,7 +56,7 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
     throw new Error("run did not finish");
   }
   const calls = () => readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as {
-    args: string[]; input: string; openaiKey: string | null;
+    args: string[]; input: string; openaiKey: string | null; composioKey: string | null;
     threadRequest: { method: string; params: Record<string, unknown> }; turn: Record<string, unknown>;
   });
   async function* events(conversationId: string, after = 0) {
@@ -104,6 +104,7 @@ it("resumes a Codex thread with its current message and reply style", async () =
   expect(two!.input).toBe("<reply_style>\nReply directly in the first person. Skip the self-introduction unless asked.\n</reply_style>\n\nAnd now?");
   // API keys stay out of Codex, so it runs on the owner's own Codex sign-in.
   expect([one!.openaiKey, two!.openaiKey]).toEqual([null, null]);
+  expect([one!.composioKey, two!.composioKey]).toEqual([null, null]);
 
   const messages = await app.json(`${base}/messages`, messagesSchema);
   expect(messages.filter((message) => message.role === "assistant").map((message) => message.text)).toEqual(["Hello from thread-1", "Hello from thread-1"]);

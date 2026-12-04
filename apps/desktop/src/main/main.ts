@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, Menu, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
 import { deviceIdSchema } from "@opendual/secure-channel";
 import { z } from "zod";
@@ -28,7 +28,7 @@ async function start() {
   Menu.setApplicationMenu(null);
   const window = new BrowserWindow({
     width: 1240, height: 820, minWidth: 760, minHeight: 590, show: false,
-    title: "OpenDual", backgroundColor: "#f8f7f2",
+    title: "OpenDual", backgroundColor: nativeTheme.shouldUseDarkColors ? "#161614" : "#f7f6f2",
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
@@ -43,11 +43,13 @@ async function start() {
 
   const data = app.getPath("userData");
   const credentialPath = join(data, "anthropic-key.bin");
-  const credentials = new Credentials({ anthropic: credentialPath, "openai-compatible": join(data, "openai-compatible-key.bin") });
+  const credentials = new Credentials({
+    anthropic: credentialPath, "openai-compatible": join(data, "openai-compatible-key.bin"), composio: join(data, "composio-key.bin"),
+  });
   const host = new Supervisor(join(data, "host-data"), join(__dirname, "host.cjs"), credentials, smoke);
   const phone = new PhoneAccess(join(data, "phone-access.json"), join(__dirname, "companion.cjs"), join(data, "companion-data"), host, smoke);
   const feed = new Feed(host, window.webContents);
-  const service = hostService(host, credentials);
+  const service = hostService(host, credentials, (url) => shell.openExternal(url));
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) =>
     !window.isDestroyed() && event.sender === window.webContents
     && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === mainUrl;
@@ -69,6 +71,9 @@ async function start() {
     },
     [channels.settings]: service.settings, [channels.credential]: service.credential, [channels.saveSettings]: service.saveSettings,
     [channels.saveKey]: service.saveKey, [channels.models]: service.models, [channels.codexStatus]: service.codexStatus,
+    [channels.apps]: service.apps, [channels.saveAppsKey]: service.saveAppsKey, [channels.searchApps]: service.searchApps,
+    [channels.connectApp]: service.connectApp, [channels.disconnectApp]: service.disconnectApp,
+    [channels.mcpServers]: service.mcpServers, [channels.addMcpServer]: service.addMcpServer, [channels.removeMcpServer]: service.removeMcpServer,
     [channels.watch]: (id) => feed.watch(id === null ? null : idSchema.parse(id)),
     [channels.phone]: () => phone.state(),
     [channels.setPhone]: (enabled) => phone.enable(z.boolean().parse(enabled)),

@@ -4,8 +4,12 @@ import {
   runSchema, runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema,
 } from "@opendual/protocol";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
+import { connectApp, disconnectApp, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
+import type { AppsState } from "../shared/bridge.ts";
+import { webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
+import { addServer, listServers, removeServer } from "./tools-config.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
@@ -13,8 +17,31 @@ const kindSchema = z.enum(keyKinds);
 /** The origin an OpenAI-compatible key belongs to: the server URL in Settings, or OpenAI's. */
 const originOf = (baseUrl: unknown) => new URL(settingsSchema.shape.baseUrl.parse(baseUrl ?? undefined) ?? DEFAULT_OPENAI_BASE_URL).origin;
 
-export function hostService(supervisor: Supervisor, credentials: Credentials) {
-  let keyUpdate: Promise<unknown> = Promise.resolve();
+export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>) {
+  let pendingUpdate: Promise<unknown> = Promise.resolve();
+  function updateHost<T>(change: () => T | Promise<T>): Promise<T> {
+    const update = pendingUpdate.then(async () => {
+      const result = await change();
+      await supervisor.restart();
+      return result;
+    });
+    pendingUpdate = update.catch(() => {});
+    return update;
+  }
+  const composioKey = async () => {
+    const { key, error } = await credentials.composio();
+    if (!key) throw new Error(error ?? "Add your Composio key first.");
+    return key;
+  };
+  const apps = async (): Promise<AppsState> => {
+    const { state, key, error } = await credentials.composio();
+    if (!key) return { key: state, connections: [], error };
+    try {
+      return { key: state, connections: await listConnections(key) };
+    } catch (error) {
+      return { key: state, connections: [], error: error instanceof Error ? error.message : "Could not reach Composio." };
+    }
+  };
   return {
     async list() {
       return (await supervisor.client()).request("/v1/conversations", conversationsSchema);
@@ -67,6 +94,40 @@ export function hostService(supervisor: Supervisor, credentials: Credentials) {
       const value = settingsSchema.parse(input);
       return (await supervisor.client()).request("/v1/settings", settingsSchema, value, "PUT");
     },
+    apps,
+    async searchApps(query: unknown) {
+      return searchApps(await composioKey(), z.string().max(100).parse(query));
+    },
+    /** Opens the app's sign-in page in the owner's browser. */
+    async connectApp(slug: unknown) {
+      const url = webLink(await connectApp(await composioKey(), z.string().parse(slug)));
+      if (!url?.startsWith("https://")) throw new Error("Composio returned an unexpected sign-in address.");
+      await openExternal(url);
+    },
+    async disconnectApp(id: unknown) {
+      await disconnectApp(await composioKey(), z.string().parse(id));
+      return apps();
+    },
+    /** Saves or removes the Composio key. The host restarts so the Dual gets (or loses) the apps tools. */
+    async saveAppsKey(input: unknown) {
+      const result = secretSchema.safeParse(input);
+      if (!result.success) throw new Error("Use a nonempty key without spaces.");
+      if (result.data !== null) await listConnections(result.data); // fails with a clear message for a wrong key
+      await updateHost(() => credentials.saveComposio(result.data));
+      return apps();
+    },
+    mcpServers() {
+      return listServers(supervisor.dataDirectory);
+    },
+    /** Saves a server that answered, then restarts the host so the Dual gets its tools. */
+    async addMcpServer(input: unknown) {
+      const tools = await updateHost(() => addServer(supervisor.dataDirectory, input, credentials));
+      return { servers: await listServers(supervisor.dataDirectory), tools };
+    },
+    async removeMcpServer(name: unknown) {
+      await updateHost(() => removeServer(supervisor.dataDirectory, name));
+      return listServers(supervisor.dataDirectory);
+    },
     async saveKey(kindInput: unknown, input: unknown, baseUrlInput?: unknown) {
       const kind = kindSchema.parse(kindInput);
       // An OpenAI-compatible key is saved for the server shown in Settings, and the host sends it nowhere else.
@@ -74,13 +135,8 @@ export function hostService(supervisor: Supervisor, credentials: Credentials) {
       // Zod errors for the password field are replaced with a fixed message before IPC sees them.
       const result = secretSchema.safeParse(input);
       if (!result.success) throw new Error("Use a nonempty API key without spaces.");
-      const update = keyUpdate.then(async () => {
-        await credentials.save(kind, result.data, origin);
-        await supervisor.restart();
-        return credentials.info(kind, origin);
-      });
-      keyUpdate = update.catch(() => {});
-      return update;
+      await updateHost(() => credentials.save(kind, result.data, origin));
+      return credentials.info(kind, origin);
     },
   };
 }

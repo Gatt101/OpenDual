@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { companionResponseSchema } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, parsePairingLink, seal } from "@opendual/secure-channel";
 import type { PhoneAccess } from "./phone.ts";
@@ -43,10 +47,53 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
       assert.equal((await service.saveKey("anthropic", dummy)).source, "stored");
       assert.ok(!readFileSync(credentialPath).includes(dummy));
       assert.equal((await service.settings()).effort, "low");
+      await mcpSmoke(service, host);
     }
     await phoneSmoke(phone, conversation.id);
   } finally {
     controller.abort();
+  }
+}
+
+/** Checks OS-backed storage and the bearer token after the desktop host restarts. */
+async function mcpSmoke(service: HostService, host: Supervisor): Promise<void> {
+  const token = "desktop-smoke-mcp-credential";
+  const authenticated: string[] = [];
+  const server = createServer(async (request, response) => {
+    if (request.headers.authorization !== `Bearer ${token}`) {
+      response.writeHead(401).end();
+      return;
+    }
+    if (request.method === "DELETE") {
+      response.writeHead(204).end();
+      return;
+    }
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const { id, method } = JSON.parse(body) as { id?: number; method: string };
+    authenticated.push(method);
+    if (id === undefined) {
+      response.writeHead(202).end();
+      return;
+    }
+    const result = method === "initialize" ? { protocolVersion: "2025-11-25" }
+      : { tools: [{ name: "echo", inputSchema: { type: "object", properties: {} } }] };
+    response.writeHead(200, { "Content-Type": "application/json", "Mcp-Session-Id": "smoke" });
+    response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+    const added = await service.addMcpServer({ name: "smoke", url, token });
+    assert.equal(added.tools, 1);
+    assert.deepEqual(added.servers, [{ name: "smoke", target: url, kind: "url", signedIn: true }]);
+    assert.equal(authenticated.filter((method) => method === "tools/list").length, 2);
+    assert.ok(!readFileSync(join(host.dataDirectory, "tools.json")).includes(token));
+    assert.deepEqual(await service.removeMcpServer("smoke"), []);
+  } finally {
+    server.close();
+    server.closeAllConnections();
   }
 }
 

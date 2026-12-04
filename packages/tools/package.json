@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/config.ts",
+    "./apps": "./src/apps.ts",
     "./mcp": "./src/mcp.ts",
     "./shell": "./src/shell.ts",
     "./web": "./src/web.ts",

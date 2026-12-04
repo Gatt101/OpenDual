@@ -18,7 +18,7 @@ export interface CodexCommand {
   args: string[];
 }
 
-const SECRET_ENV = /^(ANTHROPIC_|OPENAI_|CODEX_API_KEY$|OPENDUAL_)/i;
+const SECRET_ENV = /^(ANTHROPIC_|OPENAI_|CODEX_API_KEY$|COMPOSIO_API_KEY$|OPENDUAL_)/i;
 
 /**
  * The owner's Codex: OPENDUAL_CODEX_PATH, else `codex` on PATH, else (Windows) the one inside the Codex app.

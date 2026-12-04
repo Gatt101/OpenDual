@@ -37,7 +37,10 @@ export function ApprovalCard({ approval, decide }: {
   return (
     <section className={`approval ${pending ? "approval-pending" : ""}`} aria-label={pending ? "Approval requested" : "Approval record"}>
       <div className="approval-heading">
-        <div><span className="kind">{pending ? "Approval requested" : words(approval.status)}</span><h3>{words(approval.tool)}</h3></div>
+        <div>
+          <span className="kind">{pending && <span className="dot" aria-hidden="true" />}{pending ? "Waiting for your approval" : words(approval.status)}</span>
+          <h3>{words(approval.tool)}</h3>
+        </div>
         <span className="action-tag">{words(approval.actionClass)}</span>
       </div>
       {approval.actionClass === "commitment" && <p className="settings-note">The commitment details are written by the assistant. Check that the arguments do what they describe.</p>}

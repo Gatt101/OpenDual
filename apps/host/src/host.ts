@@ -9,7 +9,7 @@ import { DEFAULT_OPENAI_BASE_URL, listModels, openaiCompatibleProvider } from "@
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
-import { loadTools, type LoadedTools } from "@opendual/tools";
+import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import {
   approvalDecisionSchema, createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   sendMessageSchema, settingsSchema, workspaceAccessSchema,
@@ -34,6 +34,8 @@ export interface HostOptions {
   system?: string;
   /** Replaces the default tools: the demo tools, the built-in tools and the MCP servers in tools.json. */
   tools?: readonly Tool[];
+  /** Unlocks tokens saved through desktop Settings. */
+  mcpToken?: McpTokenResolver;
   initialSettings?: SettingsInput;
   scheduleClock?: SchedulerClock;
   /** Replaces finding the owner's Codex, and the folder a writing Codex run may change (tests). */
@@ -140,8 +142,12 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     let tools = options.tools;
     if (!tools) {
       const builtIn = [...demoTools(options.dataDir), ...memoryTools(store.memory), ...schedulingTools(store, scheduleClock)];
-      loaded = await loadTools(options.dataDir, { reserved: builtIn.map((tool) => tool.name) });
-      for (const problem of loaded.problems) console.warn(`OpenDual tools: ${problem}`);
+      loaded = await loadTools(options.dataDir, {
+        reserved: builtIn.map((tool) => tool.name), composioKey: process.env.COMPOSIO_API_KEY || undefined,
+        mcpToken: options.mcpToken,
+      });
+      const redact = options.redactProviderError ?? secretRedactor(process.env);
+      for (const problem of loaded.problems) console.warn(`OpenDual tools: ${redact(problem)}`);
       tools = [...builtIn, ...loaded.tools];
     }
     const ledger = store.schedule;

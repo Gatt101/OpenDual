@@ -33,7 +33,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     const { threadId, cwd } = params;
     const input = params.input[0].text;
     const turnId = "turn-1";
-    if (log) appendFileSync(log, `${JSON.stringify({ args, input, threadRequest, turn: params, openaiKey: process.env.OPENAI_API_KEY ?? null })}\n`);
+    if (log) appendFileSync(log, `${JSON.stringify({
+      args, input, threadRequest, turn: params, openaiKey: process.env.OPENAI_API_KEY ?? null,
+      composioKey: process.env.COMPOSIO_API_KEY ?? null,
+    })}\n`);
     reply({ turn: { id: turnId, status: "inProgress" } });
     if (input.endsWith("Write a file") && params.sandboxPolicy.type === "workspaceWrite") {
       writeFileSync(join(cwd, "hello.txt"), "Fixture file written.");

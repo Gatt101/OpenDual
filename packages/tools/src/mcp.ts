@@ -172,10 +172,17 @@ export function httpTransport(server: HttpServer): McpTransport {
     },
     async close() {
       for (const controller of open) controller.abort();
-      if (!session) return;
+      const id = session;
+      session = undefined;
+      if (!id) return;
       // Ends the session on the server. Best effort: the server expires it anyway.
-      await fetch(server.url, { method: "DELETE", headers: { ...server.headers, "Mcp-Session-Id": session }, signal: AbortSignal.timeout(2000) })
-        .then((response) => response.body?.cancel(), () => {});
+      try {
+        const response = await fetch(server.url, {
+          method: "DELETE", redirect: "error",
+          headers: { ...server.headers, "Mcp-Session-Id": id }, signal: AbortSignal.timeout(2000),
+        });
+        await response.body?.cancel();
+      } catch { /* The remote server can expire the session. */ }
     },
   };
   return transport;

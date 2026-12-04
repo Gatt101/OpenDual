@@ -1,7 +1,9 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
+import type { AppConnection, AppInfo } from "@opendual/tools/apps";
 
 export type { ConversationState } from "@opendual/protocol/companion";
+export type { AppConnection, AppInfo } from "@opendual/tools/apps";
 
 export interface CredentialState {
   source: "stored" | "environment" | "missing";
@@ -35,6 +37,23 @@ export interface PairingView {
   qr: { size: number; dark: boolean[] };
 }
 
+export interface AppsState {
+  key: CredentialState;
+  connections: AppConnection[];
+  /** Composio could not be reached, or did not accept the key. */
+  error?: string;
+}
+
+export interface McpServerInfo {
+  name: string;
+  /** The web address, or the command line. */
+  target: string;
+  kind: "url" | "command";
+  /** A token is saved for it. */
+  signedIn: boolean;
+}
+export interface McpServerInput { name: string; url?: string; token?: string; command?: string }
+
 export type FeedState = "connecting" | "live" | "reconnecting";
 export interface FeedStatus { conversationId: string; state: FeedState }
 
@@ -58,6 +77,14 @@ export interface DesktopApi {
   saveSettings(value: Settings): Promise<Settings>;
   saveKey(provider: KeyKind, value: string | null, baseUrl?: string): Promise<CredentialState>;
   watch(conversationId: string | null): Promise<void>;
+  apps(): Promise<AppsState>;
+  saveAppsKey(value: string | null): Promise<AppsState>;
+  searchApps(query: string): Promise<AppInfo[]>;
+  connectApp(slug: string): Promise<void>;
+  disconnectApp(id: string): Promise<AppsState>;
+  mcpServers(): Promise<McpServerInfo[]>;
+  addMcpServer(input: McpServerInput): Promise<{ servers: McpServerInfo[]; tools: number }>;
+  removeMcpServer(name: string): Promise<McpServerInfo[]>;
   phone(): Promise<PhoneState>;
   setPhone(enabled: boolean): Promise<PhoneState>;
   pairPhone(): Promise<PairingView>;
@@ -86,6 +113,14 @@ export const channels = {
   saveSettings: "opendual:save-settings",
   saveKey: "opendual:save-key",
   watch: "opendual:watch",
+  apps: "opendual:apps",
+  saveAppsKey: "opendual:save-apps-key",
+  searchApps: "opendual:search-apps",
+  connectApp: "opendual:connect-app",
+  disconnectApp: "opendual:disconnect-app",
+  mcpServers: "opendual:mcp-servers",
+  addMcpServer: "opendual:add-mcp-server",
+  removeMcpServer: "opendual:remove-mcp-server",
   phone: "opendual:phone",
   setPhone: "opendual:set-phone",
   pairPhone: "opendual:pair-phone",

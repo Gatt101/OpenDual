@@ -4,7 +4,8 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Tool } from "@opendual/core/tools";
 import { actionClassSchema } from "@opendual/protocol";
 import { z } from "zod";
-import { httpTransport, McpClient, mcpTools, stdioTransport } from "./mcp.ts";
+import { APP_TOOL_CLASSES, appsServer } from "./apps.ts";
+import { httpTransport, McpClient, mcpTools, stdioTransport, type McpTransport } from "./mcp.ts";
 import { shellTool } from "./shell.ts";
 import { webFetchTool } from "./web.ts";
 import { workspaceTools } from "./workspace.ts";
@@ -33,8 +34,10 @@ const serverSchema = z.strictObject({
     return url.protocol === "https:" || loopbackHosts.has(url.hostname);
   }, "Use https, except for a server on this computer.").optional(),
   headers: z.record(z.string(), z.string()).optional(),
+  /** A desktop bearer token sealed by the operating system. */
+  encryptedToken: z.base64().min(1).optional(),
 }).refine((server) => server.command !== undefined
-  ? server.url === undefined && server.headers === undefined
+  ? server.url === undefined && server.headers === undefined && server.encryptedToken === undefined
   : server.url !== undefined && server.args === undefined && server.env === undefined && server.cwd === undefined,
 "Give each server either a command (with args, env, cwd) or a url (with headers).");
 
@@ -50,6 +53,8 @@ export const toolsConfigSchema = z.strictObject({
 });
 
 export type ToolsConfig = z.infer<typeof toolsConfigSchema>;
+export type McpServerConfig = ToolsConfig["servers"][string];
+export type McpTokenResolver = (name: string, url: string, encryptedToken: string) => string | undefined;
 
 export async function readToolsConfig(dataDir: string): Promise<ToolsConfig> {
   let text: string;
@@ -59,6 +64,10 @@ export async function readToolsConfig(dataDir: string): Promise<ToolsConfig> {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return toolsConfigSchema.parse({});
     throw error;
   }
+  return parseToolsConfig(text);
+}
+
+export function parseToolsConfig(text: string): ToolsConfig {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -73,6 +82,18 @@ export async function readToolsConfig(dataDir: string): Promise<ToolsConfig> {
   return parsed.data;
 }
 
+/** The same transport settings are used by the desktop probe and the running host. */
+export function configuredMcpTransport(dataDir: string, server: McpServerConfig, token?: string): McpTransport {
+  const { command, args, env, cwd, url } = server;
+  if (command !== undefined) return stdioTransport({ command, args, env, cwd: cwd && resolve(dataDir, cwd) });
+  if (server.encryptedToken && !token) throw new Error("The saved MCP token could not be opened. Replace the server in Settings.");
+  const headers = token ? {
+    ...Object.fromEntries(Object.entries(server.headers ?? {}).filter(([name]) => name.toLowerCase() !== "authorization")),
+    Authorization: `Bearer ${token}`,
+  } : server.headers;
+  return httpTransport({ url: url!, headers });
+}
+
 export interface LoadedTools {
   tools: Tool[];
   /** The owner's workspace folder: the only place file tools (and a writing Codex run) may change. */
@@ -83,8 +104,16 @@ export interface LoadedTools {
   close(): Promise<void>;
 }
 
-/** The built-in tools plus every configured MCP server that connects in time. A server that fails is left out. */
-export async function loadTools(dataDir: string, options: { connectTimeoutMs?: number; reserved?: readonly string[] } = {}): Promise<LoadedTools> {
+/**
+ * The built-in tools plus every configured MCP server that connects in time. A server that fails is left out.
+ * With a Composio key, the owner's connected apps come as one more server, "apps".
+ */
+export async function loadTools(dataDir: string, options: {
+  connectTimeoutMs?: number;
+  reserved?: readonly string[];
+  composioKey?: string;
+  mcpToken?: McpTokenResolver;
+} = {}): Promise<LoadedTools> {
   const config = await readToolsConfig(dataDir);
   const workspace = resolve(dataDir, config.workspace ?? "workspace");
   // read_file runs without asking, so the workspace may never hold the host's token, keys or databases.
@@ -99,14 +128,21 @@ export async function loadTools(dataDir: string, options: { connectTimeoutMs?: n
   const problems: string[] = [];
   const signal = AbortSignal.timeout(options.connectTimeoutMs ?? 15_000);
 
-  const servers = await Promise.all(Object.entries(config.servers).map(async ([server, settings]) => {
+  const sources: [string, () => Promise<McpTransport>, Pick<z.infer<typeof serverSchema>, "class" | "tools">][] =
+    Object.entries(config.servers).map(([name, settings]) => {
+      const { url, encryptedToken } = settings;
+      return [name, async () => configuredMcpTransport(dataDir, settings,
+        url && encryptedToken ? options.mcpToken?.(name, url, encryptedToken) : undefined), settings];
+    });
+  const composioKey = options.composioKey;
+  if (composioKey && !Object.hasOwn(config.servers, "apps")) {
+    sources.push(["apps", async () => httpTransport(await appsServer(composioKey)), { tools: APP_TOOL_CLASSES }]);
+  }
+
+  const servers = await Promise.all(sources.map(async ([server, open, settings]) => {
     let client: McpClient | undefined;
     try {
-      const { command, args, env, cwd, url, headers } = settings;
-      const transport = command !== undefined
-        ? stdioTransport({ command, args, env, cwd: cwd && resolve(dataDir, cwd) })
-        : httpTransport({ url: url!, headers });
-      client = await McpClient.connect(transport, signal);
+      client = await McpClient.connect(await open(), signal);
       const found = await mcpTools(client, { server, actionClass: settings.class, toolClasses: settings.tools }, signal);
       clients.push(client);
       problems.push(...found.problems);
