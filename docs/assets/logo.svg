@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">OpenDual</title>
+  <!-- One human, two presences: an outlined disc and a filled one, overlapping. Same mark as the desktop app. -->
+  <rect width="256" height="256" rx="56" fill="#242923"/>
+  <circle cx="100" cy="128" r="50" fill="none" stroke="#cdeb97" stroke-width="9"/>
+  <circle cx="156" cy="128" r="54.5" fill="#cdeb97"/>
+</svg>
