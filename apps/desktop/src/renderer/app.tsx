@@ -9,7 +9,7 @@ import { emptyThread, mergeConversations, mergeThread, receiveEvent, recordAppro
 import { Timeline } from "./timeline.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const starters = ["What time is it?", "Save a note to follow up tomorrow."];
+const starters = ["What time is it?","Save a note to follow up tomorrow"];
 const errorMessage = (error: unknown) => error instanceof Error
   ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
   : "Could not complete the request.";
@@ -203,7 +203,7 @@ export function App({ api }: { api: DesktopApi }) {
         <footer className="sidebar-footer">
           <button type="button" className="settings-button" onClick={() => setSettings(true)}><Settings aria-hidden="true" />Settings</button>
           <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />
-            {connection === "live" ? "Local host connected" : connection === "connecting" ? "Connecting to local host" : "Reconnecting"}
+            {connection === "live" ? "Running on this computer" : connection === "connecting" ? "Starting the local host" : "Reconnecting to the local host"}
           </span>
         </footer>
       </aside>
@@ -211,9 +211,9 @@ export function App({ api }: { api: DesktopApi }) {
       <main className="chat">
         <header className="chat-heading">
           <h1 title={selectedTitle}>{selectedTitle ?? "New conversation"}</h1>
-          <button type="button" className="button button-line timeline-toggle" aria-expanded={timeline}
+          <button type="button" className="icon-button" aria-label="Run timeline" title="Run timeline" aria-pressed={timeline}
             aria-controls={timeline ? "run-timeline" : undefined} onClick={() => setTimeline((open) => !open)}>
-            <PanelRight aria-hidden="true" />Run timeline
+            <PanelRight aria-hidden="true" />
           </button>
         </header>
         <div className="transcript" ref={scroll} onScroll={(event) => {
@@ -223,6 +223,7 @@ export function App({ api }: { api: DesktopApi }) {
           {empty ? <div className="empty-view">
             <span className="brand-mark empty-mark" aria-hidden="true" />
             <h2>What are we working on?</h2>
+            <p>It works on this computer, remembers what matters and asks before it acts</p>
             <div className="starters">
               {starters.map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>
@@ -263,7 +264,7 @@ export function App({ api }: { api: DesktopApi }) {
             </select>
           </div>}
           <form className="composer" onSubmit={(event) => void send(event)}>
-            <textarea ref={composer} aria-label="Message" aria-describedby="compose-hint" placeholder="Write a message…" rows={1} maxLength={16000} value={draft}
+            <textarea ref={composer} aria-label="Message" aria-describedby="compose-hint" placeholder="Message OpenDual" rows={1} maxLength={16000} value={draft}
               onChange={(event) => updateDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -275,7 +276,7 @@ export function App({ api }: { api: DesktopApi }) {
               <span id="compose-hint" className="compose-hint"><kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
-                <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess}>{sending ? "Sending…" : "Send"}<ArrowUp aria-hidden="true" /></button>
+                <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
               </div>
             </div>
           </form>
@@ -293,7 +294,7 @@ function Message({ message, openLink }: { message: Pick<TranscriptMessage, "role
     return <article className="message message-user" aria-label="You"><p className="message-text" dir="auto">{message.text}</p></article>;
   }
   return <article className="message message-assistant" aria-label="Assistant">
-    <p className="message-author"><span className="brand-mark reply-mark" aria-hidden="true" />Assistant</p>
+    <p className="message-author"><span className="brand-mark reply-mark" aria-hidden="true" />OpenDual</p>
     <MessageMarkdown text={message.text} openLink={openLink} />
   </article>;
 }

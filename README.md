@@ -139,6 +139,8 @@ flowchart LR
   H --> T["Tools<br/>workspace · web · shell · MCP"]
 ```
 
+For the full design, including where OpenDual is heading, see [docs/architecture.md](docs/architecture.md).
+
 The **host** listens only on your own machine. Phones never reach it directly: a separate **companion** process faces the network, and it speaks to paired phones over an encrypted channel.
 
 <details>

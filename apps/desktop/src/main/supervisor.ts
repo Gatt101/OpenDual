@@ -4,6 +4,7 @@ import { readToken, LOOPBACK } from "@opendual/host/config";
 import { hostClient, type HostClient } from "@opendual/host-client";
 import { z } from "zod";
 import type { Credentials } from "./credentials.ts";
+import { loadMcpCredentials, type McpCredential } from "./tools-config.ts";
 
 const workerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), url: z.url() }),
@@ -66,8 +67,10 @@ export class Supervisor {
   private async launch(): Promise<HostClient> {
     const args = this.smoke ? [this.directory, "--smoke-test"] : [this.directory];
     let child: UtilityProcess;
+    let mcpCredentials: McpCredential[];
     try {
       const env = await this.credentials.hostEnvironment();
+      mcpCredentials = await loadMcpCredentials(this.directory, this.credentials);
       if (this.closed) throw new Error("OpenDual is closing.");
       child = utilityProcess.fork(this.worker, args, {
         serviceName: "OpenDual Host",
@@ -109,6 +112,8 @@ export class Supervisor {
           child.kill();
         }
       });
+      // Worker startup receives the tokens over its private port, outside the environment inherited by child programs.
+      child.postMessage(mcpCredentials);
     });
   }
 

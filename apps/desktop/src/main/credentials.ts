@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname } from "node:path";
 import { safeStorage } from "electron";
 import { keyKinds, type KeyKind } from "@opendual/protocol";
+import { z } from "zod";
 import type { CredentialState } from "../shared/bridge.ts";
 import { workerEnvironment, type SavedKeys } from "./worker-environment.ts";
 
@@ -11,17 +12,19 @@ const environmentKeys: Record<KeyKind, string[]> = {
   "openai-compatible": ["OPENAI_API_KEY"],
 };
 
+const mcpTokenSchema = z.object({ name: z.string(), url: z.string(), token: z.string().min(1) });
+
 /**
  * One encrypted file per provider. The Anthropic file holds one key; the OpenAI-compatible file holds a key per
  * server origin, so OpenRouter, Groq and the others each keep their own and each goes only to its own server.
  */
 export class Credentials {
-  private readonly paths: Record<KeyKind, string>;
-  constructor(paths: Record<KeyKind, string>) {
+  private readonly paths: Record<KeyKind | "composio", string>;
+  constructor(paths: Record<KeyKind | "composio", string>) {
     this.paths = paths;
   }
 
-  private stored(kind: KeyKind): Buffer | undefined {
+  private stored(kind: KeyKind | "composio"): Buffer | undefined {
     try {
       return readFileSync(this.paths[kind]);
     } catch (error) {
@@ -43,7 +46,43 @@ export class Credentials {
     return { source: environmentKeys[kind].some((name) => process.env[name]) ? "environment" : "missing", available };
   }
 
-  private async decrypt(kind: KeyKind): Promise<string> {
+  /** The Composio key for connected apps: the saved one, else COMPOSIO_API_KEY. */
+  async composio(): Promise<{ state: CredentialState; key?: string; error?: string }> {
+    const available = await this.available().catch(() => false);
+    if (this.stored("composio")) {
+      const state: CredentialState = { source: "stored", available };
+      if (!available) return { state, error: "Unlock secure storage or remove the saved Composio key." };
+      try {
+        return { state, key: await this.decrypt("composio") };
+      } catch {
+        return { state, error: "The saved Composio key could not be opened. Replace it or remove it in Settings." };
+      }
+    }
+    const key = process.env.COMPOSIO_API_KEY || undefined;
+    return { state: { source: key ? "environment" : "missing", available }, key };
+  }
+
+  async saveComposio(key: string | null): Promise<void> {
+    if (key === null) rmSync(this.paths.composio, { force: true });
+    else await this.write("composio", key);
+  }
+
+  async sealMcpToken(name: string, url: string, token: string): Promise<string> {
+    if (!await this.available()) throw new Error("Secure credential storage is unavailable.");
+    const value = JSON.stringify({ name, url: new URL(url).href, token });
+    return (await safeStorage.encryptStringAsync(value)).toString("base64");
+  }
+
+  async openMcpToken(name: string, url: string, encrypted: string): Promise<string | undefined> {
+    try {
+      if (!await this.available()) return;
+      const { result } = await safeStorage.decryptStringAsync(Buffer.from(encrypted, "base64"));
+      const saved = mcpTokenSchema.parse(JSON.parse(result));
+      if (saved.name === name && saved.url === new URL(url).href) return saved.token;
+    } catch { /* Skip this server until its token is replaced. */ }
+  }
+
+  private async decrypt(kind: KeyKind | "composio"): Promise<string> {
     return (await safeStorage.decryptStringAsync(this.stored(kind)!)).result;
   }
 
@@ -72,6 +111,10 @@ export class Credentials {
         console.warn("OpenDual: the saved OpenAI-compatible API keys could not be opened. Replace them in Settings.");
       }
     }
+    if (this.stored("composio")) {
+      // Apps are optional: a key that cannot be opened leaves them out instead of stopping the host.
+      saved.composio = await this.available() ? await this.decrypt("composio").catch(() => "") : "";
+    }
     return workerEnvironment(process.env, saved);
   }
 
@@ -89,7 +132,7 @@ export class Credentials {
     else await this.write(kind, JSON.stringify({ keys }));
   }
 
-  private async write(kind: KeyKind, text: string): Promise<void> {
+  private async write(kind: KeyKind | "composio", text: string): Promise<void> {
     if (!await this.available()) throw new Error("Secure credential storage is unavailable.");
     const path = this.paths[kind];
     const encrypted = await safeStorage.encryptStringAsync(text);

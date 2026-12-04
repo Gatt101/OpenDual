@@ -1,11 +1,46 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { Blocks, Cpu, Monitor, Moon, Palette, Plug, ShieldCheck, Smartphone, Sun, X, type LucideIcon } from "lucide-react";
 import type { ActionClass, CodexStatus, Decision, ModelOption, ProviderKind, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
+import { AppsSection } from "./apps.tsx";
 import { words } from "./approval.tsx";
+import { McpSection } from "./mcp.tsx";
 import { PhoneSection } from "./phone.tsx";
+import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-const classes: Record<ActionClass, string> = { read: "Read", write: "Write", external: "External actions", commitment: "Commitments" };
+type Tab = "model" | "approvals" | "apps" | "mcp" | "phone" | "appearance";
+const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
+  { id: "model", label: "Model", icon: Cpu },
+  { id: "approvals", label: "Approvals", icon: ShieldCheck },
+  { id: "apps", label: "Apps", icon: Blocks },
+  { id: "mcp", label: "MCP servers", icon: Plug },
+  { id: "phone", label: "Phone", icon: Smartphone },
+  { id: "appearance", label: "Appearance", icon: Palette },
+];
+const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
+  { id: "system", label: "System", icon: Monitor },
+  { id: "light", label: "Light", icon: Sun },
+  { id: "dark", label: "Dark", icon: Moon },
+];
+
+/** Applies at once and is remembered on this computer; it is not part of the host's settings. */
+function AppearanceSection() {
+  const [theme, setTheme] = useState(readTheme);
+  return (
+    <fieldset>
+      <legend>Theme</legend>
+      <p className="settings-note">System follows the light or dark setting of Windows.</p>
+      <div className="segmented" role="radiogroup" aria-label="Theme">
+        {themes.map(({ id, label, icon: Icon }) => <label key={id}>
+          <input type="radio" name="theme" value={id} checked={theme === id} onChange={() => { setTheme(id); applyTheme(id); }} />
+          <Icon aria-hidden="true" />{label}
+        </label>)}
+      </div>
+    </fieldset>
+  );
+}
+
+const classes: Record<ActionClass, string> = { read: "Reading", write: "Writing", external: "Acting outside this computer", commitment: "Making commitments" };
 const classNames = Object.keys(classes) as ActionClass[];
 const decisions: Decision[] = ["allow", "ask", "deny"];
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
@@ -48,6 +83,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
   // Typing an id by hand instead of picking one, for a model the provider does not list.
   const [typing, setTyping] = useState(false);
   const [codex, setCodex] = useState<CodexStatus>();
+  const [tab, setTab] = useState<Tab>("model");
+  const saves = tab === "model" || tab === "approvals";
 
   useEffect(() => {
     let current = true;
@@ -134,11 +171,21 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
   return (
     <dialog ref={dialog} className="settings" aria-labelledby="settings-title" onCancel={dismiss}>
       <header className="settings-heading"><h2 id="settings-title">Settings</h2><button type="button" className="icon-button" aria-label="Close settings" onClick={dismiss}><X aria-hidden="true" /></button></header>
+      <div className="settings-layout">
+      <nav className="settings-nav" aria-label="Settings sections">
+        {tabs.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
+          <Icon aria-hidden="true" />{label}
+        </button>)}
+      </nav>
       <div className="settings-body">
-        {settings ? (
+        {tab === "appearance" && <AppearanceSection />}
+        {tab === "apps" && <AppsSection api={api} />}
+        {tab === "mcp" && <McpSection api={api} />}
+        {tab === "phone" && <PhoneSection api={api} />}
+        {saves && (settings ? (
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>
-            <fieldset disabled={busy}>
-              <legend>Model</legend>
+            {tab === "model" && <fieldset disabled={busy}>
+              <legend>Model and provider</legend>
               <div className="settings-grid">
                 <label>Provider<select value={custom ? "custom" : presetOf(settings).id} onChange={(event) => {
                   const preset = presets.find((item) => item.id === event.target.value)!;
@@ -201,11 +248,12 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                 <p>{!codex ? "Looking for Codex…" : !codex.found ? "Codex was not found. Install the Codex app, or the codex CLI, and sign in with ChatGPT."
                   : codex.signedIn ? `Codex is ready: ${codex.signedIn}.` : "Codex is installed but not signed in. Open Codex and sign in with ChatGPT."}</p>
                 <p>Runs use your own Codex and its sign-in; OpenDual never sees it. Codex uses its own tools inside its sandbox, so your
-                  approval policy below does not apply to a Codex run. Reminders are delivered as plain messages, and follow-up drafts need an API-key provider.</p>
+                  approval rules do not apply to a Codex run. Reminders are delivered as plain messages, and follow-up drafts need an API-key provider.</p>
               </div>}
-            </fieldset>
-            <fieldset disabled={busy}>
-              <legend>Owner policy</legend>
+            </fieldset>}
+            {tab === "approvals" && <><fieldset disabled={busy}>
+              <legend>When OpenDual may act</legend>
+              <p className="settings-note">Allow runs without asking, Ask waits for your approval, Deny never runs.</p>
               {classNames.map((action) => <label key={action} className="policy-row">{classes[action]}
                 <select value={settings.policy.classes[action]} onChange={(event) => setSettings({
                   ...settings, policy: { ...settings.policy, classes: { ...settings.policy.classes, [action]: event.target.value as Decision } },
@@ -213,7 +261,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
               </label>)}
             </fieldset>
             <fieldset disabled={busy}>
-              <legend>Tool overrides</legend>
+              <legend>Per tool</legend>
+              <p className="settings-note">A choice here wins over the rule for the tool's kind.</p>
               {tools.map((tool) => <label key={tool} className="policy-row">{words(tool)}
                 <select value={Object.hasOwn(settings.policy.tools ?? {}, tool) ? settings.policy.tools?.[tool] : ""}
                   onChange={(event) => {
@@ -223,15 +272,16 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                     else delete overrides[tool];
                     setSettings({ ...settings, policy: { ...settings.policy, tools: overrides } });
                   }}>
-                  <option value="">Use class policy</option>{decisions.map((value) => <option key={value} value={value}>{words(value)}</option>)}
+                  <option value="">Follow its kind</option>{decisions.map((value) => <option key={value} value={value}>{words(value)}</option>)}
                 </select>
               </label>)}
-            </fieldset>
+            </fieldset></>}
           </form>
-        ) : !feedback && <p>Loading settings…</p>}
-        {credential && provider !== "codex" && (
+        ) : !feedback && <p className="key-state">Loading settings…</p>)}
+        {tab === "model" && credential && provider !== "codex" && (
           <fieldset disabled={busy}>
-            <legend>{settings ? presetOf(settings).name : "Anthropic (Claude)"} API key</legend>
+            <legend>API key</legend>
+            <p className="settings-note">For {settings ? presetOf(settings).name : "Anthropic (Claude)"}</p>
             <p className="key-state">{credential?.source === "stored" ? `Encrypted on this device${credential.origin ? `, sent only to ${credential.origin}` : ""}` :
               credential?.source === "environment" ? "Using a key from the environment" :
               provider === "openai-compatible" ? "No key saved. Local servers such as Ollama need none." : "No key saved"}</p>
@@ -245,12 +295,12 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
             {credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
           </fieldset>
         )}
-        <PhoneSection api={api} />
       </div>
-      <footer className="settings-footer">
+      </div>
+      {saves && <footer className="settings-footer">
         {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "inline-error" : ""}>{feedback.text}</p>}
-        <button type="submit" className="button button-green" form="owner-settings" disabled={!settings || busy}>Save settings</button>
-      </footer>
+        <button type="submit" className="button button-green" form="owner-settings" disabled={!settings || busy}>Save changes</button>
+      </footer>}
     </dialog>
   );
 }
