@@ -3,6 +3,7 @@ node_modules/
 dist/
 .expo/
 coverage/
+eval-report.md
 *.tsbuildinfo
 
 # Credentials and runtime data
@@ -20,7 +21,9 @@ host-token
 host.sqlite*
 host-lock.sqlite*
 anthropic-key.bin*
+openai-compatible-key.bin*
 notes.md
+owner.md
 
 # Local project instructions and planning
 AGENTS.md

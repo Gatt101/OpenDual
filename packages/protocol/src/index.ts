@@ -5,10 +5,11 @@ const timestamp = z.int().nonnegative();
 export const cursorSchema = z.int().nonnegative();
 export const actionClassSchema = z.enum(["read", "write", "external", "commitment"]);
 export const decisionSchema = z.enum(["allow", "ask", "deny"]);
-const outcomeSchema = z.enum([
+export const outcomeSchema = z.enum([
   "done", "stopped", "refused", "truncated", "max_steps", "budget", "deadline",
   "loop_detected", "tool_error_streak", "provider_error", "provider_unavailable",
 ]);
+export const policyResultSchema = z.enum(["allowed", "denied", "approved", "rejected", "expired", "stopped"]);
 
 const eventFields = { runId: z.string(), at: timestamp };
 const toolFields = { callId: z.string(), tool: z.string() };
@@ -17,7 +18,7 @@ export const runEventSchema = z.discriminatedUnion("type", [
   z.object({ ...eventFields, type: z.literal("model.response"), step: z.int(), stopReason: z.string().nullable(), outputTokens: z.int(), inputTokens: z.int() }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("tool.call"), step: z.int(), input: z.unknown() }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("policy.decision"), actionClass: actionClassSchema, decision: decisionSchema,
-    result: z.enum(["allowed", "denied", "approved", "rejected", "expired", "stopped"]) }),
+    result: policyResultSchema }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("tool.result"), isError: z.boolean(), ms: z.number(), truncated: z.boolean() }),
   z.object({ ...eventFields, type: z.literal("guard.tripped"), guard: outcomeSchema, detail: z.string() }),
   z.object({ ...eventFields, type: z.literal("run.finished"), outcome: outcomeSchema, steps: z.int(), outputTokens: z.int(), error: z.string().optional() }),
@@ -26,6 +27,29 @@ export const runEventSchema = z.discriminatedUnion("type", [
 export const createConversationSchema = z.strictObject({ title: z.string().trim().min(1).max(200).default("New conversation") });
 export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
 export const approvalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
+export const createRoutineSchema = z.strictObject({
+  cron: z.string().trim().min(1).max(120),
+  timeZone: z.string().trim().min(1).max(100).default("UTC"),
+  prompt: sendMessageSchema.shape.text,
+});
+export const commitmentDetailsSchema = z.strictObject({
+  what: z.string().trim().min(1).max(1_000),
+  to: z.string().trim().min(1).max(200),
+  by: z.iso.datetime({ offset: true }).refine((value) => Number.isFinite(Date.parse(value))),
+});
+export type CommitmentDetails = z.infer<typeof commitmentDetailsSchema>;
+const occurrenceFields = { id: idSchema, conversationId: idSchema, dueAt: timestamp, prompt: z.string() };
+export const routineSchema = z.discriminatedUnion("kind", [
+  z.object({ ...occurrenceFields, kind: z.literal("cron"), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional() }),
+  z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
+  z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
+]);
+/** A commitment whose action ran successfully. Its details are written by the assistant. */
+export const commitmentSchema = commitmentDetailsSchema.extend({ id: idSchema, conversationId: idSchema, recordedAt: timestamp });
+export const routinesSchema = z.array(routineSchema);
+export const commitmentsSchema = z.array(commitmentSchema);
+export type OwnerRoutine = z.infer<typeof routineSchema>;
+export type Commitment = z.infer<typeof commitmentSchema>;
 
 export const conversationSchema = z.object({ id: idSchema, title: z.string(), createdAt: timestamp });
 export const messageSchema = z.object({
@@ -44,9 +68,27 @@ export const approvalSchema = z.object({
   status: z.enum(["pending", "approved", "rejected", "expired", "cancelled"]),
   createdAt: timestamp, expiresAt: timestamp, resolvedAt: timestamp.nullable(),
 });
+/** Codex runs the owner's own Codex program with its own sign-in (a ChatGPT plan), so it takes no API key here. */
+export const providerKinds = ["anthropic", "openai-compatible", "codex"] as const;
+/** The providers OpenDual stores an API key for. */
+export const keyKinds = ["anthropic", "openai-compatible"] as const;
+export const codexSandboxSchema = z.enum(["read-only", "workspace-write"]);
+export const workspaceAccessSchema = z.strictObject({ codexSandbox: codexSandboxSchema });
+export const workspaceStatusSchema = workspaceAccessSchema.extend({ path: z.string().nullable(), provider: z.enum(providerKinds) });
+export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
+
 export const settingsSchema = z.strictObject({
+  // Settings saved before providers could be chosen have no provider: they keep Claude.
+  provider: z.enum(providerKinds).default("anthropic"),
+  /** The API root for an OpenAI-compatible server. Unset means OpenAI itself. */
+  baseUrl: z.url({ protocol: /^https?$/ }).max(2048)
+    .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.")
+    .optional(),
+  /** "default" lets Codex pick its own model. */
   model: z.string().trim().min(1).max(160),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
+  /** What a Codex run may change: nothing, or files inside the tools.json workspace. */
+  codexSandbox: codexSandboxSchema.default("read-only"),
   policy: z.strictObject({
     classes: z.strictObject({ read: decisionSchema, write: decisionSchema, external: decisionSchema, commitment: decisionSchema }),
     tools: z.record(z.string().min(1).max(64), decisionSchema).optional(),
@@ -59,6 +101,11 @@ export const messagesSchema = z.array(messageSchema);
 export const runsSchema = z.array(runSchema);
 export const approvalsSchema = z.array(approvalSchema);
 export const errorSchema = z.object({ error: z.string() });
+export const modelsRequestSchema = z.strictObject({ provider: z.enum(providerKinds), baseUrl: settingsSchema.shape.baseUrl });
+/** One model a provider offers: its id, the name to show, and whether it is the provider's default. */
+export const modelOptionSchema = z.object({ id: z.string(), name: z.string().optional(), isDefault: z.boolean().optional() });
+export const modelsSchema = z.object({ models: z.array(modelOptionSchema) });
+export const codexStatusSchema = z.object({ found: z.boolean(), signedIn: z.string().nullable() });
 export const hostNonceSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const hostIdentitySchema = z.object({ proof: hostNonceSchema });
 
@@ -82,4 +129,10 @@ export type Run = z.infer<typeof runSchema>;
 export type Approval = z.infer<typeof approvalSchema>;
 export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>["decision"];
 export type Settings = z.infer<typeof settingsSchema>;
+export type ProviderKind = (typeof providerKinds)[number];
+export type KeyKind = (typeof keyKinds)[number];
+export type CodexStatus = z.infer<typeof codexStatusSchema>;
+export type ModelOption = z.infer<typeof modelOptionSchema>;
+/** Settings as they may be written: the provider can be left out. */
+export type SettingsInput = z.input<typeof settingsSchema>;
 export type StreamEvent = z.infer<typeof streamEventSchema>;

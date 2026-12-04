@@ -3,6 +3,8 @@ import type { Store, StoredMessage } from "@opendual/core/store";
 import type { MessageParam } from "@opendual/core/types";
 import type { Approval, Conversation, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { migrations } from "./migrations.ts";
+import { MemoryStore } from "./memory.ts";
+import { ScheduleStore } from "./scheduling.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -14,11 +16,21 @@ function optional<T>(row: Row | undefined): T | undefined {
   return row && decode<T>(row);
 }
 
+function storedMessage(row: Row): StoredMessage {
+  return {
+    id: Number(row.id), runId: String(row.run_id), createdAt: Number(row.created_at), message: decode<MessageParam>(row),
+  };
+}
+
 export class SqliteStore implements Store {
   private readonly db: DatabaseSync;
+  readonly memory: MemoryStore;
+  readonly schedule: ScheduleStore;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
+    this.memory = new MemoryStore(this.db);
+    this.schedule = new ScheduleStore(this.db);
     try {
       this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
       this.transaction(() => {
@@ -95,23 +107,26 @@ export class SqliteStore implements Store {
       FROM messages m JOIN runs r ON r.id = m.run_id
       WHERE r.conversation_id = ?
       ORDER BY r.rowid, m.id
-    `).all(conversationId).map((row) => ({
-      id: Number(row.id), runId: String(row.run_id), createdAt: Number(row.created_at), message: decode<MessageParam>(row),
-    }));
+    `).all(conversationId).map(storedMessage);
   }
 
   modelHistory(runId: string): MessageParam[] {
+    return this.historyRows(runId).map(({ message }) => message);
+  }
+
+  historyRows(runId: string, afterRunId?: string): StoredMessage[] {
     // Keep queued messages out of earlier runs. A run without a model response stays visible in the transcript.
     return this.db.prepare(`
-      SELECT m.body FROM messages m
+      SELECT m.id, m.run_id, m.created_at, m.body FROM messages m
       JOIN runs r ON r.id = m.run_id
       JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
       WHERE r.id = current.id OR (
         r.rowid < current.rowid AND r.status = 'finished'
+        AND r.rowid > COALESCE((SELECT rowid FROM runs WHERE id = ?), 0)
         AND EXISTS (SELECT 1 FROM messages WHERE run_id = r.id AND role = 'assistant')
       )
       ORDER BY r.rowid, m.id
-    `).all(runId).map(decode<MessageParam>);
+    `).all(runId, afterRunId ?? null).map(storedMessage);
   }
 
   appendMessage(runId: string, createdAt: number, message: MessageParam): void {
@@ -153,6 +168,17 @@ export class SqliteStore implements Store {
       : this.db.prepare("SELECT seq, body FROM events WHERE run_id = ? AND conversation_id = ? AND seq > ? ORDER BY seq LIMIT ?")
         .all(runId, conversationId, after, limit);
     return rows.map((row) => ({ ...decode<Omit<StreamEvent, "seq">>(row), seq: Number(row.seq) }));
+  }
+
+  /** Codex keeps its own copy of a conversation; this is the id of that thread. */
+  codexThread(conversationId: string): string | undefined {
+    const row = this.db.prepare("SELECT thread_id FROM codex_threads WHERE conversation_id = ?").get(conversationId);
+    return row && String(row.thread_id);
+  }
+
+  saveCodexThread(conversationId: string, threadId: string | undefined): void {
+    if (threadId === undefined) this.db.prepare("DELETE FROM codex_threads WHERE conversation_id = ?").run(conversationId);
+    else this.db.prepare("INSERT INTO codex_threads (conversation_id, thread_id) VALUES (?, ?) ON CONFLICT(conversation_id) DO UPDATE SET thread_id = excluded.thread_id").run(conversationId, threadId);
   }
 
   getSettings(): Settings | undefined {

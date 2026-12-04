@@ -28,6 +28,7 @@
   "include": [
     "packages/*/src",
     "packages/*/test",
+    "packages/*/evals",
     "apps/*/src",
     "apps/*/test"
   ],

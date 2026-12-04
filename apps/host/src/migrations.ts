@@ -1,3 +1,7 @@
+import { memoryMigration } from "./memory-migration.ts";
+import { schedulingMigration } from "./scheduling-migration.ts";
+import { codexMigration } from "./codex-migration.ts";
+
 export const migrations = [
   `
     CREATE TABLE conversations (
@@ -40,4 +44,7 @@ export const migrations = [
       body TEXT NOT NULL
     ) STRICT;
   `,
+  memoryMigration,
+  schedulingMigration,
+  codexMigration,
 ] as const;

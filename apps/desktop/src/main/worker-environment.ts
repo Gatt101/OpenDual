@@ -1,23 +1,33 @@
-const blockedLaunch = new Set(["NODE_OPTIONS", "ELECTRON_RUN_AS_NODE"]);
-const blockedWithSavedKey = new Set([
-  "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "NODE_TLS_REJECT_UNAUTHORIZED",
-]);
+import type { KeyKind } from "@opendual/protocol";
 
-export function workerEnvironment(source: NodeJS.ProcessEnv, savedKey?: string): NodeJS.ProcessEnv {
-  const environment = Object.fromEntries(Object.entries(source).filter(([key]) => {
-    const name = key.toUpperCase();
-    return !blockedLaunch.has(name) && (savedKey === undefined || !blockedWithSavedKey.has(name));
-  }));
-  if (savedKey !== undefined) {
-    environment.ANTHROPIC_API_KEY = savedKey;
+const blockedLaunch = new Set(["NODE_OPTIONS", "ELECTRON_RUN_AS_NODE"]);
+const blockedWithSavedKey: Record<KeyKind, string[]> = {
+  anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS"],
+  "openai-compatible": ["OPENAI_API_KEY", "OPENDUAL_OPENAI_KEY_ORIGIN", "OPENDUAL_OPENAI_KEYS"],
+};
+
+/** The saved Anthropic key, and the OpenAI-compatible keys by the server origin each may be sent to. */
+export interface SavedKeys {
+  anthropic?: string;
+  /** null: a key file exists but could not be opened, so no environment key may stand in for it. */
+  "openai-compatible"?: Record<string, string> | null;
+}
+
+/** The host's environment. A saved key replaces whatever the environment had for that provider. */
+export function workerEnvironment(source: NodeJS.ProcessEnv, saved: SavedKeys = {}): NodeJS.ProcessEnv {
+  const blocked = new Set(blockedLaunch);
+  for (const kind of Object.keys(saved) as KeyKind[]) {
+    for (const name of [...blockedWithSavedKey[kind], "NODE_TLS_REJECT_UNAUTHORIZED"]) blocked.add(name);
+  }
+  const environment = Object.fromEntries(Object.entries(source).filter(([key]) => !blocked.has(key.toUpperCase())));
+  if (saved.anthropic !== undefined) {
+    environment.ANTHROPIC_API_KEY = saved.anthropic;
     environment.ANTHROPIC_BASE_URL = "https://api.anthropic.com";
   }
+  // The host sends each key only to the origin it was saved for (see openaiKeyFor).
+  const openai = saved["openai-compatible"];
+  if (openai && Object.keys(openai).length) environment.OPENDUAL_OPENAI_KEYS = JSON.stringify(openai);
   return environment;
 }
 
-export function credentialRedactor(environment: NodeJS.ProcessEnv): (message: string) => string {
-  const secrets = [environment.ANTHROPIC_API_KEY, environment.ANTHROPIC_AUTH_TOKEN]
-    .filter((value): value is string => Boolean(value))
-    .sort((left, right) => right.length - left.length);
-  return (message) => secrets.reduce((safe, secret) => safe.replaceAll(secret, "[redacted]"), message);
-}
+export { secretRedactor as credentialRedactor } from "@opendual/host/config";

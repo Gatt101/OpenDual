@@ -26,3 +26,27 @@ export function readToken(dataDir: string): string {
 export function hostIdentityProof(token: string, port: number, nonce: string): string {
   return createHmac("sha256", token).update(`opendual-host/v1\0${port}\0${nonce}`).digest("base64url");
 }
+
+const SECRET_NAMES = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"];
+
+/** Removes the provider keys in `environment` from text a provider sent back, before it is saved or shown. */
+/**
+ * OpenAI-compatible keys the desktop saved, by server origin (OPENDUAL_OPENAI_KEYS, a JSON object). Each key is
+ * sent only to its own origin.
+ */
+export function savedOpenAIKeys(environment: NodeJS.ProcessEnv): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(environment.OPENDUAL_OPENAI_KEYS ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""));
+  } catch {
+    return {};
+  }
+}
+
+export function secretRedactor(environment: NodeJS.ProcessEnv): (message: string) => string {
+  const secrets = [...SECRET_NAMES.map((name) => environment[name]), ...Object.values(savedOpenAIKeys(environment))]
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => right.length - left.length);
+  return (message) => secrets.reduce((safe, secret) => safe.replaceAll(secret, "[redacted]"), message);
+}

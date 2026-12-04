@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { defineTool } from "@opendual/core/tools";
 import { z } from "zod";
 
-export const DEMO_SYSTEM = "You are OpenDual, the owner's personal agent. Be brief. Use tools when they help.";
+export const REPLY_STYLE = "Reply directly in the first person. Skip the self-introduction unless asked.";
+export const DEMO_SYSTEM = `You are the owner's personal assistant. ${REPLY_STYLE} Be brief. Use tools when they help.`;
 
 export function demoTools(dataDir: string) {
   return [

@@ -9,14 +9,15 @@ import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
-  approvalSchema, approvalsSchema, conversationSchema, conversationsSchema, messagesSchema,
-  runSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
+  approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
+  routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { z, type ZodType } from "zod";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
+import { HISTORY_CHARS } from "../src/memory.ts";
 import { INTERRUPTED_NOTE } from "../src/run-manager.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
 
@@ -363,8 +364,268 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   const run = await app.send(conversation.id, "What is in my workspace?");
   await app.stream(conversation.id).until(finished(run.id));
   expect(provider.requests[0]!.tools.map((tool) => tool.name)).toEqual([
-    "current_time", "write_note", "read_file", "list_files", "write_file", "web_fetch", "run_shell",
+    "current_time", "write_note", "remember", "forget", "recall", "remind_me", "record_commitment",
+    "read_file", "list_files", "write_file", "web_fetch", "run_shell",
   ]);
   expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");
   expect(existsSync(join(dataDir, "files"))).toBe(true);
+});
+
+it("loads an editable owner profile and recalls approved facts in new conversations after restarting", async () => {
+  const dataDir = await directory();
+  const profile = join(dataDir, "owner.md");
+  writeFileSync(profile, "Prefer concise status updates.\n");
+  const fact = "The owner takes coffee with oat milk.";
+  const firstProvider = scriptedProvider([call({ name: "remember", input: { fact } }), say("Saved.")]);
+  const first = await fixture({ provider: firstProvider, system: "Base prompt" }, dataDir);
+  const conversation = await first.create();
+  const stream = first.stream(conversation.id);
+  const run = await first.send(conversation.id, "Remember my coffee preference.");
+  const pending = await stream.until((event) => event.data.type === "approval.updated" && event.data.approval.status === "pending");
+  if (pending.data.type !== "approval.updated") throw new Error("Expected a memory approval.");
+  expect(pending.data.approval).toMatchObject({ tool: "remember", actionClass: "write", input: { fact } });
+  await first.json(`/v1/approvals/${pending.data.approval.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+  await stream.until(finished(run.id));
+  expect(firstProvider.requests.map(({ system }) => system)).toEqual([
+    "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
+    "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
+  ]);
+  await first.host.close();
+
+  const secondProvider = scriptedProvider([call({ name: "recall", input: { query: "MILK coffee" } }), say("Oat milk.")]);
+  const second = await fixture({ provider: secondProvider, system: "Base prompt" }, dataDir);
+  writeFileSync(profile, "Prefer detailed status updates.\n");
+  const next = await second.create();
+  const recall = await second.send(next.id, "What kind of milk do I take?");
+  await second.stream(next.id).until(finished(recall.id));
+  expect(secondProvider.requests[0]?.system).toBe("Base prompt\n\n# Owner profile\nPrefer detailed status updates.");
+  expect(secondProvider.requests[1]?.messages.at(-1)).toMatchObject({
+    content: [{ type: "tool_result", content: JSON.stringify([fact]) }],
+  });
+});
+
+it("compacts complete history with a tool-free summary turn and keeps the transcript and current tool pair", async () => {
+  const { tool } = testTool();
+  const text = "Past context ".repeat(Math.ceil(HISTORY_CHARS / 13));
+  const firstProvider = scriptedProvider([call({ name: "save", input: { text: "older" }, id: "old_call" }), say(text)]);
+  const initialSettings = {
+    model: "scripted", effort: "low" as const,
+    policy: { ...DEFAULT_POLICY, classes: { ...DEFAULT_POLICY.classes, write: "allow" as const } },
+  };
+  const first = await fixture({ tools: [tool], provider: firstProvider, initialSettings });
+  const conversation = await first.create();
+  const firstRun = await first.send(conversation.id, "Save the first item.");
+  await first.stream(conversation.id).until(finished(firstRun.id));
+  await first.host.close();
+
+  const provider = scriptedProvider([
+    say("The first item was saved."), call({ name: "save", input: { text: "current" }, id: "new_call" }), say("Saved both items."),
+  ]);
+  const second = await fixture({ tools: [tool], provider, initialSettings }, first.dataDir);
+  const next = await second.send(conversation.id, "Save a second item.");
+  await second.stream(conversation.id).until(finished(next.id));
+  const summaryInput = provider.requests[0]!;
+  expect(summaryInput.tools).toEqual([]);
+  expect(JSON.parse(String(summaryInput.messages[0]?.content))).toMatchObject([
+    { role: "user", content: "Save the first item." },
+    { role: "assistant", content: [{ type: "tool_use", id: "old_call" }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "old_call" }] },
+    { role: "assistant" },
+  ]);
+  expect(provider.requests[2]?.messages).toMatchObject([
+    { role: "user", content: expect.stringContaining("The first item was saved.") },
+    { role: "user", content: "Save a second item." },
+    { role: "assistant", content: [{ type: "tool_use", id: "new_call" }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "new_call" }] },
+  ]);
+  expect(await second.json(`/v1/conversations/${conversation.id}/messages`, messagesSchema)).toMatchObject([
+    { text: "Save the first item." }, { text }, { text: "Save a second item." }, { text: "Saved both items." },
+  ]);
+});
+
+it("reuses a native compaction verbatim after a host restart", async () => {
+  const block = { type: "compaction" as const, content: "Previous context", encrypted_content: "opaque", signature: "signed" };
+  const provider = {
+    ...scriptedProvider([say("x".repeat(HISTORY_CHARS)), say("Second answer")]),
+    compact: vi.fn(async () => ({ block, outputTokens: 12 })),
+  };
+  const first = await fixture({ provider });
+  const conversation = await first.create();
+  const stream = first.stream(conversation.id);
+  const earlier = await first.send(conversation.id, "First question");
+  await stream.until(finished(earlier.id));
+  const later = await first.send(conversation.id, "Second question");
+  await stream.until(finished(later.id));
+  expect(provider.compact).toHaveBeenCalledTimes(1);
+  expect(provider.requests[1]?.messages[0]).toEqual({ role: "assistant", content: [block] });
+  await first.host.close();
+
+  const restarted = scriptedProvider([say("Last answer")]);
+  const second = await fixture({ provider: restarted }, first.dataDir);
+  const last = await second.send(conversation.id, "Last question");
+  await second.stream(conversation.id).until(finished(last.id));
+  expect(restarted.requests[0]?.messages[0]).toEqual({ role: "assistant", content: [block] });
+});
+
+function scheduleClock(start: string) {
+  let time = Date.parse(start);
+  let tick: (() => void) | undefined;
+  return {
+    now: () => time,
+    poll(callback: () => void) {
+      tick = callback;
+      return () => { tick = undefined; };
+    },
+    advance(ms: number) {
+      time += ms;
+      tick?.();
+    },
+  };
+}
+
+it("fires cron on schedule and persists the occurrence behind a busy conversation", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const provider = scriptedProvider([async () => { await busy; return { text: "First run done" }; }, say("Routine done")]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const conversation = await app.create();
+  const base = `/v1/conversations/${conversation.id}`;
+  const routine = await app.json(`${base}/routines`, routineSchema, "POST", {
+    cron: "1 9 * * *", timeZone: "UTC", prompt: "Summarize my agenda.",
+  });
+  expect(routine.dueAt).toBe(Date.parse("2026-12-03T09:01:00Z"));
+  expect((await app.raw(`${base}/routines`, "POST", { cron: "invalid", prompt: "Never" })).status).toBe(400);
+  const stream = app.stream(conversation.id);
+  await app.send(conversation.id, "Hold this run.");
+  await stream.until((event) => event.data.type === "run.updated" && event.data.run.status === "running");
+  clock.advance(59_999);
+  expect(await app.json(`${base}/runs`, runsSchema)).toHaveLength(1);
+  clock.advance(1);
+  clock.advance(0);
+  const runs = await app.json(`${base}/runs`, runsSchema);
+  expect(runs.map((run) => run.status)).toEqual(["running", "queued"]);
+  expect(provider.requests).toHaveLength(1);
+  release();
+  await stream.until(finished(runs[1]!.id));
+  expect(provider.requests[1]?.messages.at(-1)?.content).toBe("Summarize my agenda.");
+  expect(await app.json(`${base}/routines`, routinesSchema)).toMatchObject([{ dueAt: Date.parse("2026-12-04T09:01:00Z") }]);
+  expect((await app.raw(`/v1/routines/${routine.id}`, "DELETE")).status).toBe(204);
+});
+
+it("runs a cron routine once after missed occurrences, not once per missed occurrence", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const provider = scriptedProvider([say("Caught up."), say("unused")]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const conversation = await app.create();
+  const base = `/v1/conversations/${conversation.id}`;
+  await app.json(`${base}/routines`, routineSchema, "POST", { cron: "0 * * * *", timeZone: "UTC", prompt: "Hourly check." });
+  const stream = app.stream(conversation.id);
+  clock.advance(5 * 3_600_000 + 60_000); // 14:01: the 10:00 to 14:00 occurrences were all missed
+  const runs = await app.json(`${base}/runs`, runsSchema);
+  expect(runs).toHaveLength(1);
+  await stream.until(finished(runs[0]!.id));
+  expect(await app.json(`${base}/routines`, routinesSchema)).toMatchObject([{ dueAt: Date.parse("2026-12-03T15:00:00Z") }]);
+});
+
+it("skips cron occurrences while the routine's last run is still unfinished", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:30Z");
+  let release!: () => void;
+  const stuck = new Promise<void>((resolve) => { release = resolve; });
+  const provider = scriptedProvider([async () => { await stuck; return { text: "Done at last" }; }, say("unused")]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const conversation = await app.create();
+  const base = `/v1/conversations/${conversation.id}`;
+  await app.json(`${base}/routines`, routineSchema, "POST", { cron: "* * * * *", timeZone: "UTC", prompt: "Every minute." });
+  const stream = app.stream(conversation.id);
+  clock.advance(30_000); // 09:01: first run starts and gets stuck
+  const [first] = await app.json(`${base}/runs`, runsSchema);
+  await stream.until((event) => event.data.type === "run.updated" && event.data.run.status === "running");
+  clock.advance(60_000); // 09:02 and 09:03 come due while it is still running
+  clock.advance(60_000);
+  expect(await app.json(`${base}/runs`, runsSchema)).toHaveLength(1);
+  expect(await app.json(`${base}/routines`, routinesSchema)).toMatchObject([{ dueAt: Date.parse("2026-12-03T09:04:00Z") }]);
+  release();
+  await stream.until(finished(first!.id));
+});
+
+it("keeps Settings readable when the environment's provider settings are invalid", async () => {
+  vi.stubEnv("OPENDUAL_PROVIDER", "openai-compatible");
+  vi.stubEnv("OPENDUAL_MODEL", "");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const app = await fixture({ provider: scriptedProvider([]) });
+    expect(await app.json("/v1/settings", settingsSchema)).toMatchObject({ provider: "anthropic" });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("OPENDUAL_MODEL"));
+  } finally {
+    warn.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
+
+it("explains a broken owner profile instead of failing runs silently", async () => {
+  const app = await fixture({ provider: scriptedProvider([say("unused")]) });
+  writeFileSync(join(app.dataDir, "owner.md"), "x".repeat(33 * 1024));
+  const conversation = await app.create();
+  const stream = app.stream(conversation.id);
+  const run = await app.send(conversation.id, "Hello");
+  await stream.until(finished(run.id));
+  expect(await app.json(`/v1/runs/${run.id}`, runSchema)).toMatchObject({ outcome: "host_error", error: expect.stringContaining("owner profile") });
+});
+
+it("fires an approved reminder once, including when it becomes due while the host is off", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const first = await fixture({ scheduleClock: clock, provider: scriptedProvider([
+    call({ name: "remind_me", input: { at: "2026-12-03T09:01:00Z", text: "Stretch" } }), say("Reminder set."),
+  ]) });
+  const conversation = await first.create();
+  const stream = first.stream(conversation.id);
+  const run = await first.send(conversation.id, "Remind me to stretch in one minute.");
+  const event = await stream.until((update) => update.data.type === "approval.updated" && update.data.approval.status === "pending");
+  if (event.data.type !== "approval.updated") throw new Error("Expected a reminder approval.");
+  await first.json(`/v1/approvals/${event.data.approval.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+  await stream.until(finished(run.id));
+  await first.host.close();
+  clock.advance(60_000);
+  const provider = scriptedProvider([say("Time to stretch.")]);
+  const second = await fixture({ provider, scheduleClock: clock }, first.dataDir);
+  const base = `/v1/conversations/${conversation.id}`;
+  const runs = await second.json(`${base}/runs`, runsSchema);
+  await second.stream(conversation.id).until(finished(runs[1]!.id));
+  expect(provider.requests[0]?.messages.at(-1)?.content).toContain("Stretch");
+  // Reminder text is model-written, so its run only delivers text: no tools, not even remind_me.
+  expect(provider.requests[0]?.tools).toEqual([]);
+  clock.advance(60_000);
+  expect(await second.json(`${base}/routines`, routinesSchema)).toEqual([]);
+  expect(await second.json(`${base}/runs`, runsSchema)).toHaveLength(2);
+});
+
+it("keeps an approved commitment and asks the owner to review its follow-up draft", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const commitment = { what: "Share the budget", to: "Operations", by: "2026-12-04T09:01:00Z" };
+  const draft = "Operations, can you confirm whether the budget was shared?";
+  const provider = scriptedProvider([
+    call({ name: "record_commitment", input: { commitment, arguments: {} } }), say("Recorded."),
+    call({ name: "draft_follow_up", input: { draft } }), say("Draft reviewed."),
+  ]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const conversation = await app.create();
+  const base = `/v1/conversations/${conversation.id}`;
+  const stream = app.stream(conversation.id);
+  const run = await app.send(conversation.id, "I promised Operations the budget.");
+  const event = await stream.until((update) => update.data.type === "approval.updated" && update.data.approval.status === "pending");
+  if (event.data.type !== "approval.updated") throw new Error("Expected a commitment approval.");
+  expect(await app.json(`${base}/commitments`, commitmentsSchema)).toEqual([]);
+  await app.json(`/v1/approvals/${event.data.approval.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+  await stream.until(finished(run.id));
+  expect(await app.json(`${base}/commitments`, commitmentsSchema)).toMatchObject([commitment]);
+  clock.advance(59_999);
+  expect(await app.json(`${base}/runs`, runsSchema)).toHaveLength(1);
+  clock.advance(1);
+  const followUp = await stream.until((update) => update.data.type === "approval.updated" && update.data.approval.status === "pending");
+  if (followUp.data.type !== "approval.updated") throw new Error("Expected a follow-up approval.");
+  expect(followUp.data.approval).toMatchObject({ tool: "draft_follow_up", input: { draft } });
+  expect(provider.requests[2]?.tools.map(({ name }) => name)).toEqual(["draft_follow_up"]);
+  await app.json(`/v1/approvals/${followUp.data.approval.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+  await stream.until(finished(followUp.runId));
 });

@@ -1,14 +1,11 @@
 import type { WebContents } from "electron";
-import { streamEventSchema } from "@opendual/protocol";
 import { channels, type FeedState } from "../shared/bridge.ts";
 import type { Supervisor } from "./supervisor.ts";
-
-type FeedSocket = Awaited<ReturnType<Awaited<ReturnType<Supervisor["client"]>>["stream"]>>;
 
 interface Selection {
   id: string;
   cursor: number;
-  socket?: FeedSocket;
+  controller: AbortController;
   retry?: ReturnType<typeof setTimeout>;
 }
 
@@ -26,7 +23,7 @@ export class Feed {
     if (this.current?.id === id) return;
     this.close();
     if (id === null) return;
-    const selection: Selection = { id, cursor: 0 };
+    const selection: Selection = { id, cursor: 0, controller: new AbortController() };
     this.current = selection;
     this.status(selection, "connecting");
     void this.connect(selection);
@@ -36,36 +33,25 @@ export class Feed {
     const selection = this.current;
     this.current = undefined;
     clearTimeout(selection?.retry);
-    selection?.socket?.terminate();
+    selection?.controller.abort();
   }
 
   private async connect(selection: Selection): Promise<void> {
     try {
       const client = await this.host.client();
       if (this.current !== selection) return;
-      const socket = await client.stream({ conversationId: selection.id, after: selection.cursor });
-      socket.on("error", () => socket.terminate());
-      if (this.current !== selection) {
-        socket.terminate();
-        return;
-      }
-      selection.socket = socket;
-      socket.on("open", () => this.status(selection, "live"));
-      socket.on("message", (raw) => {
+      const events = await client.events({ conversationId: selection.id, after: selection.cursor }, selection.controller.signal);
+      this.status(selection, "live");
+      for await (const event of events) {
         if (this.current !== selection || this.destination.isDestroyed()) return;
-        try {
-          const event = streamEventSchema.parse(JSON.parse(String(raw)));
-          if (event.conversationId !== selection.id || event.seq <= selection.cursor) return;
-          this.destination.send(channels.event, event);
-          selection.cursor = event.seq;
-        } catch {
-          socket.terminate();
-        }
-      });
-      socket.on("close", () => this.retry(selection));
+        if (event.conversationId !== selection.id || event.seq <= selection.cursor) continue;
+        this.destination.send(channels.event, event);
+        selection.cursor = event.seq;
+      }
     } catch {
-      this.retry(selection);
+      // Reconnect from the last event the renderer received.
     }
+    this.retry(selection);
   }
 
   private retry(selection: Selection): void {

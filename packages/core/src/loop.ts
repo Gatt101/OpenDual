@@ -6,15 +6,15 @@ import { toolSpec, type Tool } from "./tools.ts";
 import {
   DEFAULT_LIMITS, ProviderError,
   type EventSink, type Limits, type Message, type MessageParam, type Outcome, type Provider, type RunEvent,
-  type ToolResultBlock, type ToolUseBlock,
+  type ToolResultBlock, type ToolUseBlock, type TurnRequest,
 } from "./types.ts";
 
 export interface RunOptions {
   runId?: string;
   provider: Provider;
   system: string;
-  /** The conversation so far, ending with the owner's new message. Never modified. */
-  history: readonly MessageParam[];
+  /** The conversation through the latest user message, optionally prepared once within the run deadline. */
+  history: readonly MessageParam[] | ((request: HistoryRequest) => Promise<readonly MessageParam[]>);
   tools?: readonly Tool[];
   policy?: Policy;
   approver?: Approver;
@@ -28,6 +28,11 @@ export interface RunOptions {
   redactProviderError?: (message: string) => string;
   signal?: AbortSignal;
   now?: () => number;
+}
+
+/** What a history function gets: the run's prompt and tools, its signal, and `spend` to count model calls it makes. */
+export interface HistoryRequest extends Pick<TurnRequest, "system" | "tools" | "signal"> {
+  spend(outputTokens: number): void;
 }
 
 export interface RunResult {
@@ -100,6 +105,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
 
   async function runLoop(): Promise<RunResult> {
     emit({ type: "run.started", provider: options.provider.id });
+    let history = typeof options.history === "function" ? undefined : options.history;
     while (true) {
       const ended = interrupted();
       if (ended) return ended;
@@ -107,12 +113,19 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       if (tripped) return trip(tripped);
       if (!breaker.allows()) return finish("provider_unavailable");
 
+      if (typeof options.history === "function" && !history) {
+        // Tokens spent preparing history (compaction) count toward this run's budget.
+        history = await options.history({ system: options.system, tools: specs, signal, spend: (tokens) => { guards.outputTokens += tokens; } });
+        const cancelled = interrupted();
+        if (cancelled) return cancelled;
+      }
+
       let message: Message;
       let streamedText = false;
       try {
         message = await untilAborted(() => options.provider.turn({
           system: options.system,
-          messages: [...options.history, ...added],
+          messages: [...(history ?? []), ...added],
           tools: specs,
           maxTokens: limits.maxTokensPerTurn,
           signal,
@@ -241,7 +254,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const content = await Promise.race([Promise.resolve().then(() => {
         toolSignal.throwIfAborted();
         if (guards.deadline()) throw new Error("The run deadline expired.");
-        return tool.run(input, { signal: toolSignal });
+        return tool.run(input, { signal: toolSignal, runId });
       }), aborted]);
       return { content, isError: false };
     } catch (error) {

@@ -3,6 +3,7 @@ import type { ActionClass, ToolSpec } from "./types.ts";
 
 export interface ToolContext {
   signal: AbortSignal;
+  runId?: string;
 }
 
 export interface Tool<I = unknown> {
