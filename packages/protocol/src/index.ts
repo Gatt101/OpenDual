@@ -114,6 +114,10 @@ const streamEventBodySchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text.delta"), delta: z.string() }),
   z.object({ type: z.literal("run.updated"), run: runSchema }),
   z.object({ type: z.literal("approval.updated"), approval: approvalSchema }),
+  /** Speak this aloud (presences that can speak). */
+  z.object({ type: z.literal("say"), text: z.string() }),
+  /** Display this, for example a suggested reply (presences that can show). */
+  z.object({ type: z.literal("show"), text: z.string() }),
 ]);
 export const streamEventSchema = z.object({
   seq: cursorSchema, runId: idSchema, conversationId: idSchema, at: timestamp, data: streamEventBodySchema,

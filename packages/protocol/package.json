@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./companion": "./src/companion.ts"
+    "./companion": "./src/companion.ts",
+    "./presence": "./src/presence.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"
