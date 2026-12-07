@@ -1,0 +1,73 @@
+// In-memory adapters for orchestrator tests: the run queue and log a host would back with its database.
+import type { Approval, Run, Settings, StreamEvent } from "@opendual/protocol";
+import { vi } from "vitest";
+import type { RunResult } from "../src/loop.ts";
+import { Orchestrator, type Memory, type RunStore, type Runner, type Runners, type ScheduledKind } from "../src/orchestrator.ts";
+import { DEFAULT_POLICY } from "../src/policy.ts";
+import type { StoredMessage } from "../src/store.ts";
+
+export const settings: Settings = { provider: "anthropic", model: "test", effort: "high", codexSandbox: "read-only", policy: DEFAULT_POLICY };
+export const done = (outcome: RunResult["outcome"] = "done"): RunResult => ({ outcome, added: [], text: "", steps: 0, outputTokens: 0 });
+const unexpected: Runner = () => { throw new Error("This runner should not run."); };
+
+function memoryStore() {
+  const runs = new Map<string, Run>();
+  const messages: StoredMessage[] = [];
+  const approvals = new Map<string, Approval>();
+  const events: StreamEvent[] = [];
+  const kinds = new Map<string, ScheduledKind>();
+  const store: RunStore = {
+    transaction: (write) => write(),
+    getRun: (id) => runs.get(id),
+    nextQueuedRun: (conversationId) => [...runs.values()].find((run) => run.conversationId === conversationId && run.status === "queued"),
+    unfinishedRuns: () => [...runs.values()].filter((run) => run.status !== "finished"),
+    saveRun: (run) => { runs.set(run.id, run); },
+    appendMessage: (runId, createdAt, message) => { messages.push({ id: messages.length + 1, runId, createdAt, message }); },
+    listMessages: (conversationId) => messages.filter((stored) => runs.get(stored.runId)?.conversationId === conversationId),
+    pendingApprovals: (runId) => [...approvals.values()].filter((approval) => approval.runId === runId && approval.status === "pending"),
+    saveApproval: (approval) => { approvals.set(approval.id, approval); },
+    appendEvent: (event) => {
+      const saved = { ...event, seq: events.length + 1 };
+      events.push(saved);
+      return saved;
+    },
+    runKind: (runId) => kinds.get(runId),
+  };
+  return { store, runs, messages, approvals, kinds };
+}
+
+/** An orchestrator on in-memory adapters, a fake clock and counting ids. Runners not given throw if chosen. */
+export function setup(runners: Partial<Runners>, options: { settings?: Settings; system?: () => string } = {}) {
+  const adapters = memoryStore();
+  const { store, runs } = adapters;
+  const published: StreamEvent[] = [];
+  const clock = { time: 1_000, now: () => clock.time };
+  let ids = 0;
+  const transcript = (runId: string) => store.listMessages(runs.get(runId)!.conversationId).map(({ message }) => message);
+  const memory: Memory = { system: options.system ?? (() => "System prompt"), history: async (runId) => transcript(runId), transcript };
+  const orchestrator = new Orchestrator({
+    store, clock, newId: () => `id${++ids}`, memory, settings: () => options.settings ?? settings,
+    runners: { agent: unexpected, engine: unexpected, scheduled: unexpected, ...runners },
+    publish: (event) => published.push(event),
+  });
+  const finished = (id: string) => vi.waitFor(() => {
+    const run = runs.get(id);
+    if (run?.status !== "finished") throw new Error("Still running.");
+    return run;
+  });
+  return { ...adapters, orchestrator, published, clock, memory, finished };
+}
+
+/** A runner that holds each run until the test releases it, or until the run is stopped. */
+export function heldRunner() {
+  const started: string[] = [];
+  const release = new Map<string, () => void>();
+  const runner: Runner = ({ run, signal }) => {
+    started.push(run.id);
+    return new Promise((resolve) => {
+      release.set(run.id, () => resolve(done()));
+      signal.addEventListener("abort", () => resolve(done("stopped")), { once: true });
+    });
+  };
+  return { runner, started, release: (id: string) => release.get(id)!() };
+}

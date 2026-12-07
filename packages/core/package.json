@@ -6,13 +6,16 @@
   "exports": {
     "./guards": "./src/guards.ts",
     "./loop": "./src/loop.ts",
+    "./orchestrator": "./src/orchestrator.ts",
     "./policy": "./src/policy.ts",
     "./store": "./src/store.ts",
     "./tools": "./src/tools.ts",
     "./types": "./src/types.ts",
     "./providers/anthropic": "./src/providers/anthropic.ts",
     "./providers/openai": "./src/providers/openai.ts",
-    "./providers/scripted": "./src/providers/scripted.ts"
+    "./providers/scripted": "./src/providers/scripted.ts",
+    "./runners/agent": "./src/runners/agent.ts",
+    "./runners/scheduled": "./src/runners/scheduled.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

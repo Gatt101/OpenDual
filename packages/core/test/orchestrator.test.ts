@@ -1,0 +1,147 @@
+import { expect, it, vi } from "vitest";
+import { z } from "zod";
+import { chooseRunner, INTERRUPTED_NOTE, type Runner } from "../src/orchestrator.ts";
+import { call, say, scriptedProvider } from "../src/providers/scripted.ts";
+import { agentRunner } from "../src/runners/agent.ts";
+import { defineTool } from "../src/tools.ts";
+import { done, heldRunner, settings, setup } from "./orchestrator-fixture.ts";
+
+function saving(...turns: Parameters<typeof scriptedProvider>[0]) {
+  const save = vi.fn(({ text }: { text: string }) => `saved:${text}`);
+  const tool = defineTool({ name: "save", description: "Save text", actionClass: "write", input: z.object({ text: z.string() }), run: save });
+  const agent = agentRunner({
+    provider: () => scriptedProvider(turns), memory: { history: async () => [{ role: "user", content: "Save a note." }] },
+    tools: [tool], followUpTools: [],
+  });
+  return { save, agent };
+}
+
+it("runs one trigger at a time per conversation, conversations side by side, on the clock it is given", async () => {
+  const held = heldRunner();
+  const app = setup({ agent: held.runner });
+  const first = app.orchestrator.submit({ conversationId: "a", text: "One" })!;
+  const second = app.orchestrator.submit({ conversationId: "a", text: "Two" })!;
+  app.clock.time = 2_000;
+  const other = app.orchestrator.submit({ conversationId: "b", text: "Elsewhere" })!;
+  await vi.waitFor(() => expect(held.started).toEqual([first.id, other.id]));
+  expect(app.runs.get(second.id)).toMatchObject({ status: "queued" });
+  expect([first.createdAt, other.createdAt]).toEqual([1_000, 2_000]);
+
+  held.release(first.id);
+  await vi.waitFor(() => expect(held.started).toEqual([first.id, other.id, second.id]));
+  expect(await app.finished(first.id)).toMatchObject({ outcome: "done", finishedAt: 2_000 });
+  expect(app.messages.map(({ message }) => message.content)).toEqual(["One", "Two", "Elsewhere"]);
+  held.release(second.id);
+  held.release(other.id);
+  await app.finished(second.id);
+});
+
+it("picks the runner from the provider and the kind of scheduled run", async () => {
+  expect(chooseRunner({ provider: "anthropic" }, undefined)).toBe("agent");
+  expect(chooseRunner({ provider: "openai-compatible" }, "reminder")).toBe("agent");
+  expect(chooseRunner({ provider: "codex" }, undefined)).toBe("engine");
+  expect(chooseRunner({ provider: "codex" }, "cron")).toBe("engine");
+  expect(chooseRunner({ provider: "codex" }, "reminder")).toBe("scheduled");
+  expect(chooseRunner({ provider: "codex" }, "follow_up")).toBe("scheduled");
+
+  const scheduled = vi.fn<Runner>(async () => done());
+  const app = setup({ scheduled }, { settings: { ...settings, provider: "codex" } });
+  // The caller records the run's kind in the same transaction that queues it, as the scheduler does.
+  const run = app.orchestrator.submit({ conversationId: "a", text: "Stretch" }, (queued) => app.kinds.set(queued.id, "reminder"))!;
+  await app.finished(run.id);
+  expect(scheduled).toHaveBeenCalledWith(expect.objectContaining({ kind: "reminder", system: "System prompt" }));
+});
+
+it("asks the owner through an approval and continues the run with the answer, once", async () => {
+  const { save, agent } = saving(call({ name: "save", input: { text: "note" } }), say("Saved."));
+  const app = setup({ agent });
+  const run = app.orchestrator.submit({ conversationId: "a", text: "Save a note." })!;
+  const pending = await vi.waitFor(() => {
+    const event = app.published.find((next) => next.data.type === "approval.updated");
+    if (event?.data.type !== "approval.updated") throw new Error("No approval yet.");
+    return event.data.approval;
+  });
+  expect(pending).toMatchObject({ tool: "save", status: "pending", input: { text: "note" }, expiresAt: 1_000 + settings.policy.approvalTimeoutMs });
+  expect(save).not.toHaveBeenCalled();
+
+  expect(app.orchestrator.answer(pending, "approve")).toMatchObject({ status: "approved" });
+  expect(await app.finished(run.id)).toMatchObject({ outcome: "done" });
+  expect(save).toHaveBeenCalledOnce();
+  expect(app.orchestrator.answer(pending, "reject")).toBeUndefined();
+  const texts = app.published.flatMap((event) => event.data.type === "text.delta" ? [event.data.delta] : []);
+  expect(texts.join("")).toBe("Saved.");
+});
+
+it("expires an unanswered approval, and cancels one whose run is stopped, without running the tool", async () => {
+  const quick = { ...settings, policy: { ...settings.policy, approvalTimeoutMs: 20 } };
+  const expiring = saving(call({ name: "save", input: { text: "note" } }), say("Skipped it."));
+  const app = setup({ agent: expiring.agent }, { settings: quick });
+  const run = app.orchestrator.submit({ conversationId: "a", text: "Save a note." })!;
+  expect(await app.finished(run.id)).toMatchObject({ outcome: "done" });
+  expect([...app.approvals.values()]).toMatchObject([{ status: "expired" }]);
+  expect(expiring.save).not.toHaveBeenCalled();
+
+  const stopping = saving(call({ name: "save", input: { text: "note" } }), say("Unreachable."));
+  const other = setup({ agent: stopping.agent });
+  const stopped = other.orchestrator.submit({ conversationId: "a", text: "Save a note." })!;
+  await vi.waitFor(() => expect(other.approvals.size).toBe(1));
+  other.orchestrator.stop(other.runs.get(stopped.id)!);
+  expect(await other.finished(stopped.id)).toMatchObject({ outcome: "stopped" });
+  expect([...other.approvals.values()]).toMatchObject([{ status: "cancelled" }]);
+  expect(stopping.save).not.toHaveBeenCalled();
+});
+
+it("stops a queued run before it starts and an active run through its signal", async () => {
+  const held = heldRunner();
+  const app = setup({ agent: held.runner });
+  const first = app.orchestrator.submit({ conversationId: "a", text: "One" })!;
+  const second = app.orchestrator.submit({ conversationId: "a", text: "Two" })!;
+  await vi.waitFor(() => expect(held.started).toEqual([first.id]));
+  app.orchestrator.stop(app.runs.get(second.id)!);
+  expect(app.runs.get(second.id)).toMatchObject({ status: "finished", outcome: "stopped" });
+  app.orchestrator.stop(app.runs.get(first.id)!);
+  expect(await app.finished(first.id)).toMatchObject({ outcome: "stopped" });
+  expect(held.started).toEqual([first.id]);
+});
+
+it("closes a run a previous host left running and starts the run queued behind it", async () => {
+  const held = heldRunner();
+  const app = setup({ agent: held.runner });
+  const base = { conversationId: "a", startedAt: null, finishedAt: null, outcome: null, error: null };
+  app.store.saveRun({ ...base, id: "left", status: "running", createdAt: 1 });
+  app.store.saveRun({ ...base, id: "next", status: "queued", createdAt: 2 });
+  app.store.appendMessage("left", 1, { role: "user", content: "Look it up." });
+  app.store.appendMessage("left", 1, { role: "assistant", content: [{ type: "tool_use", id: "call1", name: "search", input: {} }] });
+
+  app.orchestrator.start();
+  expect(app.runs.get("left")).toMatchObject({ status: "finished", outcome: "interrupted" });
+  expect(app.messages.slice(2).map(({ message }) => message)).toEqual([
+    { role: "user", content: [expect.objectContaining({ type: "tool_result", tool_use_id: "call1", is_error: true })] },
+    { role: "assistant", content: INTERRUPTED_NOTE },
+  ]);
+  await vi.waitFor(() => expect(held.started).toEqual(["next"]));
+  held.release("next");
+  await app.finished("next");
+});
+
+it("turns a runner crash or a broken system prompt into a host error that says why", async () => {
+  const crashing = setup({ agent: async () => { throw new Error("boom"); } });
+  const crashed = crashing.orchestrator.submit({ conversationId: "a", text: "Hi" })!;
+  expect(await crashing.finished(crashed.id)).toMatchObject({ outcome: "host_error", error: "The host could not complete this run." });
+
+  const agent = vi.fn<Runner>(async () => done());
+  const broken = setup({ agent }, { system: () => { throw new Error("owner.md is not valid UTF-8."); } });
+  const run = broken.orchestrator.submit({ conversationId: "a", text: "Hi" })!;
+  expect(await broken.finished(run.id)).toMatchObject({ outcome: "host_error", error: "owner.md is not valid UTF-8." });
+  expect(agent).not.toHaveBeenCalled();
+});
+
+it("stops active runs on close, waits for them, and takes no new triggers", async () => {
+  const held = heldRunner();
+  const app = setup({ agent: held.runner });
+  const run = app.orchestrator.submit({ conversationId: "a", text: "Hi" })!;
+  await vi.waitFor(() => expect(held.started).toEqual([run.id]));
+  await app.orchestrator.close();
+  expect(app.runs.get(run.id)).toMatchObject({ status: "finished", outcome: "stopped" });
+  expect(app.orchestrator.submit({ conversationId: "a", text: "Again" })).toBeUndefined();
+});
