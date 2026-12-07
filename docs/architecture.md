@@ -32,13 +32,15 @@ flowchart TB
 
   subgraph host["Host process · loopback only · token auth"]
     API["HTTP API<br/>+ live events over SSE / WebSocket"]
-    RM["Run manager<br/>one queue per conversation"]
+    RM["Run adapters<br/>SQLite queue · clock · memory · Codex process"]
     subgraph harness["Agent harness · packages/core"]
+      ORCH["Orchestrator<br/>trigger → runner · one queue per conversation"]
       LOOP["Agent loop"]
+      CXR["Codex runner<br/>app-server protocol"]
       GRD["Guards<br/>steps · budget · deadline · loops · breaker"]
       POL["Policy and approvals<br/>read · write · external · commitment"]
     end
-    CODEX["Codex engine<br/>runs the owner's Codex app-server"]
+    CODEX["Codex process<br/>starts the owner's Codex app-server"]
     MEM["Memory<br/>owner.md · facts · compaction"]
     SCH["Scheduler<br/>reminders · routines · commitments"]
     TOOLS["Tools<br/>workspace · web · shell · MCP"]
@@ -64,9 +66,11 @@ flowchart TB
   PH -- "end-to-end encrypted · QR pairing" --> CMP
   CMP -- "loopback + token" --> API
 
-  API --> RM
-  RM --> LOOP
-  RM --> CODEX
+  API --> ORCH
+  RM -. adapters .-> ORCH
+  ORCH --> LOOP
+  ORCH --> CXR
+  CXR --> CODEX
   LOOP --- GRD
   LOOP --- POL
   POL -- "approval requests" --> API
@@ -75,7 +79,7 @@ flowchart TB
   CODEX --> CXA
   TOOLS --> MCPS
   RM --> MEM
-  SCH -- "enqueue due runs" --> RM
+  SCH -- "submit due runs" --> ORCH
   RM --> DB
   MEM --> DB
   SCH --> DB
@@ -83,14 +87,13 @@ flowchart TB
 
 ### How the harness is connected today
 
-- **The harness is `packages/core`.** It holds the agent loop, its guards, the approval policy and the model providers. It is portable: it imports no Node built-ins, so it runs in Node, Electron and React Native. It knows nothing about HTTP, SQLite or Electron.
-- **The host wraps the harness.** The run manager (`apps/host/src/run-manager.ts`) takes the next queued message of a conversation and calls the loop. It passes in:
-  - the model provider;
-  - the tools;
-  - the history, compacted by memory;
-  - an approver, which turns each "ask" into an approval record that the desktop and the phone show and answer.
-- **Codex bypasses the harness.** With Codex selected, the run manager hands the whole run to the owner's own Codex. Codex runs its own loop and tools under its own sandbox.
-- **Scheduled work joins the same queue.** Reminders, routines and follow-ups never call the loop directly. The scheduler queues them next to the owner's messages.
+- **The harness is `packages/core`.** It holds the orchestrator, the runners (the agent loop and the Codex runner), the guards, the approval policy and the model providers. It is portable: it imports no Node built-ins, so it runs in Node, Electron and React Native. It knows nothing about HTTP, SQLite or Electron.
+- **The orchestrator decides what runs.** The [orchestrator](../packages/core/src/orchestrator.ts) takes each trigger and queues it, one run at a time per conversation. It picks the runner, and it handles approvals, stopping and recovery after a crash. Every runner reports through the same events and run log.
+  - **Agent runner:** OpenDual's own loop, with the model provider, the tools, the compacted history and the approval policy.
+  - **Codex runner:** with Codex selected, the whole run goes to the owner's own Codex. Codex runs its own loop and tools under its own sandbox.
+  - **Scheduled runner:** with Codex selected, reminders and follow-ups are delivered without a model, because Codex cannot ask for approvals.
+- **The host supplies adapters.** The run manager (`apps/host/src/run-manager.ts`) only wires them in: the SQLite run queue and log, the clock and ids, memory (the owner profile and compacted history) and the Codex process.
+- **Scheduled work joins the same queue.** Reminders, routines and follow-ups never call a runner directly. The scheduler submits them to the orchestrator next to the owner's messages.
 - **Every interface talks only to the host.**
   - The desktop app and the terminal client connect over loopback with a token.
   - The phone goes through the companion over an end-to-end encrypted channel.
@@ -98,7 +101,6 @@ flowchart TB
 
 ### Where the current design falls short of the target
 
-- **Orchestration and storage are mixed.** The run manager makes the orchestration decisions (what runs, which runner handles it) and also owns the SQLite queue. The decisions are not reusable outside the host.
 - **One queue for everything.** There is a single queue per conversation, so a long run would block a real-time meeting reply.
 - **Runs start from only two sources:** a typed message or a scheduled routine.
 - **Meeting events are not handled yet.** The [presence API](../packages/protocol/src/presence.ts) defines them, but the host answers them only once the real-time lane exists.
@@ -135,7 +137,7 @@ flowchart TB
       STORE[("SQLite · files<br/>vector index planned")]
     end
     subgraph harness["Agent harness · packages/core · portable"]
-      ORCH["Orchestrator<br/>trigger → lane → runner → model"]:::planned
+      ORCH["Orchestrator<br/>trigger → lane → runner → model"]
       subgraph runners["Runners"]
         AGENT["Agent runs<br/>loop · guards · policy"]
         RT["Real-time runner<br/>fast model · meeting lane"]:::planned
