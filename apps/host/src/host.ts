@@ -22,7 +22,7 @@ import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, 
 import { DEMO_SYSTEM, demoTools } from "./demo.ts";
 import { memoryTools, withOwnerProfile } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
-import { RunManager } from "./run-manager.ts";
+import { runManager } from "./run-manager.ts";
 import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
@@ -174,7 +174,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
   const codexCommand = async () => (codexFound ??= await findCodex());
-  const manager = new RunManager({
+  const manager = runManager({
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, system: () => withOwnerProfile(options.system ?? DEMO_SYSTEM, options.dataDir), tools: options.tools,
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
@@ -298,7 +298,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "owner.message":
         case "owner.speech": {
           found(store.getConversation(event.conversationId));
-          const run = manager.enqueue(event.conversationId, event.text);
+          const run = manager.submit({ conversationId: event.conversationId, text: event.text });
           if (!run) throw new RequestError(503, "The host cannot start new runs.");
           return respond(response, 202, run);
         }
@@ -435,7 +435,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (!address || typeof address === "string") throw new Error("Expected a loopback TCP listener.");
     port = address.port;
     manager.start();
-    stopScheduler = startScheduler(store.schedule, options.scheduleClock, (id, text, onQueued) => manager.enqueue(id, text, onQueued));
+    stopScheduler = startScheduler(store.schedule, options.scheduleClock, (conversationId, text, onQueued) => manager.submit({ conversationId, text }, onQueued));
   } catch (error) {
     server.close();
     server.closeAllConnections();
@@ -485,7 +485,7 @@ export function openaiKeyFor(baseUrl: string | undefined, env: NodeJS.ProcessEnv
   return URL.canParse(keyFor) && new URL(keyFor).origin === origin ? env.OPENAI_API_KEY || undefined : undefined;
 }
 
-/** The model provider the owner chose. Codex is not a model provider: the run manager hands it whole runs. */
+/** The model provider the owner chose. Codex is not a model provider: the orchestrator hands it whole runs. */
 export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process.env): Provider {
   if (settings.provider === "openai-compatible") {
     return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey: openaiKeyFor(settings.baseUrl, env) });
