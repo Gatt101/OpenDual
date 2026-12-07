@@ -9,9 +9,10 @@ import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
-  approvalSchema, conversationSchema, conversationsSchema, messagesSchema, runSchema, runsSchema, approvalsSchema,
+  conversationSchema, conversationsSchema, messagesSchema, runsSchema, approvalsSchema,
   streamEventSchema,
 } from "@opendual/protocol";
+import { type Presence } from "@opendual/protocol/presence";
 import { companionRequestSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
 import {
   envelopeSchema, FreshnessGuard, newId, open, pairingLink, seal, type Envelope,
@@ -144,7 +145,10 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     }
   }
 
-  async function perform(request: Exclude<CompanionRequest, { op: "pair" }>): Promise<unknown> {
+  /** A paired phone is an owner presence: it shows replies and answers approvals. */
+  const phonePresence = (device: KnownDevice): Presence => ({ kind: "phone", name: device.paired ? device.name : "Phone", can: ["text", "owner"] });
+
+  async function perform(request: Exclude<CompanionRequest, { op: "pair" }>, presence: Presence): Promise<unknown> {
     const client = await options.host();
     switch (request.op) {
       case "conversations": return client.request("/v1/conversations", conversationsSchema);
@@ -159,9 +163,9 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         ]);
         return { messages, runs, approvals };
       }
-      case "send": return client.request(`/v1/conversations/${request.conversationId}/messages`, runSchema, { text: request.text });
-      case "stop": return client.request(`/v1/runs/${request.runId}/stop`, runSchema, {});
-      case "decide": return client.request(`/v1/approvals/${request.approvalId}/decision`, approvalSchema, { decision: request.decision });
+      case "send": return client.send(presence, { type: "owner.message", conversationId: request.conversationId, text: request.text });
+      case "stop": return client.send(presence, { type: "run.stop", runId: request.runId });
+      case "decide": return client.send(presence, { type: "approval.answer", approvalId: request.approvalId, decision: request.decision });
     }
   }
 
@@ -217,7 +221,7 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
 
     registry.touch(device.id);
     try {
-      const value = await perform(message);
+      const value = await perform(message, phonePresence(device));
       audit({
         device: device.id, op: message.op, ok: true,
         ...("conversationId" in message ? { conversationId: message.conversationId } : {}),
@@ -298,7 +302,9 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         phone.once("close", () => sockets.delete(phone));
         let upstream: WebSocket;
         try {
-          upstream = await (await options.host()).stream({ conversationId: request.data.conversationId, after: request.data.after });
+          upstream = await (await options.host()).stream({
+            conversationId: request.data.conversationId, after: request.data.after, presence: phonePresence(device),
+          });
         } catch {
           return phone.close(1011, "Stream unavailable");
         }

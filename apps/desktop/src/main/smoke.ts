@@ -7,14 +7,14 @@ import { join } from "node:path";
 import { companionResponseSchema } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, parsePairingLink, seal } from "@opendual/secure-channel";
 import type { PhoneAccess } from "./phone.ts";
-import type { HostService } from "./service.ts";
+import { desktopPresence, type HostService } from "./service.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 /** Uses the bundled window and the real host without calling a live model. */
 export async function desktopSmoke(service: HostService, host: Supervisor, credentialPath: string, phone: PhoneAccess): Promise<void> {
   const conversation = await service.create("Desktop smoke fixture");
   const controller = new AbortController();
-  const events = await (await host.client()).events({ conversationId: conversation.id }, AbortSignal.any([
+  const events = await (await host.client()).events({ conversationId: conversation.id, presence: desktopPresence }, AbortSignal.any([
     controller.signal, AbortSignal.timeout(14_000),
   ]));
   try {

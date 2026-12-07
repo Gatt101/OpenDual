@@ -1,8 +1,9 @@
 import {
-  approvalDecisionSchema, approvalSchema, approvalsSchema, conversationSchema, conversationsSchema,
+  approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
-  runSchema, runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema,
+  runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema,
 } from "@opendual/protocol";
+import type { Presence } from "@opendual/protocol/presence";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
 import { connectApp, disconnectApp, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
@@ -16,6 +17,9 @@ const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable(
 const kindSchema = z.enum(keyKinds);
 /** The origin an OpenAI-compatible key belongs to: the server URL in Settings, or OpenAI's. */
 const originOf = (baseUrl: unknown) => new URL(settingsSchema.shape.baseUrl.parse(baseUrl ?? undefined) ?? DEFAULT_OPENAI_BASE_URL).origin;
+
+/** The desktop app is an owner presence: it shows replies and answers approvals. */
+export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
 
 export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>) {
   let pendingUpdate: Promise<unknown> = Promise.resolve();
@@ -60,15 +64,15 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       return { messages, runs, approvals };
     },
     async send(id: unknown, text: unknown) {
-      const path = `/v1/conversations/${idSchema.parse(id)}/messages`;
-      return (await supervisor.client()).request(path, runSchema, sendMessageSchema.parse({ text }));
+      const event = { type: "owner.message", conversationId: idSchema.parse(id), ...sendMessageSchema.parse({ text }) } as const;
+      return (await supervisor.client()).send(desktopPresence, event);
     },
     async stop(id: unknown) {
-      return (await supervisor.client()).request(`/v1/runs/${idSchema.parse(id)}/stop`, runSchema, {});
+      return (await supervisor.client()).send(desktopPresence, { type: "run.stop", runId: idSchema.parse(id) });
     },
     async decide(id: unknown, decision: unknown) {
-      const path = `/v1/approvals/${idSchema.parse(id)}/decision`;
-      return (await supervisor.client()).request(path, approvalSchema, approvalDecisionSchema.parse({ decision }));
+      const event = { type: "approval.answer", approvalId: idSchema.parse(id), ...approvalDecisionSchema.parse({ decision }) } as const;
+      return (await supervisor.client()).send(desktopPresence, event);
     },
     async settings() {
       return (await supervisor.client()).request("/v1/settings", settingsSchema);

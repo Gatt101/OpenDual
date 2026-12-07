@@ -15,6 +15,8 @@ import type { ZodType } from "zod";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
 
+const asOwner = (event: object) => ({ presence: { kind: "desktop", name: "Test", can: ["text", "owner"] }, event });
+
 const fake = fileURLToPath(new URL("./fake-codex.mjs", import.meta.url));
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -62,7 +64,7 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
   async function* events(conversationId: string, after = 0) {
     const controller = new AbortController();
     try {
-      const response = await fetch(`${host.url}/v1/events?conversationId=${conversationId}`, {
+      const response = await fetch(`${host.url}/v1/events?conversationId=${conversationId}&presence=desktop&can=text,owner`, {
         headers: { ...auth, "Last-Event-ID": String(after) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4_000)]),
       });
       expect(response.headers.get("content-type")).toContain("text/event-stream");
@@ -88,9 +90,9 @@ it("resumes a Codex thread with its current message and reply style", async () =
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Codex" });
   const base = `/v1/conversations/${conversation.id}`;
 
-  const first = await app.json(`${base}/messages`, runSchema, "POST", { text: "What is in this folder?" });
+  const first = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "What is in this folder?" }));
   expect(await app.finished(first.id)).toMatchObject({ outcome: "done", error: null });
-  const second = await app.json(`${base}/messages`, runSchema, "POST", { text: "And now?" });
+  const second = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "And now?" }));
   expect(await app.finished(second.id)).toMatchObject({ outcome: "done" });
 
   const [one, two] = app.calls();
@@ -116,7 +118,7 @@ it("changes workspace access for subsequent runs and gives Codex the bounded wri
   expect(workspace).toEqual({ provider: "codex", path: app.workspace, codexSandbox: "read-only" });
   await app.json("/v1/workspace", workspaceStatusSchema, "PUT", { codexSandbox: "workspace-write" });
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Edit" });
-  const run = await app.json(`/v1/conversations/${conversation.id}/messages`, runSchema, "POST", { text: "Write a file" });
+  const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Write a file" }));
   await app.finished(run.id);
   expect(app.calls()[0]).toMatchObject({
     threadRequest: { params: { sandbox: "workspace-write", model: "gpt-test" } },
@@ -130,9 +132,8 @@ it("changes workspace access for subsequent runs and gives Codex the bounded wri
 it("delivers a true reply delta over SSE before the run finishes and replays from the cursor", async () => {
   const app = await codexHost();
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Live" });
-  const base = `/v1/conversations/${conversation.id}`;
   expect((await fetch(`${app.host.url}/v1/events?conversationId=${conversation.id}`)).status).toBe(401);
-  const run = await app.json(`${base}/messages`, runSchema, "POST", { text: "Hold the reply" });
+  const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Hold the reply" }));
   let cursor = 0;
   for await (const event of app.events(conversation.id)) {
     if (event.data.type !== "text.delta") continue;
@@ -156,10 +157,10 @@ it("stops a streaming Codex run and keeps its partial reply", async () => {
   const app = await codexHost();
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Stop" });
   const base = `/v1/conversations/${conversation.id}`;
-  const run = await app.json(`${base}/messages`, runSchema, "POST", { text: "Hold the reply" });
+  const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Hold the reply" }));
   for await (const event of app.events(conversation.id)) {
     if (event.data.type !== "text.delta") continue;
-    await app.json(`/v1/runs/${run.id}/stop`, runSchema, "POST", {});
+    await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "run.stop", runId: run.id }));
     break;
   }
   expect(await app.finished(run.id)).toMatchObject({ outcome: "stopped" });
@@ -183,7 +184,7 @@ it("explains a missing Codex instead of failing silently", async () => {
   vi.stubEnv("OPENDUAL_CODEX_PATH", join(tmpdir(), "no-such-codex.exe"));
   const app = await codexHost({ codex: { workspace: tmpdir() } });
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Missing" });
-  const run = await app.json(`/v1/conversations/${conversation.id}/messages`, runSchema, "POST", { text: "Hi" });
+  const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Hi" }));
   expect(await app.finished(run.id)).toMatchObject({ outcome: "provider_error", error: expect.stringContaining("Codex was not found") });
 });
 
@@ -197,11 +198,11 @@ it("delivers a reminder without a model call while Codex is selected", async () 
   }, { provider: "anthropic", model: "claude-test" });
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Reminder" });
   const base = `/v1/conversations/${conversation.id}`;
-  const run = await app.json(`${base}/messages`, runSchema, "POST", { text: "Remind me to stretch" });
+  const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Remind me to stretch" }));
   for (let attempt = 0; attempt < 200; attempt++) {
     const [pending] = (await app.json(`${base}/approvals`, approvalsSchema)).filter((approval) => approval.status === "pending");
     if (pending) {
-      await app.json(`/v1/approvals/${pending.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+      await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: pending.id, decision: "approve" }));
       break;
     }
     await new Promise((resolve) => setTimeout(resolve, 25));

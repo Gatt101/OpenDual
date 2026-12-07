@@ -1,5 +1,6 @@
 import type { WebContents } from "electron";
 import { channels, type FeedState } from "../shared/bridge.ts";
+import { desktopPresence } from "./service.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 interface Selection {
@@ -40,7 +41,7 @@ export class Feed {
     try {
       const client = await this.host.client();
       if (this.current !== selection) return;
-      const events = await client.events({ conversationId: selection.id, after: selection.cursor }, selection.controller.signal);
+      const events = await client.events({ conversationId: selection.id, after: selection.cursor, presence: desktopPresence }, selection.controller.signal);
       this.status(selection, "live");
       for await (const event of events) {
         if (this.current !== selection || this.destination.isDestroyed()) return;

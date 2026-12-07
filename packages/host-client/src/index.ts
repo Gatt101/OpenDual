@@ -3,8 +3,9 @@ import { Agent, request, type IncomingMessage } from "node:http";
 import { createInterface } from "node:readline";
 import { hostIdentityProof, LOOPBACK } from "@opendual/host/config";
 import { errorSchema, hostIdentitySchema, streamEventSchema, type StreamEvent } from "@opendual/protocol";
+import { presenceResults, type HandledEvent, type Presence, type PresenceEvent } from "@opendual/protocol/presence";
 import { WebSocket } from "ws";
-import type { ZodType } from "zod";
+import type { z, ZodType } from "zod";
 
 export class HostError extends Error {
   readonly status: number;
@@ -72,10 +73,18 @@ async function authenticateHost(base: URL, port: number, token: string): Promise
   }
 }
 
+type Result<E extends PresenceEvent> = E["type"] extends HandledEvent ? z.infer<(typeof presenceResults)[E["type"]]> : never;
+
+function presenceParams(url: URL, presence: Presence): void {
+  url.searchParams.set("presence", presence.kind);
+  url.searchParams.set("name", presence.name);
+  url.searchParams.set("can", presence.can.join(","));
+}
+
 export function hostClient(port: number, token: string, verifyError = "Could not verify the local OpenDual host.") {
   const base = new URL(`http://${LOOPBACK}:${port}`);
   const connect = () => authenticateHost(base, port, token).catch((cause: unknown) => { throw new Error(verifyError, { cause }); });
-  return {
+  const client = {
     async request<T>(path: string, schema: ZodType<T>, body?: object, method: "GET" | "POST" | "PUT" = body === undefined ? "GET" : "POST"): Promise<T> {
       const agent = await connect();
       try {
@@ -89,11 +98,18 @@ export function hostClient(port: number, token: string, verifyError = "Could not
         agent.destroy();
       }
     },
-    async stream({ conversationId, runId, after }: { conversationId: string; runId?: string; after?: number }): Promise<WebSocket> {
+    /** Sends one presence event to the host and returns what the host answered. */
+    async send<E extends PresenceEvent>(presence: Presence, event: E): Promise<Result<E>> {
+      const schema = (presenceResults as Record<string, ZodType>)[event.type];
+      if (!schema) throw new Error(`The host does not handle ${event.type} yet.`);
+      return client.request("/v1/presence/events", schema, { presence, event }) as Promise<Result<E>>;
+    },
+    async stream({ conversationId, runId, after, presence }: { conversationId: string; runId?: string; after?: number; presence: Presence }): Promise<WebSocket> {
       const agent = await connect();
       const streamUrl = new URL("/v1/stream", base);
       streamUrl.protocol = "ws:";
       streamUrl.searchParams.set("conversationId", conversationId);
+      presenceParams(streamUrl, presence);
       if (runId !== undefined) streamUrl.searchParams.set("runId", runId);
       if (after !== undefined) streamUrl.searchParams.set("after", String(after));
       try {
@@ -108,12 +124,14 @@ export function hostClient(port: number, token: string, verifyError = "Could not
         throw error;
       }
     },
-    async events({ conversationId, after = 0 }: { conversationId: string; after?: number }, signal: AbortSignal): Promise<AsyncIterable<StreamEvent>> {
+    async events({ conversationId, after = 0, presence }: { conversationId: string; after?: number; presence: Presence },
+      signal: AbortSignal): Promise<AsyncIterable<StreamEvent>> {
       signal.throwIfAborted();
       const agent = await connect();
       try {
         const url = new URL("/v1/events", base);
         url.searchParams.set("conversationId", conversationId);
+        presenceParams(url, presence);
         const response = await new Promise<IncomingMessage>((resolve, reject) => {
           const outbound = request(url, { agent, signal, headers: {
             Authorization: `Bearer ${token}`, Accept: "text/event-stream", "Last-Event-ID": String(after),
@@ -137,6 +155,7 @@ export function hostClient(port: number, token: string, verifyError = "Could not
       }
     },
   };
+  return client;
 }
 
 async function* readEvents(response: IncomingMessage, agent: Agent): AsyncGenerator<StreamEvent> {

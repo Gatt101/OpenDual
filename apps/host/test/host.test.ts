@@ -21,6 +21,8 @@ import { HISTORY_CHARS } from "../src/memory.ts";
 import { INTERRUPTED_NOTE } from "../src/run-manager.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
 
+const asOwner = (event: object) => ({ presence: { kind: "desktop", name: "Test", can: ["text", "owner"] }, event });
+
 const hosts: OpenDualHost[] = [];
 const dirs: string[] = [];
 const sockets: WebSocket[] = [];
@@ -56,11 +58,11 @@ async function fixture(options: Omit<HostOptions, "port" | "dataDir">, dataDir?:
     return schema.parse(data);
   }
   const create = (title = "Test conversation") => json("/v1/conversations", conversationSchema, "POST", { title });
-  const send = (id: string, text: string) => json(`/v1/conversations/${id}/messages`, runSchema, "POST", { text });
-  function stream(conversationId: string, after = 0) {
+  const send = (id: string, text: string) => json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: id, text }));
+  function stream(conversationId: string, after = 0, presence = { presence: "desktop", can: "text,owner" }) {
     const url = new URL("/v1/stream", host.url);
     url.protocol = "ws:";
-    url.search = new URLSearchParams({ conversationId, after: String(after) }).toString();
+    url.search = new URLSearchParams({ conversationId, after: String(after), ...presence }).toString();
     const socket = new WebSocket(url, { headers: auth });
     sockets.push(socket);
     const events = on(socket, "message", { close: ["close"], signal: AbortSignal.timeout(4000) });
@@ -104,6 +106,40 @@ it("redacts provider error detail before streaming or persisting it", async () =
   expect(saved).toMatchObject({ outcome: "provider_error", error: "Invalid key: [redacted]" });
 });
 
+it("takes owner events only from owner presences and leaves meeting events unhandled", async () => {
+  const app = await fixture({ provider: scriptedProvider([say("Hi.")]) });
+  const conversation = await app.create();
+  const meeting = { kind: "meeting", name: "Standup", can: ["speak", "show"] };
+  const asMeeting = (event: object) => app.raw("/v1/presence/events", "POST", { presence: meeting, event });
+  expect((await asMeeting({ type: "owner.message", conversationId: conversation.id, text: "Hi" })).status).toBe(403);
+  expect((await asMeeting({ type: "meeting.question", conversationId: conversation.id, meetingId: "m1", from: "Ana", text: "Ready?" })).status)
+    .toBe(501);
+  expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: randomUUID(), text: "Hi" }))).status)
+    .toBe(404);
+  expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "unknown" }))).status).toBe(400);
+  expect((await app.raw(`/v1/conversations/${conversation.id}/messages`, "POST", { text: "Hi" })).status).toBe(404);
+  expect(await app.json(`/v1/conversations/${conversation.id}/runs`, runsSchema)).toEqual([]);
+});
+
+it("sends a presence only the actions it can receive, live and on replay", async () => {
+  const { tool } = testTool();
+  const app = await fixture({ tools: [tool], provider: scriptedProvider([call({ name: "save", input: { text: "secret input" } }), say("Saved.")]) });
+  const conversation = await app.create();
+  const desk = app.stream(conversation.id);
+  const listener = app.stream(conversation.id, 0, { presence: "voice", can: "text" });
+  const run = await app.send(conversation.id, "Save it.");
+  const pending = await desk.until((event) => event.data.type === "approval.updated");
+  if (pending.data.type !== "approval.updated") throw new Error("Expected an approval.");
+  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: pending.data.approval.id, decision: "approve" }));
+  await listener.until(finished(run.id));
+  const replay = app.stream(conversation.id, 0, { presence: "voice", can: "" });
+  await replay.until(finished(run.id));
+  const types = (events: StreamEvent[]) => new Set(events.map((event) => event.data.type));
+  expect(types(listener.received)).toEqual(new Set(["run.updated", "text.delta"]));
+  expect(JSON.stringify(listener.received)).not.toContain("secret input");
+  expect(types(replay.received)).toEqual(new Set(["run.updated"]));
+});
+
 it("streams, persists, and replays an approval and completed run over HTTP and WebSocket", async () => {
   const { tool, run: save } = testTool();
   const app = await fixture({ tools: [tool], provider: scriptedProvider([
@@ -117,7 +153,7 @@ it("streams, persists, and replays an approval and completed run over HTTP and W
   const approvalId = pending.data.approval.id;
   expect(save).not.toHaveBeenCalled();
   expect(await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema)).toEqual([pending.data.approval]);
-  const approved = await app.json(`/v1/approvals/${approvalId}/decision`, approvalSchema, "POST", { decision: "approve" });
+  const approved = await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: approvalId, decision: "approve" }));
   expect(approved.status).toBe("approved");
   const terminal = await ws.until(finished(run.id));
   expect(terminal.data).toMatchObject({ type: "run.updated", run: { outcome: "done" } });
@@ -131,7 +167,7 @@ it("streams, persists, and replays an approval and completed run over HTTP and W
   expect(await app.json(`/v1/conversations/${conversation.id}/messages`, messagesSchema)).toMatchObject([
     { role: "user", text: "Save a value." }, { role: "assistant", text: "Saved the value." },
   ]);
-  const duplicate = await app.raw(`/v1/approvals/${approvalId}/decision`, "POST", { decision: "reject" });
+  const duplicate = await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: approvalId, decision: "reject" }));
   expect(duplicate.status).toBe(409);
 });
 
@@ -198,7 +234,7 @@ it("stops a non-cooperative provider turn and runs the queued message next", asy
   const second = await app.send(conversation.id, "Second");
   expect(await app.json(`/v1/runs/${second.id}`, runSchema)).toMatchObject({ status: "queued" });
   expect(provider.requests).toHaveLength(1);
-  await app.json(`/v1/runs/${first.id}/stop`, runSchema, "POST", {});
+  await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "run.stop", runId: first.id }));
   expect((await ws.until(finished(first.id))).data).toMatchObject({ run: { outcome: "stopped" } });
   expect((await ws.until(finished(second.id))).data).toMatchObject({ run: { outcome: "done" } });
   expect(provider.requests[1]?.messages).toEqual([{ role: "user", content: "Second" }]);
@@ -217,7 +253,7 @@ it("expires unanswered approval records and rejects a later decision", async () 
   const [approval] = await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema);
   expect(approval?.status).toBe("expired");
   expect(save).not.toHaveBeenCalled();
-  const late = await app.raw(`/v1/approvals/${approval?.id}/decision`, "POST", { decision: "approve" });
+  const late = await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: approval?.id, decision: "approve" }));
   expect(late.status).toBe(409);
 });
 
@@ -232,10 +268,10 @@ it("cancels a pending approval on stop and never starts the tool", async () => {
   const event = await ws.until((next) => next.data.type === "approval.updated");
   if (event.data.type !== "approval.updated") throw new Error("Expected an approval.");
   const read = `/v1/approvals/${event.data.approval.id}`;
-  await app.json(`/v1/runs/${run.id}/stop`, runSchema, "POST", {});
+  await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "run.stop", runId: run.id }));
   expect((await ws.until(finished(run.id))).data).toMatchObject({ run: { outcome: "stopped" } });
   expect(await app.json(read, approvalSchema)).toMatchObject({ status: "cancelled" });
-  expect((await app.raw(read + "/decision", "POST", { decision: "approve" })).status).toBe(409);
+  expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: event.data.approval.id, decision: "approve" }))).status).toBe(409);
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -311,7 +347,7 @@ it("saves each completed step while the run is still going", async () => {
   } finally {
     reader.close();
   }
-  await app.json(`/v1/runs/${run.id}/stop`, runSchema, "POST", {});
+  await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "run.stop", runId: run.id }));
   await ws.until(finished(run.id));
 });
 
@@ -384,7 +420,7 @@ it("loads an editable owner profile and recalls approved facts in new conversati
   const pending = await stream.until((event) => event.data.type === "approval.updated" && event.data.approval.status === "pending");
   if (pending.data.type !== "approval.updated") throw new Error("Expected a memory approval.");
   expect(pending.data.approval).toMatchObject({ tool: "remember", actionClass: "write", input: { fact } });
-  await first.json(`/v1/approvals/${pending.data.approval.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+  await first.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: pending.data.approval.id, decision: "approve" }));
   await stream.until(finished(run.id));
   expect(firstProvider.requests.map(({ system }) => system)).toEqual([
     "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
@@ -583,7 +619,7 @@ it("fires an approved reminder once, including when it becomes due while the hos
   const run = await first.send(conversation.id, "Remind me to stretch in one minute.");
   const event = await stream.until((update) => update.data.type === "approval.updated" && update.data.approval.status === "pending");
   if (event.data.type !== "approval.updated") throw new Error("Expected a reminder approval.");
-  await first.json(`/v1/approvals/${event.data.approval.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+  await first.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: event.data.approval.id, decision: "approve" }));
   await stream.until(finished(run.id));
   await first.host.close();
   clock.advance(60_000);
@@ -616,7 +652,7 @@ it("keeps an approved commitment and asks the owner to review its follow-up draf
   const event = await stream.until((update) => update.data.type === "approval.updated" && update.data.approval.status === "pending");
   if (event.data.type !== "approval.updated") throw new Error("Expected a commitment approval.");
   expect(await app.json(`${base}/commitments`, commitmentsSchema)).toEqual([]);
-  await app.json(`/v1/approvals/${event.data.approval.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: event.data.approval.id, decision: "approve" }));
   await stream.until(finished(run.id));
   expect(await app.json(`${base}/commitments`, commitmentsSchema)).toMatchObject([commitment]);
   clock.advance(59_999);
@@ -626,6 +662,6 @@ it("keeps an approved commitment and asks the owner to review its follow-up draf
   if (followUp.data.type !== "approval.updated") throw new Error("Expected a follow-up approval.");
   expect(followUp.data.approval).toMatchObject({ tool: "draft_follow_up", input: { draft } });
   expect(provider.requests[2]?.tools.map(({ name }) => name)).toEqual(["draft_follow_up"]);
-  await app.json(`/v1/approvals/${followUp.data.approval.id}/decision`, approvalSchema, "POST", { decision: "approve" });
+  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: followUp.data.approval.id, decision: "approve" }));
   await stream.until(finished(followUp.runId));
 });

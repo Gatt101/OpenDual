@@ -11,10 +11,11 @@ import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import {
-  approvalDecisionSchema, createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
-  sendMessageSchema, settingsSchema, workspaceAccessSchema,
+  createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
+  settingsSchema, workspaceAccessSchema,
   type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
+import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
@@ -51,6 +52,8 @@ interface Subscription {
   conversationId: string;
   runId?: string;
   cursor: number;
+  /** What the presence on the other end can receive. */
+  can: ReadonlySet<Capability>;
   send(event: StreamEvent): boolean;
 }
 
@@ -184,7 +187,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     publish: (event) => {
       for (const subscription of subscribers) {
         if (event.conversationId === subscription.conversationId && event.seq > subscription.cursor
-          && (!subscription.runId || event.runId === subscription.runId) && subscription.send(event)) {
+          && (!subscription.runId || event.runId === subscription.runId) && canReceive(subscription.can, event)
+          && subscription.send(event)) {
           subscription.cursor = event.seq;
         }
       }
@@ -232,14 +236,21 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
     const rawCursor = lastEventId ?? url.searchParams.get("after") ?? "0";
     if (!/^\d+$/.test(rawCursor)) throw new RequestError(400, "Invalid replay cursor.");
-    return { conversationId, runId, cursor: validate(cursorSchema, Number(rawCursor)) };
+    // The presence says who is listening and what it can receive; actions it cannot receive are never sent.
+    const { can } = validate(presenceSchema, {
+      kind: url.searchParams.get("presence"), name: url.searchParams.get("name") ?? url.searchParams.get("presence"),
+      can: url.searchParams.get("can")?.split(",").filter(Boolean) ?? [],
+    });
+    return { conversationId, runId, cursor: validate(cursorSchema, Number(rawCursor)), can: new Set(can) };
   }
 
   function subscribe(subscription: Subscription): void {
     // Replay and register in the same tick so live events cannot fall between them.
-    for (;;) {
-      const page = store.listEvents(subscription.conversationId, subscription.cursor, 100, subscription.runId);
+    for (let after = subscription.cursor; ;) {
+      const page = store.listEvents(subscription.conversationId, after, 100, subscription.runId);
       for (const event of page) {
+        after = event.seq;
+        if (!canReceive(subscription.can, event)) continue;
         if (!subscription.send(event)) return;
         subscription.cursor = event.seq;
       }
@@ -278,6 +289,35 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
     requireAuth(request);
     if (request.method === "GET" && url.pathname === "/v1/events") return openEventStream(url, request, response);
+    if (request.method === "POST" && url.pathname === "/v1/presence/events") {
+      const { presence, event } = await readJson(request, presenceRequestSchema);
+      if (ownerEvents.has(event.type) && !presence.can.includes("owner")) {
+        throw new RequestError(403, "Only an owner presence can send this event.");
+      }
+      switch (event.type) {
+        case "owner.message":
+        case "owner.speech": {
+          found(store.getConversation(event.conversationId));
+          const run = manager.enqueue(event.conversationId, event.text);
+          if (!run) throw new RequestError(503, "The host cannot start new runs.");
+          return respond(response, 202, run);
+        }
+        case "run.stop": {
+          manager.stop(found(store.getRun(event.runId)));
+          return respond(response, 202, found(store.getRun(event.runId)));
+        }
+        case "approval.answer": {
+          const approval = manager.answer(found(store.getApproval(event.approvalId)), event.decision);
+          if (!approval) throw new RequestError(409, "This approval is no longer pending.");
+          return respond(response, 200, approval);
+        }
+        case "meeting.started":
+        case "meeting.ended":
+        case "meeting.question":
+          // ponytail: accepted by the contract only; handled once the real-time lane (N3) and Claude Meet (X2) exist.
+          throw new RequestError(501, "Meeting events are not handled yet.");
+      }
+    }
     if (url.pathname === "/v1/workspace" && (request.method === "GET" || request.method === "PUT")) {
       const update = request.method === "PUT" ? await readJson(request, workspaceAccessSchema) : undefined;
       const current = settings();
@@ -312,12 +352,6 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         });
         return respond(response, 200, messages);
       }
-      if (action === "messages" && method === "POST") {
-        const { text } = await readJson(request, sendMessageSchema);
-        const run = manager.enqueue(id, text);
-        if (!run) throw new RequestError(503, "The host cannot start new runs.");
-        return respond(response, 202, run);
-      }
       if (action === "runs" && method === "GET") return respond(response, 200, store.listRuns(id));
       if (action === "approvals" && method === "GET") return respond(response, 200, store.listApprovals(id));
       if (action === "commitments" && method === "GET") return respond(response, 200, store.schedule.commitments(id));
@@ -338,19 +372,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
     if (collection === "runs" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getRun(id)));
-      if (method === "POST" && action === "stop") {
-        manager.stop(found(store.getRun(id)));
-        return respond(response, 202, found(store.getRun(id)));
-      }
     }
     if (collection === "approvals" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getApproval(id)));
-      if (method === "POST" && action === "decision") {
-        const { decision } = await readJson(request, approvalDecisionSchema);
-        const approval = manager.answer(found(store.getApproval(id)), decision);
-        if (!approval) throw new RequestError(409, "This approval is no longer pending.");
-        return respond(response, 200, approval);
-      }
     }
     if (collection === "models" && id === undefined && method === "POST") {
       const { provider, baseUrl } = await readJson(request, modelsRequestSchema);

@@ -2,8 +2,11 @@ import { on } from "node:events";
 import { stdout } from "node:process";
 import { localConfig, readToken } from "@opendual/host/config";
 import { HostError, hostClient } from "@opendual/host-client";
-import { approvalSchema, conversationSchema, runSchema, streamEventSchema, type Run } from "@opendual/protocol";
+import { approvalSchema, conversationSchema, streamEventSchema, type Run } from "@opendual/protocol";
+import type { Presence } from "@opendual/protocol/presence";
 import { terminalText, type Terminal } from "./terminal.ts";
+
+const presence: Presence = { kind: "terminal", name: "Terminal", can: ["text", "owner"] };
 
 export async function hostChat(terminal: Terminal): Promise<void> {
   const { dataDir, port } = localConfig();
@@ -23,7 +26,7 @@ export async function hostChat(terminal: Terminal): Promise<void> {
     const stop = new AbortController();
     terminal.onInterrupt(() => stop.abort());
     try {
-      const run = await client.request(`/v1/conversations/${conversationId}/messages`, runSchema, { text });
+      const run = await client.send(presence, { type: "owner.message", conversationId, text });
       stdout.write("dual › ");
       await watchRun(client, terminal, run, stop.signal);
     } finally {
@@ -33,11 +36,11 @@ export async function hostChat(terminal: Terminal): Promise<void> {
 }
 
 async function watchRun(client: ReturnType<typeof hostClient>, terminal: Terminal, run: Run, signal: AbortSignal): Promise<void> {
-  const socket = await client.stream({ conversationId: run.conversationId, runId: run.id });
+  const socket = await client.stream({ conversationId: run.conversationId, runId: run.id, presence });
   let pending: { id: string; controller: AbortController } | undefined;
   const stopRun = () => {
     pending?.controller.abort();
-    void client.request(`/v1/runs/${run.id}/stop`, runSchema, {}).catch(() => {
+    void client.send(presence, { type: "run.stop", runId: run.id }).catch(() => {
       stdout.write("\n  [Could not stop the run.]\n");
     });
   };
@@ -62,7 +65,7 @@ async function watchRun(client: ReturnType<typeof hostClient>, terminal: Termina
             });
             if (answer === null || controller.signal.aborted) return;
             const decision = answer.trim().toLowerCase() === "y" ? "approve" : "reject";
-            await client.request(`${path}/decision`, approvalSchema, { decision });
+            await client.send(presence, { type: "approval.answer", approvalId: approval.id, decision });
           })().catch((error: unknown) => {
             if (!controller.signal.aborted && !(error instanceof HostError && error.status === 409)) {
               stdout.write("\n  [Could not submit the approval response.]\n");
