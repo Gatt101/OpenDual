@@ -101,7 +101,7 @@ flowchart TB
 - **Orchestration and storage are mixed.** The run manager makes the orchestration decisions (what runs, which runner handles it) and also owns the SQLite queue. The decisions are not reusable outside the host.
 - **One queue for everything.** There is a single queue per conversation, so a long run would block a real-time meeting reply.
 - **Runs start from only two sources:** a typed message or a scheduled routine.
-- **The API is shaped around chat:** conversations, messages and runs. It has no notion of a voice channel or a meeting presence.
+- **Meeting events are not handled yet.** The [presence API](../packages/protocol/src/presence.ts) defines them, but the host answers them only once the real-time lane exists.
 - **Memory is keyword-only.** It matches substrings, with no semantic retrieval.
 
 ---
@@ -127,7 +127,7 @@ flowchart TB
   end
 
   subgraph host["Host · apps/host · the owner's machine"]
-    PAPI["Presence API<br/>one contract for every presence"]:::planned
+    PAPI["Presence API<br/>one contract for every presence"]
     subgraph adapters["Adapters given to the harness"]
       QUEUE["Run queue<br/>SQLite"]
       CLOCK["Clock and scheduler storage"]
