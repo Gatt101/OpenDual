@@ -15,6 +15,7 @@
     "./providers/openai": "./src/providers/openai.ts",
     "./providers/scripted": "./src/providers/scripted.ts",
     "./runners/agent": "./src/runners/agent.ts",
+    "./runners/codex": "./src/runners/codex.ts",
     "./runners/scheduled": "./src/runners/scheduled.ts"
   },
   "dependencies": {
