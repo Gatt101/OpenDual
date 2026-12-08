@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { chooseRunner, handOffMessage, type Memory, type Runner } from "../src/orchestrator.ts";
 import { call, say, scriptedProvider } from "../src/providers/scripted.ts";
 import { agentRunner } from "../src/runners/agent.ts";
-import { realtimeRunner } from "../src/runners/realtime.ts";
+import { HISTORY_CHARS, realtimeRunner } from "../src/runners/realtime.ts";
 import type { MessageParam, Provider } from "../src/types.ts";
 import { heldRunner, settings, setup } from "./orchestrator-fixture.ts";
 
@@ -101,10 +101,9 @@ it("stops an interrupted stream and hands the next real-time run a valid transcr
   expect(await app.finished(stopped.id)).toMatchObject({ outcome: "stopped" });
   expect(provider.requests[1]?.signal.aborted).toBe(true);
   expect(await app.finished(next.id)).toMatchObject({ outcome: "done" });
-  expect(provider.requests[2]?.messages).toMatchObject([
+  // Tool calls and results stay out of a live turn's history: only what was said.
+  expect(provider.requests[2]?.messages).toEqual([
     { role: "user", content: liveText.text },
-    { role: "assistant", content: [{ type: "tool_use", id: "handoff" }] },
-    { role: "user", content: [{ type: "tool_result", tool_use_id: "handoff", is_error: true }] },
     { role: "user", content: "New question" },
   ]);
 });
@@ -216,6 +215,25 @@ it("drops old messages and trims a tool-result prefix before sending the transcr
 
   expect(await app.finished(turn.id)).toMatchObject({ outcome: "done" });
   expect(provider.requests[0]?.messages).toEqual(messages);
+});
+
+it("keeps the transcript it sends under the size limit, oldest exchanges first, always with the request", async () => {
+  const big = "x".repeat(9_000);
+  const exchanges: MessageParam[] = Array.from({ length: 4 }, (_, index) => [
+    { role: "user", content: `Question ${index}` } as const, { role: "assistant", content: `${index}: ${big}` } as const,
+  ]).flat();
+  const huge: MessageParam = { role: "user", content: "y".repeat(HISTORY_CHARS + 1) };
+  const cases = [
+    { transcript: [...exchanges, { role: "user", content: liveText.text } as const], kept: [...exchanges.slice(-4), { role: "user", content: liveText.text }] },
+    { transcript: [...exchanges, huge], kept: [huge] },
+  ];
+  for (const { transcript, kept } of cases) {
+    const provider = scriptedProvider([say("Answer")]);
+    const app = setupRealtime(() => provider, { transcript: () => transcript });
+    const turn = app.orchestrator.submit(liveText)!;
+    expect(await app.finished(turn.id)).toMatchObject({ outcome: "done" });
+    expect(provider.requests[0]?.messages).toEqual(kept);
+  }
 });
 
 it("reports why Codex cannot answer in real time before looking up a provider or transcript", async () => {

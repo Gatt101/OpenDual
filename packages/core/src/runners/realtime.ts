@@ -4,13 +4,23 @@ import { ProviderBreaker } from "../guards.ts";
 import { runAgent } from "../loop.ts";
 import type { Memory, Runner } from "../orchestrator.ts";
 import { defineTool } from "../tools.ts";
-import type { Provider } from "../types.ts";
+import type { MessageParam, Provider } from "../types.ts";
 
 const HISTORY_MESSAGES = 20;
+/** About 6,000 tokens: enough context for a live reply, small enough for a fast model's deadline. */
+export const HISTORY_CHARS = 24_000;
 const MAX_STEPS = 3;
 const MAX_OUTPUT_TOKENS = 1_024;
 const MAX_TOKENS_PER_TURN = 512;
 const DEADLINE_MS = 20_000;
+
+/** A message as plain text, or nothing for a tool result or a reply that only called tools. */
+function spoken(message: MessageParam): MessageParam[] {
+  if (typeof message.content === "string") return [message];
+  if (message.role === "user" || !message.content) return [];
+  const text = message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
+  return text ? [{ role: "assistant", content: text }] : [];
+}
 
 interface RealtimeRunnerOptions {
   provider: (settings: Settings) => Provider;
@@ -33,8 +43,18 @@ export function realtimeRunner(options: RealtimeRunnerOptions): Runner {
     const provider = options.provider({ ...settings, model: settings.fastModel ?? settings.model, effort: "low" });
     const breaker = breakers.get(provider) ?? new ProviderBreaker();
     breakers.set(provider, breaker);
-    const tail = options.memory.transcript(run.id).slice(-HISTORY_MESSAGES);
-    const start = tail.findIndex((message) => message.role === "user" && typeof message.content === "string");
+    // ponytail: loads the whole transcript to keep its tail; add a store query for the last messages if that gets slow.
+    // Only the owner's requests and the assistant's text replies: tool calls and their results (pages, emails) stay
+    // out, so fetched content cannot steer a hand-off and the history stays small.
+    const tail = options.memory.transcript(run.id).flatMap(spoken).slice(-HISTORY_MESSAGES);
+    const isRequest = (message: MessageParam) => message.role === "user";
+    let history = tail.slice(Math.max(0, tail.findIndex(isRequest)));
+    if (!history.some(isRequest)) history = [];
+    // A live turn has seconds, not minutes: drop the oldest exchanges until the history is small, keeping the request.
+    while (history.length > 1 && JSON.stringify(history).length > HISTORY_CHARS) {
+      const next = history.findIndex((message, index) => index > 0 && isRequest(message));
+      history = history.slice(next === -1 ? -1 : next);
+    }
     let handedOff = false;
     const handOff = defineTool({
       name: "hand_off", description: "Queue deeper work for a background run, once per real-time run. Include the context it needs.",
@@ -50,7 +70,7 @@ export function realtimeRunner(options: RealtimeRunnerOptions): Runner {
     return runAgent({
       runId: run.id, provider, breaker, policy: settings.policy,
       system: `${context.system}\n\nAnswer briefly. Use hand_off for work that needs a longer turn.`,
-      history: start === -1 ? [] : tail.slice(start), tools: [handOff], signal: context.signal,
+      history, tools: [handOff], signal: context.signal,
       limits: { maxSteps: MAX_STEPS, maxOutputTokens: MAX_OUTPUT_TOKENS, maxTokensPerTurn: MAX_TOKENS_PER_TURN, deadlineMs: DEADLINE_MS },
       redactProviderError: options.redactProviderError,
       onMessage: context.onMessage, onText: context.onText, onEvent: context.onEvent,
