@@ -86,6 +86,7 @@ export const settingsSchema = z.strictObject({
     .optional(),
   /** "default" lets Codex pick its own model. */
   model: z.string().trim().min(1).max(160),
+  fastModel: z.string().trim().min(1).max(160).optional(),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
   /** What a Codex run may change: nothing, or files inside the tools.json workspace. */
   codexSandbox: codexSandboxSchema.default("read-only"),
