@@ -499,7 +499,8 @@ export function openaiKeyFor(baseUrl: string | undefined, env: NodeJS.ProcessEnv
 /** Embeddings for memory from the server the owner chose, with that server's key, or undefined when they chose none. */
 export function embedderFor(settings: Settings | undefined, env: NodeJS.ProcessEnv = process.env): Embedder | undefined {
   const config = settings?.embeddings;
-  if (!config) return undefined;
+  // Settings saved before a server was required have none: embeddings stay off rather than pick one.
+  if (!config?.baseUrl) return undefined;
   const { baseUrl, model } = config;
   const apiKey = openaiKeyFor(baseUrl, env);
   return {

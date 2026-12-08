@@ -503,10 +503,11 @@ export async function listModels(options: Omit<OpenAICompatibleOptions, "model" 
 const MAX_DIMENSIONS = 8_192;
 
 export async function embed(
-  options: Omit<OpenAICompatibleOptions, "maxRetries" | "api"> & { signal?: AbortSignal },
+  // The server is always named: the texts are the owner's memory, so they never go to a default server.
+  options: Omit<OpenAICompatibleOptions, "maxRetries" | "api" | "baseUrl"> & { baseUrl: string; signal?: AbortSignal },
   texts: readonly string[],
 ): Promise<Float32Array[]> {
-  const root = new URL(options.baseUrl ?? DEFAULT_OPENAI_BASE_URL);
+  const root = new URL(options.baseUrl);
   const endpoint = new URL(`${root.href.replace(/\/+$/, "")}/embeddings`);
   if (options.apiKey && endpoint.protocol !== "https:" && !isLoopback(endpoint.hostname)) {
     throw new ProviderError(`Refusing to send the API key over plain http to ${endpoint.host}. Use https.`, false);

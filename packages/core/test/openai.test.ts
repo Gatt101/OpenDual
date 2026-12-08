@@ -304,24 +304,24 @@ describe("embeddings", () => {
   });
 
   it("takes an embedding's place in the answer when the server leaves out its index", async () => {
-    const vectors = await embed({ model: "m", fetch: answer({ data: [{ embedding: [1, 0] }, { embedding: [0, 1] }] }) }, ["a", "b"]);
+    const vectors = await embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ embedding: [1, 0] }, { embedding: [0, 1] }] }) }, ["a", "b"]);
     expect(vectors.map((vector) => [...vector])).toEqual([[1, 0], [0, 1]]);
   });
 
   it("rejects an answer without one usable embedding per text, and a key over plain http to another machine", async () => {
-    const missing = embed({ model: "m", fetch: answer({ data: [{ index: 0, embedding: [1, 0] }] }) }, ["a", "b"]);
+    const missing = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: [1, 0] }] }) }, ["a", "b"]);
     await expect(missing).rejects.toThrow(/one embedding per text/);
-    const mixed = embed({ model: "m", fetch: answer({ data: [{ index: 0, embedding: [1, 0] }, { index: 1, embedding: [1, 0, 0] }] }) }, ["a", "b"]);
+    const mixed = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: [1, 0] }, { index: 1, embedding: [1, 0, 0] }] }) }, ["a", "b"]);
     await expect(mixed).rejects.toThrow(/one embedding per text/);
-    const junk = embed({ model: "m", fetch: answer({ data: [{ index: 0, embedding: ["x"] }] }) }, ["a"]);
+    const junk = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: ["x"] }] }) }, ["a"]);
     await expect(junk).rejects.toThrow(/one embedding per text/);
     // A value too large for 32 bits would turn into Infinity, then NaN once normalized.
-    const huge = embed({ model: "m", fetch: answer({ data: [{ index: 0, embedding: [1e39, 1] }] }) }, ["a"]);
+    const huge = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: [1e39, 1] }] }) }, ["a"]);
     await expect(huge).rejects.toThrow(/one embedding per text/);
-    const wide = embed({ model: "m", fetch: answer({ data: [{ index: 0, embedding: Array.from({ length: 9_000 }, () => 1) }] }) }, ["a"]);
+    const wide = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: Array.from({ length: 9_000 }, () => 1) }] }) }, ["a"]);
     await expect(wide).rejects.toThrow(/one embedding per text/);
-    await expect(embed({ model: "m", fetch: answer({ data: null }) }, ["a"])).rejects.toThrow(/no embeddings/);
-    await expect(embed({ model: "m", fetch: async () => new Response("null") }, ["a"])).rejects.toThrow(/no embeddings/);
+    await expect(embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: null }) }, ["a"])).rejects.toThrow(/no embeddings/);
+    await expect(embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: async () => new Response("null") }, ["a"])).rejects.toThrow(/no embeddings/);
     let fetched = false;
     const remote = embed({ baseUrl: "http://192.168.1.5:11434/v1", model: "m", apiKey: "k", fetch: async () => { fetched = true; return new Response(); } }, ["a"]);
     await expect(remote).rejects.toMatchObject({ transient: false });
