@@ -47,9 +47,10 @@ export class MemoryStore {
    */
   recall(query: string, semantic?: QueryVector): Memory[] {
     const ranked = new Map<string, { memory: Memory; score: number }>();
-    const add = (hits: Array<Memory & { ref: string }>) => hits.forEach(({ ref, ...memory }, rank) => {
-      const key = `${memory.kind}\0${ref}`;
-      const entry = ranked.get(key) ?? { memory, score: 0 };
+    // Only kind and text leave recall: no ref, and no similarity score from the meaning search.
+    const add = (hits: Array<Memory & { ref: string }>) => hits.forEach(({ kind, ref, text }, rank) => {
+      const key = `${kind}\0${ref}`;
+      const entry = ranked.get(key) ?? { memory: { kind, text }, score: 0 };
       entry.score += 1 / (RRF_K + rank + 1);
       ranked.set(key, entry);
     });
@@ -67,7 +68,8 @@ export class MemoryStore {
         UNION ALL
         SELECT 'summary', through_run_id, json_extract(body, '$.summary'), vector FROM history_compactions WHERE vector_model = ?
       `).all(semantic.model, semantic.model).map((row) => ({ ...memoryRow(row), score: dot(semantic.vector, vectorOf(row.vector)) }));
-      add(scored.sort((left, right) => right.score - left.score).slice(0, CANDIDATES));
+      // Only memories close enough in meaning: without a floor, every query would return the nearest ten, however far.
+      add(scored.filter(({ score }) => score >= MIN_SIMILARITY).sort((left, right) => right.score - left.score).slice(0, CANDIDATES));
     }
     return [...ranked.values()].sort((left, right) => right.score - left.score).slice(0, 10).map(({ memory }) => memory);
   }
@@ -195,6 +197,9 @@ export interface Embedder {
 /** The usual constant for reciprocal rank fusion: it keeps a single top hit from outweighing agreement between lists. */
 const RRF_K = 60;
 const CANDIDATES = 20;
+// ponytail: one similarity floor for every model; make it a setting if a model's scores sit far from it.
+/** How close in meaning (cosine similarity) a memory must be to count as a match. */
+export const MIN_SIMILARITY = 0.35;
 /** Embedding models take a few thousand tokens; a longer summary is embedded by its start. */
 const EMBED_CHARS = 8_000;
 const QUERY_TIMEOUT_MS = 5_000;

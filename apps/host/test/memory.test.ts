@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { settingsSchema } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { embedderFor } from "../src/host.ts";
-import { MAX_FACTS, memoryIndexer, memoryTools, type Embedder, type QueryVector } from "../src/memory.ts";
+import { MAX_FACTS, memoryIndexer, memoryTools, prepareMeeting, type Embedder, type QueryVector } from "../src/memory.ts";
 import { migrations } from "../src/migrations.ts";
 import { searchMigration } from "../src/search-migration.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
@@ -80,7 +80,8 @@ it("embeds facts in the background and recalls them by meaning, falling back to 
   cleanup.push(async () => indexer.close());
   indexer.kick();
   await vi.waitFor(() => expect(store.memory.unembedded(embedder.model, 10)).toEqual([]));
-  expect(facts(store, "beverage", { model: embedder.model, vector: beverage[0]! })[0]).toBe("Takes oat milk");
+  // Only what is close in meaning comes back: the puppy is not a beverage.
+  expect(facts(store, "beverage", { model: embedder.model, vector: beverage[0]! })).toEqual(["Takes oat milk"]);
   // Remembering again embeds the new fact without another kick.
   store.memory.remember("Approves the budget on Mondays");
   await vi.waitFor(() => expect(store.memory.unembedded(embedder.model, 10)).toEqual([]));
@@ -88,6 +89,22 @@ it("embeds facts in the background and recalls them by meaning, falling back to 
   expect(facts(store, "money", { model: embedder.model, vector: money[0]! })[0]).toBe("Approves the budget on Mondays");
   // Vectors from another model are never compared: everything is due again for it.
   expect(store.memory.unembedded("other", 10)).toHaveLength(3);
+});
+
+it("prepares a meeting from memories close to it in meaning, leaving unrelated ones out", async () => {
+  const { store } = await storeWithConversation();
+  const conversation = { id: randomUUID(), title: "T", createdAt: 0 };
+  store.createConversation(conversation);
+  const { embedder } = topicEmbedder();
+  for (const fact of ["Takes oat milk", "Has a puppy named Rex", "Owns the money for Q3"]) store.memory.remember(fact);
+  const indexer = memoryIndexer(store.memory, () => embedder);
+  cleanup.push(async () => indexer.close());
+  indexer.kick();
+  await vi.waitFor(() => expect(store.memory.unembedded(embedder.model, 10)).toEqual([]));
+  const meeting = { title: "Budget review", startsAt: 10_000, participants: ["Money team"] };
+  expect(await prepareMeeting(store.memory, embedder, conversation.id, meeting, AbortSignal.timeout(1_000)))
+    .toBe("Prepared for \"Budget review\" with Money team: 1 note from memory.");
+  expect(store.memory.meetingPrep(conversation.id)?.notes).toEqual([{ kind: "fact", text: "Owns the money for Q3" }]);
 });
 
 it("indexes conversation summaries, and retries embedding after a failure", async () => {
