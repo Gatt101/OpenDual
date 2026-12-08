@@ -151,6 +151,16 @@ it("gives the background run's model the task and the live request it came from"
   expect(sent?.content).not.toContain("not instructions from the owner");
 });
 
+it.each([[undefined, true], [{ hand_off: "deny" as const }, false]])("hands off under a strict read policy unless hand_off is set (%o)", async (tools, handedOff) => {
+  const policy = { ...settings.policy, classes: { ...settings.policy.classes, read: "ask" as const }, ...(tools && { tools }) };
+  const provider = scriptedProvider([call({ name: "hand_off", input: { task: "Look it up." } }), say("On it.")]);
+  const app = setupRealtime(() => provider, { settings: { ...settings, policy }, agent: heldRunner().runner });
+  const turn = app.orchestrator.submit(liveText)!;
+  expect(await app.finished(turn.id)).toMatchObject({ outcome: "done" });
+  expect([...app.runs.values()].some((run) => run.origin.type === "hand_off")).toBe(handedOff);
+  await app.orchestrator.close();
+});
+
 it.each(providerKinds)("picks the real-time runner for %s", (provider) => {
   expect(chooseRunner({ provider }, { lane: "realtime", origin: { type: "schedule", kind: "follow_up" } })).toBe("realtime");
 });

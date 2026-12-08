@@ -3,7 +3,7 @@
 // crash. Storage, time, ids, memory and engine processes are adapters the host passes in, so this stays portable.
 import type { Approval, ApprovalDecision, Lane, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
 import type { HistoryRequest, RunResult } from "./loop.ts";
-import type { ApprovalRequest } from "./policy.ts";
+import { handOffPolicy, type ApprovalRequest } from "./policy.ts";
 import type { Store } from "./store.ts";
 import type { EventSink, MessageParam, Provider } from "./types.ts";
 
@@ -277,9 +277,15 @@ export class Orchestrator {
         controller.abort();
       }
     };
+    const chosen = this.options.settings();
+    const handedOff = run.origin.type === "hand_off";
+    if (handedOff && chosen.provider === "codex") {
+      this.finish(run, "provider_unavailable", "Handed-off work needs an API model provider, because it must ask before acting; Codex cannot ask.");
+      return;
+    }
+    const settings = handedOff ? { ...chosen, policy: handOffPolicy(chosen.policy) } : chosen;
     let result: RunResult;
     try {
-      const settings = this.options.settings();
       const kind = scheduledKind(run.origin);
       result = await this.options.runners[chooseRunner(settings, run)]({
         run, settings, kind, system, signal: controller.signal, onMessage,

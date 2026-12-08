@@ -30,6 +30,21 @@ export function decide(policy: Policy, tool: string, actionClass: ActionClass, a
   return alwaysAsk && decision === "allow" ? "ask" : decision;
 }
 
+/**
+ * The policy for work a live turn handed off. Whatever the owner allows, every action that changes something asks
+ * first: the task was written by a fast model from spoken words, which may quote other people. Denials still hold.
+ */
+export function handOffPolicy(policy: Policy): Policy {
+  const ask = (decision: Decision): Decision => decision === "allow" ? "ask" : decision;
+  const { classes } = policy;
+  return {
+    ...policy,
+    classes: { ...classes, write: ask(classes.write), external: ask(classes.external), commitment: ask(classes.commitment) },
+    // A per-tool allow would win over the class, so it is dropped; the tool then follows its class.
+    tools: policy.tools && Object.fromEntries(Object.entries(policy.tools).filter(([, decision]) => decision !== "allow")),
+  };
+}
+
 export type GateResult = "allowed" | "denied" | "approved" | "rejected" | "expired" | "stopped";
 
 /** Applies the policy to one call. An ask that is not answered in time expires: a refusal, never a hang. */

@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { chooseRunner, INTERRUPTED_NOTE, type Runner, type ScheduledKind } from "../src/orchestrator.ts";
 import { call, say, scriptedProvider } from "../src/providers/scripted.ts";
+import { DEFAULT_POLICY, handOffPolicy } from "../src/policy.ts";
 import { agentRunner } from "../src/runners/agent.ts";
 import { defineTool } from "../src/tools.ts";
 import { done, heldRunner, settings, setup, typed } from "./orchestrator-fixture.ts";
@@ -74,6 +75,38 @@ it("asks the owner through an approval and continues the run with the answer, on
   expect(app.orchestrator.answer(pending, "reject")).toBeUndefined();
   const texts = app.published.flatMap((event) => event.data.type === "text.delta" ? [event.data.delta] : []);
   expect(texts.join("")).toBe("Saved.");
+});
+
+it("asks before every change in handed-off work, even where the owner allows it", async () => {
+  const lenient = { ...settings, policy: { ...settings.policy, classes: { ...settings.policy.classes, write: "allow" as const } } };
+  const { save, agent } = saving(call({ name: "save", input: { text: "note" } }), say("Saved."));
+  const app = setup({ agent }, { settings: lenient });
+  const typedRun = app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Save a note." })!;
+  expect(await app.finished(typedRun.id)).toMatchObject({ outcome: "done" });
+  expect(app.approvals.size).toBe(0);
+
+  const handed = app.orchestrator.submit({ conversationId: "a", origin: { type: "hand_off", runId: typedRun.id }, text: "Save a note." })!;
+  await vi.waitFor(() => expect([...app.approvals.values()]).toMatchObject([{ runId: handed.id, tool: "save", status: "pending" }]));
+  expect(save).toHaveBeenCalledOnce();
+  app.orchestrator.stop(app.runs.get(handed.id)!);
+  expect(await app.finished(handed.id)).toMatchObject({ outcome: "stopped" });
+  expect(save).toHaveBeenCalledOnce();
+});
+
+it("raises allowed changes to asks in the hand-off policy, keeps denials, and drops per-tool allows", () => {
+  const policy = handOffPolicy({
+    ...DEFAULT_POLICY,
+    classes: { read: "allow", write: "allow", external: "deny", commitment: "allow" },
+    tools: { send_email: "allow", delete_all: "deny", lookup: "ask" },
+  });
+  expect(policy.classes).toEqual({ read: "allow", write: "ask", external: "deny", commitment: "ask" });
+  expect(policy.tools).toEqual({ delete_all: "deny", lookup: "ask" });
+});
+
+it("refuses handed-off work under Codex, which cannot ask before acting", async () => {
+  const app = setup({}, { settings: { ...settings, provider: "codex" } });
+  const run = app.orchestrator.submit({ conversationId: "a", origin: { type: "hand_off" }, text: "Send it." })!;
+  expect(await app.finished(run.id)).toMatchObject({ outcome: "provider_unavailable", error: expect.stringContaining("Codex cannot ask") });
 });
 
 it("expires an unanswered approval, and cancels one whose run is stopped, without running the tool", async () => {
