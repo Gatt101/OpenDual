@@ -499,6 +499,9 @@ export async function listModels(options: Omit<OpenAICompatibleOptions, "model" 
  * Embeddings for the texts, in order (`POST /embeddings`), each scaled to length 1 so a dot product is the cosine
  * similarity. Same key rules as a turn.
  */
+/** Larger than any common embedding model's output, so a runaway answer cannot fill memory. */
+const MAX_DIMENSIONS = 8_192;
+
 export async function embed(
   options: Omit<OpenAICompatibleOptions, "maxRetries" | "api"> & { signal?: AbortSignal },
   texts: readonly string[],
@@ -517,19 +520,25 @@ export async function embed(
     throw new ProviderError("The embeddings server redirected the request. Set the final server URL in Settings.", false);
   }
   if (!response.ok) throw await httpError(response);
-  let body: { data?: Array<{ index?: unknown; embedding?: unknown }> };
+  let data: unknown;
   try {
-    body = JSON.parse(await readCapped(response, 64 * 1024 * 1024)) as typeof body;
+    // 16 MiB holds a batch of 16 embeddings of the largest common sizes several times over.
+    data = (JSON.parse(await readCapped(response, 16 * 1024 * 1024)) as { data?: unknown } | null)?.data;
   } catch {
     throw new Error("The embeddings server sent an unreadable answer.");
   }
+  if (!Array.isArray(data)) throw new Error("The embeddings server sent an answer with no embeddings.");
   const vectors: Float32Array[] = [];
-  for (const item of body.data ?? []) {
-    const { index, embedding } = item;
-    if (typeof index !== "number" || !Array.isArray(embedding) || !embedding.every((value) => typeof value === "number" && Number.isFinite(value))) continue;
+  for (const [position, item] of data.entries()) {
+    const { index = position, embedding } = (item ?? {}) as { index?: unknown; embedding?: unknown };
+    if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= texts.length) continue;
+    if (!Array.isArray(embedding) || embedding.length > MAX_DIMENSIONS || !embedding.every((value) => typeof value === "number")) continue;
+    // Checked after narrowing to 32 bits, where a huge value becomes Infinity and normalizing would make NaN.
     const vector = Float32Array.from(embedding as number[]);
-    const length = Math.hypot(...vector);
-    if (length > 0) vectors[index] = vector.map((value) => value / length);
+    let sum = 0;
+    for (const value of vector) sum += value * value;
+    const length = Math.sqrt(sum);
+    if (Number.isFinite(length) && length > 0) vectors[index as number] = vector.map((value) => value / length);
   }
   const size = vectors[0]?.length;
   if (vectors.length !== texts.length || !size || texts.some((_, at) => vectors[at]?.length !== size)) {
