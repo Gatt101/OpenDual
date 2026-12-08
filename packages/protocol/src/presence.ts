@@ -43,7 +43,7 @@ export type PresenceEvent = z.infer<typeof presenceEventSchema>;
 export const presenceRequestSchema = z.strictObject({ presence: presenceSchema, event: presenceEventSchema });
 export type PresenceRequest = z.infer<typeof presenceRequestSchema>;
 
-/** What the host answers for each event it handles. Meeting events answer 501 until the real-time lane exists. */
+/** What the host answers for each event it handles. Meeting events answer 501 until the Claude Meet integration exists. */
 export const presenceResults = {
   "owner.message": runSchema,
   "owner.speech": runSchema,

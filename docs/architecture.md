@@ -101,9 +101,9 @@ flowchart TB
 
 ### Where the current design falls short of the target
 
-- **One queue for everything.** There is a single queue per conversation, so a long run would block a real-time meeting reply.
+- **Two lanes, no preemption.** Each conversation has a normal lane and a real-time lane, one run at a time in each. Owner speech takes the real-time lane, so a live reply never waits behind a long run. A live reply is not yet cut off when someone speaks.
 - **Runs start from only two sources:** a typed message or a scheduled routine.
-- **Meeting events are not handled yet.** The [presence API](presence-api.md) defines them, but the host answers them only once the real-time lane exists.
+- **Meeting events are not handled yet.** The [presence API](presence-api.md) defines them. The real-time lane exists, but meeting turns reach it only with the Claude Meet integration and an approval gate on their hand-offs.
 - **Memory is keyword-only.** It matches substrings, with no semantic retrieval.
 
 ---
@@ -140,7 +140,7 @@ flowchart TB
       ORCH["Orchestrator<br/>trigger → lane → runner → model"]
       subgraph runners["Runners"]
         AGENT["Agent runs<br/>loop · guards · policy"]
-        RT["Real-time runner<br/>fast model · meeting lane"]:::planned
+        RT["Real-time runner<br/>fast model · live lane"]
         ENG["Engine runners<br/>Codex"]
       end
       MEMI["Memory interface<br/>profile · facts · semantic retrieval"]
@@ -191,7 +191,7 @@ flowchart TB
 | **Network edge** | `apps/companion`, later a relay | The only parts that face a network. They speak to paired devices over encrypted channels. |
 | **Presence API** | `apps/host` | [One contract](presence-api.md) for every presence. Events come in (a message, speech, "meeting started", "someone asked a question"). Actions go out (say, show, ask for approval). It translates events into orchestrator calls and runs no agent logic itself. |
 | **Orchestrator** | `packages/core` (harness) | Decides what happens. For each trigger it picks a lane, a runner and a model, and it manages priority, cancellation and sub-tasks. It is pure and portable, and uses the adapters it is given for storage and time. |
-| **Runners** | `packages/core` (harness) | They execute work. The agent loop handles normal runs. The real-time runner handles meeting turns. Engine runners (Codex) hand work to an external agent. All of them share guards, policy and events. |
+| **Runners** | `packages/core` (harness) | They execute work. The agent loop handles normal runs. The real-time runner handles live turns: owner speech now, meeting turns later. Engine runners (Codex) hand work to an external agent. All of them share guards, policy and events. |
 | **Memory** | Interface in the harness, storage in the host | Profile, facts and semantic retrieval behind one interface. The SQLite store and the vector index are host adapters. |
 | **Action layer** | `packages/tools`, the host | Built-in tools and the MCP client. Connectors arrive as MCP servers, so they inherit the same approvals. |
 | **Adapters** | `apps/host` | The SQLite run queue, the clock and scheduler storage, engine processes, and the database. These are the parts that depend on storage and the operating system. |

@@ -39,7 +39,7 @@ Every local presence currently shares the one host token, so a capability is a d
 | Event | Fields | Needs `owner` | Answer |
 |---|---|---|---|
 | `owner.message` | `conversationId`, `text` | yes | `202` with the queued run |
-| `owner.speech` | `conversationId`, `text` (a final transcript; interim segments stay in the presence) | yes | `202` with the queued run |
+| `owner.speech` | `conversationId`, `text` (a final transcript; interim segments stay in the presence) | yes | `202` with the queued run, in the real-time lane |
 | `approval.answer` | `approvalId`, `decision` (`approve` or `reject`) | yes | `200` with the approval; `409` if it is no longer pending |
 | `run.stop` | `runId` | yes | `202` with the run |
 | `meeting.started` | `conversationId`, `meetingId`, `title?`, `participants` | no | `501` for now |
@@ -51,6 +51,8 @@ Meeting events are part of the contract, so Claude Meet can build against them. 
 Other answers: `400` for a body that does not match the contract (including a meeting presence that declares `owner`), `403` for an owner event from a presence without `owner`, `404` for an unknown conversation, run or approval, and `503` when the host is shutting down.
 
 The host turns owner messages and speech into triggers for the orchestrator in `packages/core`, and passes stops and approval answers to it.
+
+Each conversation has two lanes, each running one run at a time. Typed messages go to the `normal` lane. Speech goes to the `realtime` lane: a fast model gives a short reply, so it never waits behind a long run. Speech turns that are still waiting are stopped and their words join the newest one, so the reply answers the whole thought. A live turn sees only what was said, never tool output. When it needs more work, it hands the task to a new run in the normal lane, which follows the owner's usual policy and approvals. With Codex as the provider, speech goes to the normal lane, because Codex has no fast mode.
 
 Reading state (conversations, transcripts, runs, approvals, settings) stays on the plain `GET` endpoints under `/v1/`. Those are queries, not events.
 
@@ -65,7 +67,7 @@ Each frame is a `StreamEvent`: `{ seq, runId, conversationId, at, data }`. The h
 
 | `data.type` | Means | Sent to |
 |---|---|---|
-| `run.updated` | Run status: queued, running, finished, with its outcome | every presence |
+| `run.updated` | Run status: queued, running, finished, with its outcome and its `lane` (`normal` or `realtime`) | every presence |
 | `text.delta` | Reply text as it streams | `text` |
 | `say` | Speak this aloud | `speak` |
 | `show` | Display this, for example a suggested reply | `show` |
