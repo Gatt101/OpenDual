@@ -103,7 +103,7 @@ flowchart TB
 
 - **One queue for everything.** There is a single queue per conversation, so a long run would block a real-time meeting reply.
 - **Runs start from only two sources:** a typed message or a scheduled routine.
-- **Meeting events are not handled yet.** The [presence API](../packages/protocol/src/presence.ts) defines them, but the host answers them only once the real-time lane exists.
+- **Meeting events are not handled yet.** The [presence API](presence-api.md) defines them, but the host answers them only once the real-time lane exists.
 - **Memory is keyword-only.** It matches substrings, with no semantic retrieval.
 
 ---
@@ -189,7 +189,7 @@ flowchart TB
 |---|---|---|
 | **Presences** | Desktop, phone, terminal, voice, meeting harness | How the owner and the outside world reach the Dual. They hold no logic of their own. |
 | **Network edge** | `apps/companion`, later a relay | The only parts that face a network. They speak to paired devices over encrypted channels. |
-| **Presence API** | `apps/host` | One contract for every presence. Events come in (a message, speech, "meeting started", "someone asked a question"). Actions go out (say, show, ask for approval). It translates events into orchestrator calls and runs no agent logic itself. |
+| **Presence API** | `apps/host` | [One contract](presence-api.md) for every presence. Events come in (a message, speech, "meeting started", "someone asked a question"). Actions go out (say, show, ask for approval). It translates events into orchestrator calls and runs no agent logic itself. |
 | **Orchestrator** | `packages/core` (harness) | Decides what happens. For each trigger it picks a lane, a runner and a model, and it manages priority, cancellation and sub-tasks. It is pure and portable, and uses the adapters it is given for storage and time. |
 | **Runners** | `packages/core` (harness) | They execute work. The agent loop handles normal runs. The real-time runner handles meeting turns. Engine runners (Codex) hand work to an external agent. All of them share guards, policy and events. |
 | **Memory** | Interface in the harness, storage in the host | Profile, facts and semantic retrieval behind one interface. The SQLite store and the vector index are host adapters. |
