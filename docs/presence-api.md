@@ -52,7 +52,7 @@ Other answers: `400` for a body that does not match the contract (including a me
 
 The host turns owner messages and speech into triggers for the orchestrator in `packages/core`, and passes stops and approval answers to it.
 
-Each conversation has two lanes, each running one run at a time. Typed messages go to the `normal` lane. Speech goes to the `realtime` lane: a fast model gives a short reply, so it never waits behind a long run. Speech turns that are still waiting are stopped and their words join the newest one, so the reply answers the whole thought. A live turn sees only what was said, never tool output. When it needs more work, it hands the task to a new run in the normal lane, which follows the owner's usual policy and approvals. With Codex as the provider, speech goes to the normal lane, because Codex has no fast mode.
+Each conversation has two lanes, each running one run at a time. Typed messages go to the `normal` lane. Speech goes to the `realtime` lane: a fast model gives a short reply, so it never waits behind a long run. Speech turns that are still waiting are stopped and their words join the newest one, so the reply answers the whole thought. A live turn sees the owner's requests and the assistant's text replies, without raw tool calls or results. Those replies can still quote fetched content such as an email. When it needs more work, it hands the task to a new run in the normal lane, which follows the owner's usual policy and approvals. With Codex as the provider, speech goes to the normal lane, because Codex has no fast mode.
 
 Reading state (conversations, transcripts, runs, approvals, settings) stays on the plain `GET` endpoints under `/v1/`. Those are queries, not events.
 
@@ -74,7 +74,7 @@ Each frame is a `StreamEvent`: `{ seq, runId, conversationId, at, data }`. The h
 | `approval.updated` | An approval request, or its resolution | `owner` |
 | `harness.event` | Run internals: model steps, tool calls, guards | `owner` |
 
-Nothing produces `say` or `show` yet. They arrive with the real-time lane and the meeting integration. Until permissions exist, the Dual never speaks or sends anything in a meeting on its own: what it would say is shown to the owner first.
+Nothing produces `say` or `show` yet: live replies stream as `text.delta`, so a presence needs `text` to receive them. `say` and `show` arrive with the meeting integration. Until permissions exist, the Dual never speaks or sends anything in a meeting on its own: what it would say is shown to the owner first.
 
 ## Not yet
 
