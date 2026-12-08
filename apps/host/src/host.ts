@@ -319,7 +319,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "meeting.started":
         case "meeting.ended":
         case "meeting.question":
-          // ponytail: accepted by the contract only; handled once Claude Meet (X2) is integrated and its hand-offs are gated.
+          // ponytail: accepted by the contract only; handled once Claude Meet (X2) is integrated.
           throw new RequestError(501, "Meeting events are not handled yet.");
       }
     }
