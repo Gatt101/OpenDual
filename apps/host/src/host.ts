@@ -170,7 +170,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Read only when nothing is saved, so a bad environment cannot stop a host that has saved settings.
   let defaults = options.initialSettings;
   const settings = () => settingsSchema.parse(store.getSettings() ?? (defaults ??= environmentSettings()));
-  let selected: { key: string; provider: Provider } | undefined;
+  const providers = new Map<string, Provider>();
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
   const codexCommand = async () => (codexFound ??= await findCodex());
@@ -181,8 +181,13 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     provider: (current) => {
       if (options.provider) return options.provider;
       const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
-      if (selected?.key !== key) selected = { key, provider: providerFor(current) };
-      return selected.provider;
+      const cached = providers.get(key);
+      if (cached) return cached;
+      const provider = providerFor(current);
+      // ponytail: Keep at most four configurations. Clear them when a fifth is needed.
+      if (providers.size >= 4) providers.clear();
+      providers.set(key, provider);
+      return provider;
     },
     publish: (event) => {
       for (const subscription of subscribers) {

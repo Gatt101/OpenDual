@@ -9,16 +9,48 @@ import { defineTool } from "@opendual/core/tools";
 import { runSchema, type Run, type Settings } from "@opendual/protocol";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
+import { startHost } from "../src/host.ts";
 import { HISTORY_CHARS, compactedHistory } from "../src/memory.ts";
 import { migrations } from "../src/migrations.ts";
 import { runManager } from "../src/run-manager.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
+
+vi.mock("../src/run-manager.ts", { spy: true });
 
 const conversation = { id: randomUUID(), title: "Test", createdAt: 0 };
 const legacyRun = {
   id: randomUUID(), conversationId: conversation.id, status: "queued" as const,
   createdAt: 0, startedAt: null, finishedAt: null, outcome: null, error: null,
 };
+
+it("reuses the host's main and fast providers across lane switches and bounds the cache", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "opendual-provider-cache-"));
+  const settings: Settings = {
+    provider: "openai-compatible", model: "main", fastModel: "fast", effort: "high",
+    codexSandbox: "read-only", policy: DEFAULT_POLICY,
+  };
+  let host: Awaited<ReturnType<typeof startHost>> | undefined;
+  try {
+    host = await startHost({ dataDir, port: 0, tools: [], initialSettings: settings });
+    // Meeting events do not reach the real-time lane yet. Use the factory the host passes to both runners.
+    const { provider } = vi.mocked(runManager).mock.lastCall![0];
+    const fast = { ...settings, model: "fast", effort: "low" as const };
+    const normalProvider = provider(settings);
+    const fastProvider = provider(fast);
+    expect(fastProvider).not.toBe(normalProvider);
+    expect(provider(settings)).toBe(normalProvider);
+    expect(provider(fast)).toBe(fastProvider);
+
+    provider({ ...settings, model: "third" });
+    provider({ ...settings, model: "fourth" });
+    expect(provider(settings)).toBe(normalProvider);
+    provider({ ...settings, model: "fifth" });
+    expect(provider(settings)).not.toBe(normalProvider);
+  } finally {
+    await host?.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
 
 it("opens a pre-lane database and backfills the queued and running runs as normal", async () => {
   const directory = await mkdtemp(join(tmpdir(), "opendual-lanes-"));
