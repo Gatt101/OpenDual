@@ -1,8 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
-import { MAX_FACTS } from "../src/memory.ts";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, expect, it, vi } from "vitest";
+import { MAX_FACTS, memoryIndexer, memoryTools, type Embedder, type QueryVector } from "../src/memory.ts";
+import { migrations } from "../src/migrations.ts";
+import { searchMigration } from "../src/search-migration.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -24,4 +28,132 @@ it("caps saved facts and forgets one by its exact text", async () => {
   expect(store.memory.recall("tea")).toEqual([]);
   for (let index = 0; index < MAX_FACTS; index++) store.memory.remember(`fact ${index}`);
   expect(() => store.memory.remember("one more")).toThrow(/Forget some/);
+});
+
+/** A stand-in embedding model: one dimension per topic, so texts about the same topic land close together. */
+const topics = [["milk", "oat", "latte", "coffee", "drink", "beverage"], ["dog", "puppy", "pet", "walk"], ["invoice", "budget", "money"]];
+function topicEmbedder(model = "topics") {
+  const calls: string[][] = [];
+  const embedder: Embedder = {
+    model,
+    embed: async (texts) => {
+      calls.push([...texts]);
+      return texts.map((text) => {
+        const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
+        const vector = Float32Array.from(topics, (topic) => words.filter((word) => topic.includes(word)).length + 0.01);
+        const length = Math.hypot(...vector);
+        return vector.map((value) => value / length);
+      });
+    },
+  };
+  return { embedder, calls };
+}
+
+const facts = (store: SqliteStore, query: string, semantic?: QueryVector) =>
+  store.memory.recall(query, semantic).flatMap(({ kind, text }) => kind === "fact" ? [text] : []);
+
+it("finds facts by keyword prefix, ranked, and treats search syntax in the query as text", async () => {
+  const { store } = await storeWithConversation();
+  store.memory.remember("Works on Project Atlas");
+  store.memory.remember("Takes oat milk in coffee");
+  store.memory.remember("Café visits on Fridays");
+  expect(facts(store, "proj")).toEqual(["Works on Project Atlas"]);
+  expect(facts(store, "OAT coffee")).toEqual(["Takes oat milk in coffee"]);
+  expect(facts(store, "cafe")).toEqual(["Café visits on Fridays"]);
+  expect(facts(store, "\"atlas\" OR * NEAR(")).toEqual(["Works on Project Atlas"]);
+  expect(facts(store, "!!!")).toEqual([]);
+});
+
+it("embeds facts in the background and recalls them by meaning, falling back to keywords for the rest", async () => {
+  const { store } = await storeWithConversation();
+  const { embedder } = topicEmbedder();
+  store.memory.remember("Takes oat milk");
+  store.memory.remember("Has a puppy named Rex");
+  // Before anything is embedded, a query by meaning finds nothing, and a keyword still works.
+  const beverage = await embedder.embed(["beverage"], AbortSignal.timeout(1_000));
+  expect(facts(store, "beverage", { model: embedder.model, vector: beverage[0]! })).toEqual([]);
+  expect(facts(store, "puppy", { model: embedder.model, vector: beverage[0]! })).toEqual(["Has a puppy named Rex"]);
+
+  const indexer = memoryIndexer(store.memory, () => embedder);
+  cleanup.push(async () => indexer.close());
+  indexer.kick();
+  await vi.waitFor(() => expect(store.memory.unembedded(embedder.model, 10)).toEqual([]));
+  expect(facts(store, "beverage", { model: embedder.model, vector: beverage[0]! })[0]).toBe("Takes oat milk");
+  // Remembering again embeds the new fact without another kick.
+  store.memory.remember("Approves the budget on Mondays");
+  await vi.waitFor(() => expect(store.memory.unembedded(embedder.model, 10)).toEqual([]));
+  const money = await embedder.embed(["money"], AbortSignal.timeout(1_000));
+  expect(facts(store, "money", { model: embedder.model, vector: money[0]! })[0]).toBe("Approves the budget on Mondays");
+  // Vectors from another model are never compared: everything is due again for it.
+  expect(store.memory.unembedded("other", 10)).toHaveLength(3);
+});
+
+it("indexes conversation summaries, and retries embedding after a failure", async () => {
+  const { store } = await storeWithConversation();
+  const conversation = { id: randomUUID(), title: "T", createdAt: 0 };
+  store.createConversation(conversation);
+  const run = { id: randomUUID(), conversationId: conversation.id, status: "finished" as const, lane: "normal" as const, origin: { type: "message" as const },
+    createdAt: 0, startedAt: 0, finishedAt: 1, outcome: "done" as const, error: null };
+  store.saveRun(run);
+  store.memory.saveCompaction({ throughRunId: run.id, summary: "The owner chose the blue invoice template." });
+  expect(store.memory.recall("template")).toEqual([{ kind: "summary", text: "The owner chose the blue invoice template." }]);
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  cleanup.push(async () => { vi.useRealTimers(); });
+  const { embedder } = topicEmbedder();
+  let fail = true;
+  const flaky: Embedder = { model: embedder.model, embed: async (texts, signal) => {
+    if (fail) throw new Error("server down");
+    return embedder.embed(texts, signal);
+  } };
+  const indexer = memoryIndexer(store.memory, () => flaky);
+  cleanup.push(async () => indexer.close());
+  indexer.kick();
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+  expect(store.memory.unembedded(embedder.model, 10)).toHaveLength(1);
+  fail = false;
+  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.waitFor(() => expect(store.memory.unembedded(embedder.model, 10)).toEqual([]));
+});
+
+it("answers recall by keyword when embeddings are off or the server fails, and by meaning when it answers", async () => {
+  const { store } = await storeWithConversation();
+  store.memory.remember("Takes oat milk");
+  const { embedder } = topicEmbedder();
+  const indexer = memoryIndexer(store.memory, () => embedder);
+  cleanup.push(async () => indexer.close());
+  indexer.kick();
+  await vi.waitFor(() => expect(store.memory.unembedded(embedder.model, 10)).toEqual([]));
+  const recall = (current: Embedder | undefined) => memoryTools(store.memory, () => current).find((tool) => tool.name === "recall")!;
+  const ask = async (current: Embedder | undefined, query: string) =>
+    JSON.parse(String(await recall(current).run({ query }, { signal: AbortSignal.timeout(1_000) }))) as unknown;
+  expect(await ask(undefined, "beverage")).toEqual({ searched: "keywords", facts: [], summaries: [] });
+  expect(await ask({ model: embedder.model, embed: async () => { throw new Error("down"); } }, "milk"))
+    .toEqual({ searched: "keywords", facts: ["Takes oat milk"], summaries: [] });
+  expect(await ask(embedder, "beverage")).toEqual({ searched: "meaning and keywords", facts: ["Takes oat milk"], summaries: [] });
+});
+
+it("indexes facts and summaries saved before search existed", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "opendual-search-"));
+  cleanup.push(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "host.sqlite");
+  const db = new DatabaseSync(path);
+  const searchIndex = migrations.indexOf(searchMigration);
+  for (const migration of migrations.slice(0, searchIndex)) db.exec(migration);
+  db.exec(`PRAGMA user_version = ${searchIndex}`);
+  db.prepare("INSERT INTO memory_facts (search_text, fact) VALUES ('prefers window seats', 'Prefers window seats')").run();
+  db.prepare("INSERT INTO conversations (id, body) VALUES ('c', '{}')").run();
+  db.prepare("INSERT INTO runs (id, conversation_id, status, body) VALUES ('r', 'c', 'finished', '{}')").run();
+  db.prepare("INSERT INTO history_compactions (through_run_id, body) VALUES ('r', ?)").run(JSON.stringify({ throughRunId: "r", summary: "Booked the Lisbon trip." }));
+  db.close();
+
+  const store = new SqliteStore(path);
+  try {
+    expect(store.memory.recall("window")).toEqual([{ kind: "fact", text: "Prefers window seats" }]);
+    expect(store.memory.recall("lisbon")).toEqual([{ kind: "summary", text: "Booked the Lisbon trip." }]);
+    expect(store.memory.forget("Prefers window seats")).toBe(true);
+    expect(store.memory.recall("window")).toEqual([]);
+  } finally {
+    store.close();
+  }
 });

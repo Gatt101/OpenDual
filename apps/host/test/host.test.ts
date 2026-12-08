@@ -448,7 +448,7 @@ it("loads an editable owner profile and recalls approved facts in new conversati
   await second.stream(next.id).until(finished(recall.id));
   expect(secondProvider.requests[0]?.system).toBe("Base prompt\n\n# Owner profile\nPrefer detailed status updates.");
   expect(secondProvider.requests[1]?.messages.at(-1)).toMatchObject({
-    content: [{ type: "tool_result", content: JSON.stringify([fact]) }],
+    content: [{ type: "tool_result", content: JSON.stringify({ searched: "keywords", facts: [fact], summaries: [] }) }],
   });
 });
 

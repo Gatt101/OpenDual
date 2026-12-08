@@ -21,6 +21,8 @@ interface Compaction {
 
 export class MemoryStore {
   private readonly db: DatabaseSync;
+  /** Called after a fact or summary is saved, so the indexer can embed it. */
+  changed?: () => void;
 
   constructor(db: DatabaseSync) {
     this.db = db;
@@ -30,19 +32,63 @@ export class MemoryStore {
     const count = Number(this.db.prepare("SELECT count(*) AS n FROM memory_facts").get()!.n);
     if (count >= MAX_FACTS) throw new Error(`Memory holds ${MAX_FACTS} facts already. Forget some before remembering more.`);
     this.db.prepare("INSERT OR IGNORE INTO memory_facts (search_text, fact) VALUES (?, ?)").run(searchText(fact), fact);
+    this.changed?.();
   }
 
   forget(fact: string): boolean {
     return Number(this.db.prepare("DELETE FROM memory_facts WHERE search_text = ?").run(searchText(fact)).changes) > 0;
   }
 
-  recall(query: string): string[] {
-    const words = searchText(query).split(/\s+/);
+  /**
+   * The facts and conversation summaries that best match the query: by keyword, and by meaning when the query's
+   * embedding is given. Each list is ranked on its own, then merged by reciprocal rank (a hit near the top of either
+   * list ranks high). Rows not yet embedded with this model are still found by keyword.
+   */
+  recall(query: string, semantic?: QueryVector): Memory[] {
+    const ranked = new Map<string, { memory: Memory; score: number }>();
+    const add = (hits: Array<Memory & { ref: string }>) => hits.forEach(({ ref, ...memory }, rank) => {
+      const key = `${memory.kind}\0${ref}`;
+      const entry = ranked.get(key) ?? { memory, score: 0 };
+      entry.score += 1 / (RRF_K + rank + 1);
+      ranked.set(key, entry);
+    });
+    // Each word is quoted, so FTS5 syntax in the query is plain text, and matched as a prefix, so "proj" finds "project".
+    const words = searchText(query).match(/[\p{L}\p{N}]+/gu) ?? [];
+    if (words.length) {
+      add(this.db.prepare(`SELECT kind, ref, text FROM memory_search WHERE memory_search MATCH ? ORDER BY rank LIMIT ${CANDIDATES}`)
+        .all(words.map((word) => `"${word}"*`).join(" OR ")).map(memoryRow));
+    }
+    if (semantic) {
+      // ponytail: a full scan of every stored vector, fine for the fact cap and summaries; sqlite-vec once transcripts
+      // and documents are indexed.
+      const scored = this.db.prepare(`
+        SELECT 'fact' AS kind, search_text AS ref, fact AS text, vector FROM memory_facts WHERE vector_model = ?
+        UNION ALL
+        SELECT 'summary', through_run_id, json_extract(body, '$.summary'), vector FROM history_compactions WHERE vector_model = ?
+      `).all(semantic.model, semantic.model).map((row) => ({ ...memoryRow(row), score: dot(semantic.vector, vectorOf(row.vector)) }));
+      add(scored.sort((left, right) => right.score - left.score).slice(0, CANDIDATES));
+    }
+    return [...ranked.values()].sort((left, right) => right.score - left.score).slice(0, 10).map(({ memory }) => memory);
+  }
+
+  /** Facts and summaries with no embedding from this model yet, oldest first. */
+  unembedded(model: string, limit: number): Array<Memory & { ref: string }> {
     return this.db.prepare(`
-      SELECT fact FROM memory_facts WHERE NOT EXISTS (
-        SELECT 1 FROM json_each(?) WHERE instr(search_text, value) = 0
-      ) ORDER BY rowid DESC LIMIT 10
-    `).all(JSON.stringify(words)).map((row) => String(row.fact));
+      SELECT 'fact' AS kind, search_text AS ref, fact AS text FROM memory_facts WHERE vector_model IS NOT ?
+      UNION ALL
+      SELECT 'summary', through_run_id, json_extract(body, '$.summary') FROM history_compactions WHERE vector_model IS NOT ?
+      LIMIT ?
+    `).all(model, model, limit).map(memoryRow);
+  }
+
+  /** Saves embeddings. A row forgotten while it was being embedded stays forgotten. */
+  saveEmbeddings(model: string, rows: ReadonlyArray<{ kind: Memory["kind"]; ref: string }>, vectors: readonly Float32Array[]): void {
+    const fact = this.db.prepare("UPDATE memory_facts SET vector = ?, vector_model = ? WHERE search_text = ?");
+    const summary = this.db.prepare("UPDATE history_compactions SET vector = ?, vector_model = ? WHERE through_run_id = ?");
+    rows.forEach(({ kind, ref }, index) => {
+      const vector = vectors[index]!;
+      (kind === "fact" ? fact : summary).run(new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength), model, ref);
+    });
   }
 
   latestCompaction(runId: string): Compaction | undefined {
@@ -58,6 +104,7 @@ export class MemoryStore {
   saveCompaction(compaction: Compaction): void {
     this.db.prepare("INSERT INTO history_compactions (through_run_id, body) VALUES (?, ?)")
       .run(compaction.throughRunId, JSON.stringify(compaction));
+    this.changed?.();
   }
 }
 
@@ -65,7 +112,112 @@ function searchText(value: string): string {
   return value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-export function memoryTools(store: MemoryStore) {
+/** A saved fact, or the summary of an earlier stretch of a conversation. */
+export interface Memory {
+  kind: "fact" | "summary";
+  text: string;
+}
+
+/** A query's embedding, and the model that made it: only vectors from the same model are compared with it. */
+export interface QueryVector {
+  model: string;
+  vector: Float32Array;
+}
+
+/** Makes embeddings. `model` names the model and its server, so vectors from another one are never compared. */
+export interface Embedder {
+  model: string;
+  embed(texts: readonly string[], signal: AbortSignal): Promise<Float32Array[]>;
+}
+
+/** The usual constant for reciprocal rank fusion: it keeps a single top hit from outweighing agreement between lists. */
+const RRF_K = 60;
+const CANDIDATES = 20;
+/** Embedding models take a few thousand tokens; a longer summary is embedded by its start. */
+const EMBED_CHARS = 8_000;
+const QUERY_TIMEOUT_MS = 5_000;
+
+function memoryRow(row: Record<string, unknown>): Memory & { ref: string } {
+  return { kind: row.kind === "summary" ? "summary" : "fact", ref: String(row.ref), text: String(row.text) };
+}
+
+/** A stored vector, copied so its floats are aligned. */
+function vectorOf(blob: unknown): Float32Array {
+  return blob instanceof Uint8Array ? new Float32Array(blob.slice().buffer) : new Float32Array();
+}
+
+/** Embeddings are stored scaled to length 1, so the dot product is the cosine similarity. */
+function dot(left: Float32Array, right: Float32Array): number {
+  if (left.length !== right.length) return -1;
+  let sum = 0;
+  for (let index = 0; index < left.length; index++) sum += left[index]! * right[index]!;
+  return sum;
+}
+
+/**
+ * Embeds facts and summaries in the background, a batch at a time, so remembering never waits for a server. A model
+ * change re-embeds everything; until then recall falls back to keywords for rows not yet embedded. A failure waits a
+ * minute and tries again.
+ */
+export function memoryIndexer(store: MemoryStore, embedder: () => Embedder | undefined) {
+  const stopped = new AbortController();
+  let running = false;
+  let again = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  async function index(): Promise<void> {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    clearTimeout(retry);
+    try {
+      for (let current = embedder(); current && !stopped.signal.aborted; current = embedder()) {
+        const rows = store.unembedded(current.model, 16);
+        if (!rows.length) break;
+        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(60_000)]);
+        const vectors = await current.embed(rows.map(({ text }) => text.slice(0, EMBED_CHARS)), signal);
+        if (stopped.signal.aborted) break;
+        store.saveEmbeddings(current.model, rows, vectors);
+      }
+    } catch {
+      if (!stopped.signal.aborted) {
+        retry = setTimeout(() => void index(), 60_000);
+        retry.unref?.();
+      }
+    } finally {
+      running = false;
+      if (again && !stopped.signal.aborted) {
+        again = false;
+        void index();
+      }
+    }
+  }
+  store.changed = () => void index();
+  return {
+    kick: () => void index(),
+    close: () => {
+      stopped.abort();
+      clearTimeout(retry);
+    },
+  };
+}
+
+/** The query's embedding, or undefined when embeddings are off or the server does not answer in time. */
+async function queryVector(embedder: Embedder | undefined, query: string, signal: AbortSignal): Promise<QueryVector | undefined> {
+  if (!embedder) return undefined;
+  try {
+    const [vector] = await embedder.embed([query], AbortSignal.any([signal, AbortSignal.timeout(QUERY_TIMEOUT_MS)]));
+    return vector && { model: embedder.model, vector };
+  } catch {
+    return undefined;
+  }
+}
+
+/** A long summary is cut in recall results; the conversation it came from keeps the whole of it. */
+const SUMMARY_CHARS = 2_000;
+
+export function memoryTools(store: MemoryStore, embedder?: () => Embedder | undefined) {
   return [
     defineTool({
       name: "remember", actionClass: "write",
@@ -85,9 +237,17 @@ export function memoryTools(store: MemoryStore) {
     }),
     defineTool({
       name: "recall", actionClass: "read",
-      description: "Find up to ten saved facts containing all the supplied keywords.",
+      description: "Find up to ten saved facts and summaries of earlier conversations that match the query, by meaning or by keyword.",
       input: z.object({ query: z.string().trim().min(1).max(200) }),
-      run: ({ query }) => JSON.stringify(store.recall(query)),
+      run: async ({ query }, { signal }) => {
+        const semantic = await queryVector(embedder?.(), query, signal);
+        const found = store.recall(query, semantic);
+        return JSON.stringify({
+          searched: semantic ? "meaning and keywords" : "keywords",
+          facts: found.flatMap(({ kind, text }) => kind === "fact" ? [text] : []),
+          summaries: found.flatMap(({ kind, text }) => kind === "summary" ? [text.slice(0, SUMMARY_CHARS)] : []),
+        });
+      },
     }),
   ];
 }
