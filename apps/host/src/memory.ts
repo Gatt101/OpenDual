@@ -5,7 +5,7 @@ import { untilAborted } from "@opendual/core/guards";
 import { defineTool } from "@opendual/core/tools";
 import type { HistoryRequest } from "@opendual/core/loop";
 import { ProviderError, type CompactionBlock, type MessageParam, type Provider, type TurnRequest } from "@opendual/core/types";
-import type { Meeting } from "@opendual/protocol";
+import { meetingSchema, type Meeting } from "@opendual/protocol";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
 
@@ -135,13 +135,20 @@ export class MemoryStore {
 
   meetingPrep(conversationId: string): MeetingPrep | undefined {
     const row = this.db.prepare("SELECT body FROM meeting_preps WHERE conversation_id = ?").get(conversationId);
+    if (!row) return undefined;
+    // A damaged cache must not stop live replies, or forgetting, in its conversation.
     try {
-      return row && JSON.parse(String(row.body)) as MeetingPrep;
+      return meetingPrepSchema.safeParse(JSON.parse(String(row.body))).data;
     } catch {
-      return undefined; // a damaged cache must not stop live replies in its conversation
+      return undefined;
     }
   }
 }
+
+const meetingPrepSchema = z.object({
+  meeting: meetingSchema,
+  notes: z.array(z.object({ kind: z.enum(["fact", "summary"]), text: z.string() })),
+});
 
 /** What memory held about a meeting shortly before it began. */
 export interface MeetingPrep {
@@ -165,7 +172,9 @@ export async function prepareMeeting(
   // must not replace the prep of a later meeting that is still useful.
   const current = store.meetingPrep(conversationId)?.meeting;
   const expired = (startsAt: number) => now > startsAt + MEETING_PREP_MS;
-  if (expired(meeting.startsAt) || (current && current.startsAt > meeting.startsAt && !expired(current.startsAt))) {
+  // The same meeting moved earlier replaces its own prep.
+  const later = current && current.title !== meeting.title && current.startsAt > meeting.startsAt && !expired(current.startsAt);
+  if (expired(meeting.startsAt) || later) {
     return `"${meeting.title}" was not prepared: a later meeting's prep is in use, or this meeting is long over.`;
   }
   const queries = [meeting.title, ...meeting.participants];

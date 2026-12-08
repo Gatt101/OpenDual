@@ -7,7 +7,7 @@ import { ProviderError } from "@opendual/core/types";
 import { settingsSchema } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { embedderFor } from "../src/host.ts";
-import { MAX_FACTS, MEETING_PREP_MS, memoryIndexer, memoryTools, prepareMeeting, type Embedder, type QueryVector } from "../src/memory.ts";
+import { MAX_FACTS, MEETING_PREP_MS, meetingPrepText, memoryIndexer, memoryTools, prepareMeeting, type Embedder, type QueryVector } from "../src/memory.ts";
 import { migrations } from "../src/migrations.ts";
 import { searchMigration } from "../src/search-migration.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
@@ -267,4 +267,20 @@ it("takes a forgotten fact out of meeting preps that copied it", async () => {
   expect(store.memory.meetingPrep(conversation.id)?.notes).toHaveLength(2);
   expect(store.memory.forget("sam owns the budget")).toBe(true);
   expect(store.memory.meetingPrep(conversation.id)?.notes).toEqual([{ kind: "fact", text: "Sam prefers mornings" }]);
+});
+
+it("reads a damaged meeting prep as none, and lets a moved meeting replace its own prep", async () => {
+  const { store } = await storeWithConversation();
+  const conversation = { id: randomUUID(), title: "T", createdAt: 0 };
+  store.createConversation(conversation);
+  const signal = AbortSignal.timeout(1_000);
+  await prepareMeeting(store.memory, undefined, conversation.id, { title: "Review", startsAt: 20_000, participants: [] }, signal, 0);
+  const moved = { title: "Review", startsAt: 10_000, participants: [] };
+  await prepareMeeting(store.memory, undefined, conversation.id, moved, signal, 0);
+  expect(store.memory.meetingPrep(conversation.id)?.meeting).toEqual(moved);
+  store.memory.saveMeetingPrep(conversation.id, { meeting: null } as never);
+  expect(store.memory.meetingPrep(conversation.id)).toBeUndefined();
+  expect(meetingPrepText(store.memory, conversation.id, 0)).toBeUndefined();
+  store.memory.remember("A fact");
+  expect(store.memory.forget("A fact")).toBe(true);
 });
