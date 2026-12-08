@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Blocks, Cpu, Monitor, Moon, Palette, Plug, ShieldCheck, Smartphone, Sun, X, type LucideIcon } from "lucide-react";
 import type { ActionClass, CodexStatus, Decision, ModelOption, ProviderKind, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
@@ -73,6 +73,7 @@ function presetOf(settings: Settings): Preset {
 
 export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const fastModels = useId();
   const [settings, setSettings] = useState<Settings>();
   const [credential, setCredential] = useState<CredentialState>();
   const [key, setKey] = useState("");
@@ -142,7 +143,9 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     setBusy(true);
     setFeedback(undefined);
     try {
-      setSettings(await api.saveSettings(settings));
+      const { fastModel: input, ...rest } = settings;
+      const fastModel = settings.provider === "codex" ? undefined : input?.trim();
+      setSettings(await api.saveSettings(fastModel ? { ...rest, fastModel } : rest));
       setFeedback({ text: "Settings saved." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not save settings.", error: true });
@@ -189,11 +192,11 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
               <div className="settings-grid">
                 <label>Provider<select value={custom ? "custom" : presetOf(settings).id} onChange={(event) => {
                   const preset = presets.find((item) => item.id === event.target.value)!;
-                  const { baseUrl: _, ...rest } = settings;
+                  const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
                   setCustom(preset.id === "custom");
                   // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
                   const model = preset.provider === "codex" ? "default" : "";
-                  if (preset.id === "custom") setSettings({ ...settings, provider: "openai-compatible", model });
+                  if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
                   else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
                 }}>
                   {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
@@ -205,6 +208,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                       setSettings(event.target.value ? { ...rest, baseUrl: event.target.value } : rest);
                     }} />
                 </label>}
+              </div>
+              <div className="settings-grid">
                 {(() => {
                   const codexDefault = settings.provider === "codex";
                   const listed = models.list.some((model) => model.id === settings.model) || (codexDefault && settings.model === "default");
@@ -233,6 +238,13 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                     }}>Choose from the list</button>}
                   </label>;
                 })()}
+                {settings.provider !== "codex" && <label>Fast model
+                  <input list={fastModels} maxLength={160} placeholder="Use main model" value={settings.fastModel ?? ""}
+                    onChange={(event) => setSettings({ ...settings, fastModel: event.target.value || undefined })} />
+                  <datalist id={fastModels}>
+                    {models.list.map((model) => <option key={model.id} value={model.id} label={model.name} />)}
+                  </datalist>
+                </label>}
                 {settings.provider !== "openai-compatible" && <label>Effort<select value={settings.effort} onChange={(event) => setSettings({ ...settings, effort: event.target.value as Settings["effort"] })}>
                   {efforts.map((effort) => <option key={effort} value={effort}>{effort === "xhigh" ? "Extra high" : words(effort)}</option>)}
                 </select></label>}
@@ -249,6 +261,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                   : codex.signedIn ? `Codex is ready: ${codex.signedIn}.` : "Codex is installed but not signed in. Open Codex and sign in with ChatGPT."}</p>
                 <p>Runs use your own Codex and its sign-in; OpenDual never sees it. Codex uses its own tools inside its sandbox, so your
                   approval rules do not apply to a Codex run. Reminders are delivered as plain messages, and follow-up drafts need an API-key provider.</p>
+                <p>Real-time turns require an API model provider.</p>
               </div>}
             </fieldset>}
             {tab === "approvals" && <><fieldset disabled={busy}>
