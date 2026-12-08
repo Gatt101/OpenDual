@@ -503,7 +503,8 @@ export function embedderFor(settings: Settings | undefined, env: NodeJS.ProcessE
   const { baseUrl, model } = config;
   const apiKey = openaiKeyFor(baseUrl, env);
   return {
-    model: `${model} @ ${new URL(baseUrl ?? DEFAULT_OPENAI_BASE_URL).origin}`,
+    // The whole server URL, not only its origin: one origin can serve several APIs, each with its own models.
+    model: `${model} @ ${new URL(baseUrl).href.replace(/\/+$/, "")}`,
     embed: (texts, signal) => embed({ baseUrl, model, apiKey, signal }, texts),
   };
 }

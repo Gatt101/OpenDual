@@ -125,9 +125,10 @@ export const settingsSchema = z.strictObject({
   }),
   /**
    * Where memory gets embeddings for search by meaning: any OpenAI-compatible `/embeddings` server, such as OpenAI or a
-   * local Ollama. Unset means memory searches by keyword only.
+   * local Ollama. Every fact and conversation summary is sent to it, so the server is always named, never a default.
+   * Unset means memory searches by keyword only.
    */
-  embeddings: z.strictObject({ baseUrl: baseUrlSchema.optional(), model: z.string().trim().min(1).max(160) }).optional(),
+  embeddings: z.strictObject({ baseUrl: baseUrlSchema, model: z.string().trim().min(1).max(160) }).optional(),
 });
 
 export const conversationsSchema = z.array(conversationSchema);

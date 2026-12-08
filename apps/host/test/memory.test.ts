@@ -3,7 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { settingsSchema } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
+import { embedderFor } from "../src/host.ts";
 import { MAX_FACTS, memoryIndexer, memoryTools, type Embedder, type QueryVector } from "../src/memory.ts";
 import { migrations } from "../src/migrations.ts";
 import { searchMigration } from "../src/search-migration.ts";
@@ -156,4 +158,15 @@ it("indexes facts and summaries saved before search existed", async () => {
   } finally {
     store.close();
   }
+});
+
+it("needs a named embeddings server, and keys its vectors by the whole server URL", () => {
+  const base = { model: "m", effort: "low", policy: { classes: { read: "allow", write: "ask", external: "ask", commitment: "ask" }, approvalTimeoutMs: 1_000 } };
+  expect(settingsSchema.safeParse({ ...base, embeddings: { model: "nomic-embed-text" } }).success).toBe(false);
+  expect(embedderFor(undefined)).toBeUndefined();
+  const settings = (baseUrl: string) => settingsSchema.parse({ ...base, embeddings: { baseUrl, model: "nomic-embed-text" } });
+  const openai = embedderFor(settings("http://proxy.test/openai/v1/"), {})!;
+  const ollama = embedderFor(settings("http://proxy.test/ollama/v1"), {})!;
+  expect(openai.model).toBe("nomic-embed-text @ http://proxy.test/openai/v1");
+  expect(ollama.model).not.toBe(openai.model);
 });
