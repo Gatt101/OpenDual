@@ -1,6 +1,6 @@
 // What a client knows about one conversation: a snapshot from the host, merged with the live event stream.
 // Shared by the desktop and the phone app, so both show runs, approvals and streamed text the same way.
-import type { Approval, Conversation, Run, StreamEvent } from "@opendual/protocol";
+import type { Approval, Conversation, Run, RunOrigin, StreamEvent } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 
 export interface Thread extends ConversationState {
@@ -8,6 +8,21 @@ export interface Thread extends ConversationState {
   cursor: number;
   events: StreamEvent[];
   drafts: Record<string, string>;
+}
+
+/**
+ * How to show a run's request when the owner neither typed nor said it, or undefined when they did. A routine's
+ * prompt is the owner's own words; reminder, follow-up and hand-off prompts are host notes meant for the model.
+ */
+export function automatedRequest(origin: RunOrigin, text: string): string | undefined {
+  if (origin.type === "hand_off") {
+    // The owner sees the model-written task, since it is what any approval in the run comes from.
+    const task = /<task>\n([\s\S]*)\n<\/task>$/.exec(text)?.[1]?.replaceAll("&lt;", "<");
+    return `Background work handed off from a live reply${task ? `: ${task}` : ""}`;
+  }
+  if (origin.type !== "schedule") return undefined;
+  if (origin.kind === "cron") return `Scheduled routine: ${text}`;
+  return origin.kind === "reminder" ? "A reminder you set is due" : "A follow-up is due";
 }
 
 export function emptyThread(id: string | null): Thread {

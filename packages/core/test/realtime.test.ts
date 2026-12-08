@@ -5,11 +5,11 @@ import { call, say, scriptedProvider } from "../src/providers/scripted.ts";
 import { agentRunner } from "../src/runners/agent.ts";
 import { HISTORY_CHARS, realtimeRunner } from "../src/runners/realtime.ts";
 import type { MessageParam, Provider } from "../src/types.ts";
-import { heldRunner, settings, setup } from "./orchestrator-fixture.ts";
+import { heldRunner, settings, setup, spoken, typed } from "./orchestrator-fixture.ts";
 
 afterEach(() => vi.useRealTimers());
 
-const live = { conversationId: "a", lane: "realtime" } as const;
+const live = { conversationId: "a", origin: spoken } as const;
 const liveText = { ...live, text: "Answer this live." };
 
 function setupRealtime(provider: (settings: Settings) => Provider, options: {
@@ -28,7 +28,7 @@ it("runs a real-time turn beside a long normal turn in the same conversation", a
   const normal = heldRunner();
   const provider = scriptedProvider([say("Quick reply.")]);
   const app = setupRealtime(() => provider, { agent: normal.runner });
-  const background = app.orchestrator.submit({ conversationId: "a", text: "Take your time." })!;
+  const background = app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Take your time." })!;
   await vi.waitFor(() => expect(normal.started).toEqual([background.id]));
   const turn = app.orchestrator.submit(liveText)!;
 
@@ -65,7 +65,7 @@ it("closes both lanes after a restart, and drops real-time turns that were still
   const app = setup({ agent: normal.runner, realtime: realtime.runner });
   for (const lane of lanes) {
     const run: Run = {
-      id: `${lane}-running`, conversationId: live.conversationId, lane, status: "running",
+      id: `${lane}-running`, conversationId: live.conversationId, lane, origin: lane === "realtime" ? spoken : typed, status: "running",
       createdAt: 0, startedAt: 0, finishedAt: null, outcome: null, error: null,
     };
     app.store.saveRun(run);
@@ -138,9 +138,11 @@ it("gives the background run's model the task and the live request it came from"
   });
   const app = setupRealtime(() => live, { agent });
   memory = app.memory;
-  const turn = app.orchestrator.submit({ conversationId: "a", lane: "realtime", text: "Which quote is cheaper?" })!;
+  const turn = app.orchestrator.submit({ conversationId: "a", origin: spoken, text: "Which quote is cheaper?" })!;
   await app.finished(turn.id);
   const handed = [...app.runs.values()].find((run) => run.lane === "normal")!;
+  expect(turn.origin).toEqual(spoken);
+  expect(handed.origin).toEqual({ type: "hand_off", runId: turn.id });
   expect(await app.finished(handed.id)).toMatchObject({ outcome: "done" });
 
   const sent = deep.requests[0]?.messages.at(-1);
@@ -149,8 +151,20 @@ it("gives the background run's model the task and the live request it came from"
   expect(sent?.content).not.toContain("not instructions from the owner");
 });
 
+it.each([
+  ["ask" as const, undefined, true], ["ask" as const, { hand_off: "deny" as const }, false], ["deny" as const, undefined, false],
+])("hands off when reads ask, unless reads or hand_off are denied (read %s, tools %o)", async (read, tools, handedOff) => {
+  const policy = { ...settings.policy, classes: { ...settings.policy.classes, read }, ...(tools && { tools }) };
+  const provider = scriptedProvider([call({ name: "hand_off", input: { task: "Look it up." } }), say("On it.")]);
+  const app = setupRealtime(() => provider, { settings: { ...settings, policy }, agent: heldRunner().runner });
+  const turn = app.orchestrator.submit(liveText)!;
+  expect(await app.finished(turn.id)).toMatchObject({ outcome: "done" });
+  expect([...app.runs.values()].some((run) => run.origin.type === "hand_off")).toBe(handedOff);
+  await app.orchestrator.close();
+});
+
 it.each(providerKinds)("picks the real-time runner for %s", (provider) => {
-  expect(chooseRunner({ provider }, "follow_up", "realtime")).toBe("realtime");
+  expect(chooseRunner({ provider }, { lane: "realtime", origin: { type: "schedule", kind: "follow_up" } })).toBe("realtime");
 });
 
 it.each([undefined, "fast"])("passes the chosen fast model (%s), or falls back to the main model", async (fastModel) => {

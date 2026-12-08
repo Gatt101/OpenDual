@@ -5,7 +5,7 @@ import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { ApprovalCard, words } from "./approval.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { SettingsDialog } from "./settings.tsx";
-import { emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
+import { automatedRequest, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 import { Timeline } from "./timeline.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -238,7 +238,10 @@ export function App({ api }: { api: DesktopApi }) {
               const answers = live ? [] : saved;
               const partial = live ?? (!saved.length ? current.drafts[run.id] : undefined);
               return <section className="turn" key={run.id}>
-                {messages.filter(({ role }) => role === "user").map((message) => <Message key={message.id} message={message} openLink={openLink} />)}
+                {messages.filter(({ role }) => role === "user").map((message) => {
+                  const automated = automatedRequest(run.origin, message.text);
+                  return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <Message key={message.id} message={message} openLink={openLink} />;
+                })}
                 {current.approvals.filter(({ runId }) => runId === run.id).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} />)}
                 {answers.map((message) => <Message key={message.id} message={message} openLink={openLink} />)}
                 {partial && <Message message={{ role: "assistant", text: partial }} openLink={openLink} />}

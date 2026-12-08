@@ -67,8 +67,8 @@ it("sets a broken routine aside for an hour and still fires the routines behind 
   store.schedule.save({ id: randomUUID(), conversationId, kind: "reminder", dueAt: now - 1, prompt: "fine" });
   const queued: string[] = [];
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-  const stop = startScheduler(store.schedule, { now: () => now, poll: () => () => {} }, (id, prompt, onQueued) => {
-    const run: Run = { id: randomUUID(), conversationId: id, lane: "normal", status: "queued", createdAt: now, startedAt: null, finishedAt: null, outcome: null, error: null };
+  const stop = startScheduler(store.schedule, { now: () => now, poll: () => () => {} }, ({ conversationId: id, text: prompt, origin }, onQueued) => {
+    const run: Run = { id: randomUUID(), conversationId: id, lane: "normal", origin, status: "queued", createdAt: now, startedAt: null, finishedAt: null, outcome: null, error: null };
     // The host runs onQueued inside the enqueue transaction; a throw there means no run was created.
     store.transaction(() => {
       store.saveRun(run);

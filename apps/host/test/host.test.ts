@@ -292,7 +292,7 @@ it("recovers a stored queue without running an interrupted action again", async 
   const store = new SqliteStore(join(dataDir, "host.sqlite"));
   const conversationId = randomUUID();
   const now = Date.now();
-  const base = { conversationId, lane: "normal" as const, createdAt: now, finishedAt: null, outcome: null, error: null };
+  const base = { conversationId, lane: "normal" as const, origin: { type: "message" } as const, createdAt: now, finishedAt: null, outcome: null, error: null };
   const running: Run = { ...base, id: randomUUID(), status: "running", startedAt: now };
   const queued: Run = { ...base, id: randomUUID(), status: "queued", startedAt: null };
   const approval: Approval = {
@@ -368,7 +368,7 @@ it("closes a tool call left open by a crash before the next request", async () =
   const store = new SqliteStore(join(dataDir, "host.sqlite"));
   const conversationId = randomUUID();
   const now = Date.now();
-  const base = { conversationId, lane: "normal" as const, createdAt: now, finishedAt: null, outcome: null, error: null };
+  const base = { conversationId, lane: "normal" as const, origin: { type: "message" } as const, createdAt: now, finishedAt: null, outcome: null, error: null };
   const crashed: Run = { ...base, id: randomUUID(), status: "running", startedAt: now };
   const queued: Run = { ...base, id: randomUUID(), status: "queued", startedAt: null };
   const toolCall = { type: "tool_use" as const, id: "toolu_crash", name: "save", input: { text: "test value" } };

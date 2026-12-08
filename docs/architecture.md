@@ -88,7 +88,9 @@ flowchart TB
 ### How the harness is connected today
 
 - **The harness is `packages/core`.** It holds the orchestrator, the runners (the agent loop and the Codex runner), the guards, the approval policy and the model providers. It is portable: it imports no Node built-ins, so it runs in Node, Electron and React Native. It knows nothing about HTTP, SQLite or Electron.
-- **The orchestrator decides what runs.** The [orchestrator](../packages/core/src/orchestrator.ts) takes each trigger and queues it, one run at a time per conversation. It picks the runner, and it handles approvals, stopping and recovery after a crash. Every runner reports through the same events and run log.
+- **The orchestrator decides what runs.** The [orchestrator](../packages/core/src/orchestrator.ts) takes each trigger and queues it, one run at a time per conversation lane. It picks the lane and the runner from the trigger's origin, and it handles approvals, stopping and recovery after a crash. Every runner reports through the same events and run log.
+- **Every run records what started it.** A trigger carries an origin: a typed message or speech (with the kind of presence that sent it), a scheduled routine, reminder or follow-up, or a hand-off from a live turn. The run keeps the origin, and a new source adds an origin rather than a new path through the orchestrator.
+  - **Hand-offs ask first.** Work a live turn hands off asks before every write, external or commitment action, whatever the owner's policy allows. Reads follow the owner's policy. Under Codex, which cannot ask, handed-off work is refused.
   - **Agent runner:** OpenDual's own loop, with the model provider, the tools, the compacted history and the approval policy.
   - **Codex runner:** with Codex selected, the whole run goes to the owner's own Codex. Codex runs its own loop and tools under its own sandbox.
   - **Scheduled runner:** with Codex selected, reminders and follow-ups are delivered without a model, because Codex cannot ask for approvals.
@@ -102,8 +104,8 @@ flowchart TB
 ### Where the current design falls short of the target
 
 - **Two lanes, no preemption.** Each conversation has a normal lane and a real-time lane, one run at a time in each. Owner speech takes the real-time lane, so a live reply never waits behind a long run. A live reply is not yet cut off when someone speaks.
-- **Runs start from only two sources:** a typed message or a scheduled routine.
-- **Meeting events are not handled yet.** The [presence API](presence-api.md) defines them. The real-time lane exists, but meeting turns reach it only with the Claude Meet integration and an approval gate on their hand-offs.
+- **Runs start from three sources:** an owner message or speech, a scheduled routine, and a hand-off from a live turn. Meeting, connector and watcher triggers arrive with the work that needs them.
+- **Meeting events are not handled yet.** The [presence API](presence-api.md) defines them. The real-time lane and the approval gate on hand-offs exist, but meeting turns reach them only with the Claude Meet integration.
 - **Memory is keyword-only.** It matches substrings, with no semantic retrieval.
 
 ---
@@ -210,7 +212,7 @@ The orchestrator decides which runner handles a trigger, in which lane, with whi
 
 ### Runs start from anything
 
-Today, a run starts from a typed message or a scheduled routine. In the target, any trigger can start one: a presence event, a meeting event, a connector event such as a new email, a proactive watcher, or a schedule. Every run goes through the orchestrator and gets the same guards, policy and run log.
+Any trigger can start a run: a presence event, a schedule, a hand-off, and later a meeting event, a connector event such as a new email, or a proactive watcher. Every run goes through the orchestrator as one trigger type, gets the same guards, policy and run log, and records its origin. Adding a source means adding an origin, not changing the run manager.
 
 ### Real-time lane for meetings
 

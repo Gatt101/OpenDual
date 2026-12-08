@@ -46,13 +46,15 @@ Every local presence currently shares the one host token, so a capability is a d
 | `meeting.ended` | `conversationId`, `meetingId` | no | `501` for now |
 | `meeting.question` | `conversationId`, `meetingId`, `from`, `text` | no | `501` for now |
 
-Meeting events are part of the contract, so Claude Meet can build against them. The host answers `501` until the Claude Meet integration exists and hand-offs from meeting turns are gated.
+Meeting events are part of the contract, so Claude Meet can build against them. The host answers `501` until the Claude Meet integration exists.
 
 Other answers: `400` for a body that does not match the contract (including a meeting presence that declares `owner`), `403` for an owner event from a presence without `owner`, `404` for an unknown conversation, run or approval, and `503` when the host is shutting down.
 
 The host turns owner messages and speech into triggers for the orchestrator in `packages/core`, and passes stops and approval answers to it.
 
-Each conversation has two lanes, each running one run at a time. Typed messages go to the `normal` lane. Speech goes to the `realtime` lane: a fast model gives a short reply, so it never waits behind a long run. Speech turns that are still waiting are stopped and their words join the newest one, so the reply answers the whole thought. A live turn sees the owner's requests and the assistant's text replies, without raw tool calls or results. Those replies can still quote fetched content such as an email. When it needs more work, it hands the task to a new run in the normal lane, which follows the owner's usual policy and approvals. With Codex as the provider, speech goes to the normal lane, because Codex has no fast mode.
+Each run records what started it as its `origin`, sent with every `run.updated`: `message` or `speech` with the presence `kind` (never its name, which is self-declared and would reach every presence), `schedule` with the routine's kind, or `hand_off` for work a live turn handed off. Handed-off work asks before every write, external or commitment action, whatever the owner's policy allows, and is refused under Codex, which cannot ask.
+
+Each conversation has two lanes, each running one run at a time. Typed messages go to the `normal` lane. Speech goes to the `realtime` lane: a fast model gives a short reply, so it never waits behind a long run. Speech turns that are still waiting are stopped and their words join the newest one, so the reply answers the whole thought. A live turn sees the owner's requests and the assistant's text replies, without raw tool calls or results. Those replies can still quote fetched content such as an email. When it needs more work, it hands the task to a new run in the normal lane, which asks the owner before every action that changes something. A read policy of `ask` does not stop hand-offs; denying reads, or `hand_off` itself, does. With Codex as the provider, speech goes to the normal lane, because Codex has no fast mode.
 
 Reading state (conversations, transcripts, runs, approvals, settings) stays on the plain `GET` endpoints under `/v1/`. Those are queries, not events.
 
@@ -67,7 +69,7 @@ Each frame is a `StreamEvent`: `{ seq, runId, conversationId, at, data }`. The h
 
 | `data.type` | Means | Sent to |
 |---|---|---|
-| `run.updated` | Run status: queued, running, finished, with its outcome and its `lane` (`normal` or `realtime`) | every presence |
+| `run.updated` | Run status: queued, running, finished, with its outcome, its `lane` (`normal` or `realtime`) and its `origin` | every presence |
 | `text.delta` | Reply text as it streams | `text` |
 | `say` | Speak this aloud | `speak` |
 | `show` | Display this, for example a suggested reply | `show` |
@@ -79,4 +81,3 @@ Nothing produces `say` or `show` yet: live replies stream as `text.delta`, so a 
 ## Not yet
 
 - Meeting events are accepted by the contract but not handled yet.
-- Runs do not yet record which presence started them.

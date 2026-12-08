@@ -59,9 +59,24 @@ export const messageSchema = z.object({
 const hostOutcomeSchema = z.union([outcomeSchema, z.enum(["interrupted", "host_error"])]);
 export const lanes = ["normal", "realtime"] as const;
 export type Lane = (typeof lanes)[number];
+export const presenceKinds = ["desktop", "phone", "terminal", "voice", "meeting"] as const;
+/**
+ * What started a run. Only the presence's kind is kept: its name is self-declared and runs go to every presence.
+ * Fields marked optional are missing on runs from before origins were recorded.
+ */
+export const runOriginSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("message"), presence: z.enum(presenceKinds).optional() }),
+  z.object({ type: z.literal("speech"), presence: z.enum(presenceKinds).optional() }),
+  z.object({ type: z.literal("schedule"), kind: z.enum(["cron", "reminder", "follow_up"]), routineId: idSchema.optional(), commitmentId: idSchema.optional() }),
+  /** Background work a live turn handed off. */
+  z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
+]);
+export type RunOrigin = z.infer<typeof runOriginSchema>;
 export const runSchema = z.object({
   id: idSchema, conversationId: idSchema, status: z.enum(["queued", "running", "finished"]),
   lane: z.enum(lanes).default("normal"),
+  // An origin this build does not know yet (or none, from an older host) reads as a message rather than failing the run.
+  origin: runOriginSchema.catch({ type: "message" }),
   createdAt: timestamp, startedAt: timestamp.nullable(), finishedAt: timestamp.nullable(),
   outcome: hostOutcomeSchema.nullable(), error: z.string().nullable(),
 });

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { Trigger } from "@opendual/core/orchestrator";
 import { defineTool, toolSpec, type Tool } from "@opendual/core/tools";
 import { commitmentDetailsSchema, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type createRoutineSchema } from "@opendual/protocol";
 import { CronExpressionParser } from "cron-parser";
@@ -100,8 +101,6 @@ export class ScheduleStore {
   }
 
   dispatched(routine: OwnerRoutine, run: Run, now: number): void {
-    this.db.prepare("INSERT INTO scheduled_runs (run_id, kind, commitment_id) VALUES (?, ?, ?)")
-      .run(run.id, routine.kind, routine.kind === "follow_up" ? routine.commitmentId : null);
     if (routine.kind === "cron") {
       // Occurrences missed while the host was off collapse into this one run instead of queuing one run each.
       this.save({ ...routine, lastRunId: run.id, dueAt: nextOccurrence(routine, Math.max(routine.dueAt, now)) });
@@ -128,17 +127,12 @@ export class ScheduleStore {
     return this.db.prepare("SELECT body FROM commitments WHERE conversation_id = ? ORDER BY rowid")
       .all(conversationId).map((row) => JSON.parse(String(row.body)) as Commitment);
   }
-
-  runKind(runId: string): ScheduledRunKind | undefined {
-    const row = this.db.prepare("SELECT kind FROM scheduled_runs WHERE run_id = ?").get(runId);
-    return row && String(row.kind) as ScheduledRunKind;
-  }
 }
 
 export function startScheduler(
   store: ScheduleStore,
   clock: SchedulerClock,
-  enqueue: (conversationId: string, prompt: string, onQueued: (run: Run) => void) => Run | undefined,
+  enqueue: (trigger: Trigger, onQueued: (run: Run) => void) => Run | undefined,
 ): () => void {
   const tick = () => {
     const now = clock.now();
@@ -152,7 +146,12 @@ export function startScheduler(
           store.skip(routine, now);
           continue;
         }
-        if (!enqueue(routine.conversationId, routine.prompt, (run) => store.dispatched(routine, run, now))) return;
+        const origin = {
+          type: "schedule", kind: routine.kind, routineId: routine.id,
+          ...(routine.kind === "follow_up" && { commitmentId: routine.commitmentId }),
+        } as const;
+        const trigger = { conversationId: routine.conversationId, text: routine.prompt, origin };
+        if (!enqueue(trigger, (run) => store.dispatched(routine, run, now))) return;
       } catch (error) {
         // One broken routine must not hold up the others: set it aside for an hour and keep going.
         console.error(`OpenDual could not queue scheduled routine ${row.id}: ${error instanceof Error ? error.message : String(error)}. Retrying in an hour.`);

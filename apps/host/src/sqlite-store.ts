@@ -4,7 +4,7 @@ import type { MessageParam } from "@opendual/core/types";
 import type { Approval, Conversation, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { migrations } from "./migrations.ts";
 import { MemoryStore } from "./memory.ts";
-import { ScheduleStore, type ScheduledRunKind } from "./scheduling.ts";
+import { ScheduleStore } from "./scheduling.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -186,11 +186,6 @@ export class SqliteStore implements Store {
       : this.db.prepare("SELECT seq, body FROM events WHERE run_id = ? AND conversation_id = ? AND seq > ? ORDER BY seq LIMIT ?")
         .all(runId, conversationId, after, limit);
     return rows.map((row) => ({ ...decode<Omit<StreamEvent, "seq">>(row), seq: Number(row.seq) }));
-  }
-
-  /** The kind of scheduled run, for runs a routine started. */
-  runKind(runId: string): ScheduledRunKind | undefined {
-    return this.schedule.runKind(runId);
   }
 
   /** Codex keeps its own copy of a conversation; this is the id of that thread. */

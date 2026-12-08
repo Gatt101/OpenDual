@@ -213,6 +213,8 @@ it("delivers a reminder without a model call while Codex is selected", async () 
   time += 60_000;
   tick?.();
   const runs = await app.json(`${base}/runs`, runsSchema);
+  expect(runs[0]!.origin).toEqual({ type: "message", presence: "desktop" });
+  expect(runs[1]!.origin).toEqual({ type: "schedule", kind: "reminder", routineId: expect.any(String) });
   expect(await app.finished(runs[1]!.id)).toMatchObject({ outcome: "done" });
   const messages = await app.json(`${base}/messages`, messagesSchema);
   expect(messages.at(-1)).toMatchObject({ role: "assistant", text: "Reminder: Stretch" });
