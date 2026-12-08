@@ -46,7 +46,7 @@ Every local presence currently shares the one host token, so a capability is a d
 | `meeting.ended` | `conversationId`, `meetingId` | no | `501` for now |
 | `meeting.question` | `conversationId`, `meetingId`, `from`, `text` | no | `501` for now |
 
-Meeting events are part of the contract, so Claude Meet can build against them. The host answers `501` until the real-time lane for meetings and the Claude Meet integration exist.
+Meeting events are part of the contract, so Claude Meet can build against them. The host answers `501` until the Claude Meet integration exists and hand-offs from meeting turns are gated.
 
 Other answers: `400` for a body that does not match the contract (including a meeting presence that declares `owner`), `403` for an owner event from a presence without `owner`, `404` for an unknown conversation, run or approval, and `503` when the host is shutting down.
 
