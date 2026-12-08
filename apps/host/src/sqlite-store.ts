@@ -121,6 +121,14 @@ export class SqliteStore implements Store {
     `).get(runId) !== undefined;
   }
 
+  /** Runs in the same conversation queued after this one. */
+  runsQueuedAfter(runId: string): string[] {
+    return this.db.prepare(`
+      SELECT r.id FROM runs r JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
+      WHERE r.rowid > current.rowid
+    `).all(runId).map((row) => String(row.id));
+  }
+
   historyRows(runId: string, afterRunId?: string): StoredMessage[] {
     // Keep queued messages out of earlier runs. A run without a model response stays visible in the transcript.
     // A run from the other lane that was queued later but finished before this one started happened first, so it

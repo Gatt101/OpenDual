@@ -165,6 +165,38 @@ it("gives a waiting typed request the voice exchanges that finished before it st
   }
 });
 
+it("compacts the runs queued earlier and keeps a later-queued voice turn as it is", async () => {
+  const store = new SqliteStore(":memory:");
+  try {
+    store.createConversation(conversation);
+    const earlier: Run = { ...legacyRun, id: "earlier", lane: "normal", status: "finished", outcome: "done", finishedAt: 1 };
+    const typed: Run = { ...legacyRun, id: "typed", lane: "normal", status: "running", startedAt: 4 };
+    const voice: Run = { ...legacyRun, id: "voice", lane: "realtime", status: "finished", outcome: "done", startedAt: 2, finishedAt: 3 };
+    store.saveRun(earlier);
+    store.appendMessage(earlier.id, 0, { role: "user", content: "History" });
+    store.appendMessage(earlier.id, 1, { role: "assistant", content: "x".repeat(HISTORY_CHARS) });
+    store.saveRun(typed);
+    store.appendMessage(typed.id, 1, { role: "user", content: "Send the draft." });
+    store.saveRun(voice);
+    store.appendMessage(voice.id, 2, { role: "user", content: "Not to Bob." });
+    store.appendMessage(voice.id, 3, { role: "assistant", content: "OK." });
+
+    const provider = scriptedProvider([say("Summary")]);
+    const request = { system: "", tools: [], signal: new AbortController().signal, spend: () => {} };
+    const history = await compactedHistory(store, typed.id, provider, request);
+    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests[0]?.messages[0]?.content).not.toContain("Not to Bob.");
+    expect(history.slice(1)).toEqual([
+      { role: "user", content: "Not to Bob." }, { role: "assistant", content: "OK." }, { role: "user", content: "Send the draft." },
+    ]);
+    expect(store.memory.latestCompaction("next")).toBeUndefined();
+    store.saveRun({ ...legacyRun, id: "next", lane: "normal" });
+    expect(store.memory.latestCompaction("next")?.throughRunId).toBe(earlier.id);
+  } finally {
+    store.close();
+  }
+});
+
 it("keeps a compaction cursor from skipping an unfinished earlier run", async () => {
   const store = new SqliteStore(":memory:");
   try {
