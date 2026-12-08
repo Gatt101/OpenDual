@@ -278,7 +278,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                   value={settings.embeddings?.model ?? ""}
                   onChange={(event) => setSettings({ ...settings, embeddings: { baseUrl: settings.embeddings?.baseUrl ?? "", model: event.target.value } })} /></label>
               </div>
-              <p className="settings-note">Every saved fact and conversation summary, tool results included, is sent to this server to be indexed.
+              <p className="settings-note">Every saved fact and conversation summary, tool results included, is sent to this server to be indexed,
+                and so are your searches, including meeting titles and participants.
                 A local server such as Ollama keeps them on this computer and needs no key. Another server uses the API key saved for it.</p>
             </fieldset>}
             {tab === "approvals" && <><fieldset disabled={busy}>
