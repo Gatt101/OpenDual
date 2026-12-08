@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { ProviderError } from "@opendual/core/types";
 import { settingsSchema } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { embedderFor } from "../src/host.ts";
@@ -192,31 +193,48 @@ it("needs a named embeddings server, and keys its vectors by the whole server UR
   expect(ollama.model).not.toBe(openai.model);
 });
 
-it("skips a row the server refuses instead of retrying its whole batch forever", async () => {
+it("marks only texts the server refuses, and retries every row when the server is down or busy", async () => {
   const { store } = await storeWithConversation();
   const { embedder } = topicEmbedder();
-  let down = true;
+  let mode: "down" | "busy" | "picky" = "down";
+  let calls = 0;
   const picky: Embedder = {
     model: embedder.model,
     embed: async (texts, signal) => {
-      if (down || texts.some((text) => text.includes("refused"))) throw new Error("400 input too long");
+      calls += 1;
+      if (mode === "down") throw new Error("503: overloaded, key sk-secret");
+      if (texts.some((text) => text.includes("refused"))) {
+        throw mode === "busy" ? new Error("429: slow down") : new ProviderError("400: input too long", false, 400);
+      }
       return embedder.embed(texts, signal);
     },
   };
-  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  cleanup.push(async () => warn.mockRestore());
   for (const fact of ["Takes oat milk", "This one is refused", "Has a puppy"]) store.memory.remember(fact);
-  const indexer = memoryIndexer(store.memory, () => picky);
+  const indexer = memoryIndexer(store.memory, () => picky, (text) => text.replaceAll("sk-secret", "[redacted]"));
   cleanup.push(async () => indexer.close());
   indexer.kick();
-  // A server that refuses everything is down, not picky: nothing is marked, so all three wait for the retry.
-  await vi.waitFor(() => expect(console.warn).toHaveBeenCalled());
+  // Down: one try for the batch, nothing marked, and the log is redacted.
+  await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+  expect(calls).toBe(1);
+  expect(warn.mock.calls[0]![0]).toContain("[redacted]");
   expect(store.memory.unembedded(picky.model, 10)).toHaveLength(3);
-  down = false;
+  // Busy on one text: still nothing marked, so a rate limit never drops a row from search by meaning.
+  mode = "busy";
+  indexer.kick();
+  await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
+  expect(store.memory.unembedded(picky.model, 10)).toHaveLength(3);
+  // Refused: the others are embedded, the refused one is marked and found by keyword only.
+  mode = "picky";
   indexer.kick();
   await vi.waitFor(() => expect(store.memory.unembedded(picky.model, 10)).toEqual([]));
   const [beverage] = await embedder.embed(["beverage"], AbortSignal.timeout(1_000));
   expect(facts(store, "beverage", { model: picky.model, vector: beverage! })).toEqual(["Takes oat milk"]);
   expect(facts(store, "refused")).toEqual(["This one is refused"]);
+  // A refused text on its own is marked too, instead of retrying every minute.
+  store.memory.remember("Another refused one");
+  await vi.waitFor(() => expect(store.memory.unembedded(picky.model, 10)).toEqual([]));
 });
 
 it("embeds a meeting's queries in one call, and never lets a late prep replace a later meeting's", async () => {

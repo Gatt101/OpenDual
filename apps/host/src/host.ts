@@ -170,7 +170,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Read only when nothing is saved, so a bad environment cannot stop a host that has saved settings.
   let defaults = options.initialSettings;
   const settings = () => settingsSchema.parse(store.getSettings() ?? (defaults ??= environmentSettings()));
-  const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()));
+  const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;

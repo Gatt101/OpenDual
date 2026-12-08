@@ -439,7 +439,7 @@ async function* events(body: ReadableStream<Uint8Array>, signal: AbortSignal): A
 
 /** 408, 409, 429 and 5xx are transient. Every other status is the request's fault and does not open the breaker. */
 function statusError(status: number, message: string): Error {
-  return status >= 500 || status === 408 || status === 409 || status === 429 ? new Error(message) : new ProviderError(message, false);
+  return status >= 500 || status === 408 || status === 409 || status === 429 ? new Error(message) : new ProviderError(message, false, status);
 }
 
 async function httpError(response: Response): Promise<Error> {

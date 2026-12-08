@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { untilAborted } from "@opendual/core/guards";
 import { defineTool } from "@opendual/core/tools";
 import type { HistoryRequest } from "@opendual/core/loop";
-import type { CompactionBlock, MessageParam, Provider, TurnRequest } from "@opendual/core/types";
+import { ProviderError, type CompactionBlock, type MessageParam, type Provider, type TurnRequest } from "@opendual/core/types";
 import type { Meeting } from "@opendual/protocol";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
@@ -257,7 +257,10 @@ function dot(left: Float32Array, right: Float32Array): number {
  * change re-embeds everything; until then recall falls back to keywords for rows not yet embedded. A failure waits a
  * minute and tries again.
  */
-export function memoryIndexer(store: MemoryStore, embedder: () => Embedder | undefined) {
+/** The server answered that this text cannot be embedded (too long, say), as opposed to being down or misconfigured. */
+const refusedText = (error: unknown) => error instanceof ProviderError && [400, 413, 422].includes(error.status ?? 0);
+
+export function memoryIndexer(store: MemoryStore, embedder: () => Embedder | undefined, redact: (text: string) => string = (text) => text) {
   const stopped = new AbortController();
   let running = false;
   let again = false;
@@ -280,19 +283,27 @@ export function memoryIndexer(store: MemoryStore, embedder: () => Embedder | und
         try {
           vectors = await embed(rows);
         } catch (error) {
-          if (stopped.signal.aborted || rows.length === 1) throw error;
-          // One row the server refuses (too long for its model, say) must not hold back the rest: try each alone.
+          // Anything but a refusal of the text (the server is down, slow, rate-limited, or the key is wrong) retries
+          // the whole batch later, with no row marked.
+          if (stopped.signal.aborted || !refusedText(error)) throw error;
+          // A text the server refuses (too long for its model, say) must not hold back the rest: try each alone, and
+          // mark the refused ones, so they are found by keyword only until the model changes.
           vectors = [];
-          for (const row of rows) vectors.push(await embed([row]).then(([vector]) => vector!, () => null));
-          // Nothing worked alone either: the server is down, not one row bad, so retry them all later.
-          if (vectors.every((vector) => vector === null)) throw error;
+          for (const row of rows) {
+            vectors.push(rows.length === 1 ? null : await embed([row]).then(([vector]) => vector!, (rowError: unknown) => {
+              if (refusedText(rowError)) return null;
+              throw rowError;
+            }));
+          }
         }
         if (stopped.signal.aborted) break;
         store.saveEmbeddings(model, rows, vectors);
       }
     } catch (error) {
       if (!stopped.signal.aborted) {
-        console.warn(`OpenDual could not index memory for search by meaning: ${error instanceof Error ? error.message : String(error)}. Retrying in a minute.`);
+        // The server's error text can echo what was sent: redacted, on one line, and short.
+        const detail = redact(error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 300);
+        console.warn(`OpenDual could not index memory for search by meaning: ${detail}. Retrying in a minute.`);
         retry = setTimeout(() => void index(), 60_000);
         retry.unref?.();
       }
