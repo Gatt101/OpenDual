@@ -94,8 +94,10 @@ it("opens a pre-lane database and backfills the queued and running runs as norma
 it("opens a database from before run origins and gives each old run the origin it can be shown to have", async () => {
   const directory = await mkdtemp(join(tmpdir(), "opendual-origins-"));
   const path = join(directory, "host.sqlite");
+  const commitmentId = randomUUID();
   const runs = {
     scheduled: { ...legacyRun, id: randomUUID(), lane: "normal" },
+    followUp: { ...legacyRun, id: randomUUID(), lane: "normal" },
     handedOff: { ...legacyRun, id: randomUUID(), lane: "normal" },
     spoken: { ...legacyRun, id: randomUUID(), lane: "realtime", status: "finished", outcome: "done" },
     typed: { ...legacyRun, id: randomUUID(), lane: "normal" },
@@ -108,7 +110,10 @@ it("opens a database from before run origins and gives each old run the origin i
       db.prepare("INSERT INTO conversations (id, body) VALUES (?, ?)").run(conversation.id, JSON.stringify(conversation));
       const insert = db.prepare("INSERT INTO runs (id, conversation_id, lane, status, body) VALUES (?, ?, ?, ?, ?)");
       for (const run of Object.values(runs)) insert.run(run.id, run.conversationId, run.lane, run.status, JSON.stringify(run));
-      db.prepare("INSERT INTO scheduled_runs (run_id, kind, commitment_id) VALUES (?, 'reminder', NULL)").run(runs.scheduled.id);
+      db.prepare("INSERT INTO commitments (id, conversation_id, run_id, body) VALUES (?, ?, ?, '{}')").run(commitmentId, conversation.id, runs.typed.id);
+      const scheduled = db.prepare("INSERT INTO scheduled_runs (run_id, kind, commitment_id) VALUES (?, ?, ?)");
+      scheduled.run(runs.scheduled.id, "reminder", null);
+      scheduled.run(runs.followUp.id, "follow_up", commitmentId);
       const message = db.prepare("INSERT INTO messages (run_id, role, created_at, body) VALUES (?, 'user', 0, ?)");
       message.run(runs.handedOff.id, JSON.stringify({ role: "user", content: handOffMessage("Compare quotes", "Find the cheaper one") }));
       message.run(runs.typed.id, JSON.stringify({ role: "user", content: "During a live turn, ask me first." }));
@@ -121,6 +126,7 @@ it("opens a database from before run origins and gives each old run the origin i
       // Read the stored body, not the parsed one, so the schema's default cannot hide a run the migration missed.
       const origin = (run: { id: string }) => store.getRun(run.id)?.origin;
       expect(origin(runs.scheduled)).toEqual({ type: "schedule", kind: "reminder" });
+      expect(origin(runs.followUp)).toEqual({ type: "schedule", kind: "follow_up", commitmentId });
       expect(origin(runs.handedOff)).toEqual({ type: "hand_off" });
       expect(origin(runs.spoken)).toEqual({ type: "speech" });
       expect(origin(runs.typed)).toEqual({ type: "message" });

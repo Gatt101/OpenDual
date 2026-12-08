@@ -188,7 +188,6 @@ export class SqliteStore implements Store {
     return rows.map((row) => ({ ...decode<Omit<StreamEvent, "seq">>(row), seq: Number(row.seq) }));
   }
 
-  /** The kind of scheduled run, for runs a routine started. */
   /** Codex keeps its own copy of a conversation; this is the id of that thread. */
   codexThread(conversationId: string): string | undefined {
     const row = this.db.prepare("SELECT thread_id FROM codex_threads WHERE conversation_id = ?").get(conversationId);
