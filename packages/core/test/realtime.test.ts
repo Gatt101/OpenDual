@@ -236,15 +236,25 @@ it("keeps the transcript it sends under the size limit, oldest exchanges first, 
   }
 });
 
-it("reports why Codex cannot answer in real time before looking up a provider or transcript", async () => {
-  const provider = vi.fn(() => scriptedProvider([]));
-  const transcript = vi.fn(() => []);
-  const app = setupRealtime(provider, { settings: { ...settings, provider: "codex" }, transcript });
-  const turn = app.orchestrator.submit(liveText)!;
+it("sends live turns to the normal lane under Codex, and fails a waiting one cleanly if Codex is chosen meanwhile", async () => {
+  const engine = heldRunner();
+  const codex = setup({ engine: engine.runner }, { settings: { ...settings, provider: "codex" } });
+  const spoken = codex.orchestrator.submit(liveText)!;
+  expect(spoken.lane).toBe("normal");
+  await vi.waitFor(() => expect(engine.started).toEqual([spoken.id]));
+  await codex.orchestrator.close();
 
-  expect(await app.finished(turn.id)).toMatchObject({
+  const chosen = { ...settings };
+  const reply = Promise.withResolvers<{ text: string }>();
+  const provider = vi.fn(() => scriptedProvider([() => reply.promise]));
+  const app = setupRealtime(provider, { settings: chosen });
+  app.orchestrator.submit({ ...live, text: "Busy" });
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledOnce());
+  const waiting = app.orchestrator.submit(liveText)!;
+  chosen.provider = "codex";
+  reply.resolve({ text: "Done." });
+  expect(await app.finished(waiting.id)).toMatchObject({
     outcome: "provider_unavailable", error: "Real-time turns need an API model provider; Codex runs whole tasks.",
   });
-  expect(provider).not.toHaveBeenCalled();
-  expect(transcript).not.toHaveBeenCalled();
+  expect(provider).toHaveBeenCalledOnce();
 });

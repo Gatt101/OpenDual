@@ -303,7 +303,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "owner.message":
         case "owner.speech": {
           found(store.getConversation(event.conversationId));
-          const run = manager.submit({ conversationId: event.conversationId, text: event.text });
+          // Speech is a live turn: it takes the real-time lane, so it never waits behind a long typed request.
+          const lane = event.type === "owner.speech" ? "realtime" : "normal";
+          const run = manager.submit({ conversationId: event.conversationId, text: event.text, lane });
           if (!run) throw new RequestError(503, "The host cannot start new runs.");
           return respond(response, 202, run);
         }

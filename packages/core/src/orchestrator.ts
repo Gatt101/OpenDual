@@ -165,7 +165,8 @@ export class Orchestrator {
    */
   submit(trigger: Trigger, onQueued?: (run: Run) => void): Run | undefined {
     if (this.closing || this.failed) return undefined;
-    const lane = trigger.lane ?? "normal";
+    // Codex runs whole tasks and has no fast mode, so its live turns join the normal lane.
+    const lane = trigger.lane === "realtime" && this.options.settings().provider !== "codex" ? "realtime" : "normal";
     const run: Run = {
       id: this.options.newId(), conversationId: trigger.conversationId, status: "queued", createdAt: this.now(),
       lane, startedAt: null, finishedAt: null, outcome: null, error: null,

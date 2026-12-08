@@ -125,6 +125,14 @@ it("takes owner events only from owner presences and leaves meeting events unhan
   expect(await app.json(`/v1/conversations/${conversation.id}/runs`, runsSchema)).toEqual([]);
 });
 
+it("sends owner speech to the real-time lane and typed messages to the normal lane", async () => {
+  const app = await fixture({ provider: scriptedProvider([say("Hi."), say("Hello.")]) });
+  const conversation = await app.create();
+  const post = (type: string) => app.json("/v1/presence/events", runSchema, "POST", asOwner({ type, conversationId: conversation.id, text: "Hi" }));
+  expect((await post("owner.speech")).lane).toBe("realtime");
+  expect((await post("owner.message")).lane).toBe("normal");
+});
+
 it("sends a presence only the actions it can receive, live and on replay", async () => {
   const { tool } = testTool();
   const app = await fixture({ tools: [tool], provider: scriptedProvider([call({ name: "save", input: { text: "secret input" } }), say("Saved.")]) });
