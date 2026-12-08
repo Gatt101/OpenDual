@@ -59,6 +59,8 @@ it("shows scheduled and handed-off requests as notes, not as words the owner typ
   expect(automatedRequest({ type: "schedule", kind: "cron" }, "Summarize my inbox")).toBe("Scheduled routine: Summarize my inbox");
   expect(automatedRequest({ type: "schedule", kind: "reminder" }, "Deliver this scheduled reminder…")).toBe("A reminder you set is due");
   expect(automatedRequest({ type: "schedule", kind: "follow_up" }, "Prepare a follow-up…")).toBe("A follow-up is due");
+  const meeting = { title: "Weekly sync", startsAt: 0, participants: [] };
+  expect(automatedRequest({ type: "schedule", kind: "meeting", meeting }, "Prepare memory…")).toBe("Preparing for \"Weekly sync\"");
   expect(automatedRequest({ type: "hand_off" }, "[Note from the OpenDual host…]")).toBe("Background work handed off from a live reply");
   const note = "[Note…]\n\n<live_request>\nCompare &lt;quotes>\n</live_request>\n\n<task>\nEmail Sam the &lt;b>cheaper</b> one\n</task>";
   expect(automatedRequest({ type: "hand_off" }, note)).toBe("Background work handed off from a live reply: Email Sam the <b>cheaper</b> one");
