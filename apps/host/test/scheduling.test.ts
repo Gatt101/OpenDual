@@ -2,11 +2,14 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { defineTool, toolSpec } from "@opendual/core/tools";
-import type { Run } from "@opendual/protocol";
+import type { Run, Settings } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { startScheduler, withCommitmentDetails } from "../src/scheduling.ts";
+import { MEETING_PREP_MS, meetingPrepText } from "../src/memory.ts";
+import { runManager } from "../src/run-manager.ts";
+import { schedulingTools, startScheduler, withCommitmentDetails } from "../src/scheduling.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -23,6 +26,7 @@ async function storeWithConversation() {
   return { store, conversationId };
 }
 
+const settings: Settings = { provider: "anthropic", model: "test", effort: "low", codexSandbox: "read-only", policy: DEFAULT_POLICY };
 const details = { what: "Send the report", to: "Finance", by: "2026-12-10T09:00:00Z" };
 const context = { signal: new AbortController().signal, runId: "run-1" };
 
@@ -81,4 +85,45 @@ it("sets a broken routine aside for an hour and still fires the routines behind 
   errors.mockRestore();
   expect(queued).toEqual(["fine"]);
   expect(store.schedule.list(conversationId)).toMatchObject([{ prompt: "broken", dueAt: now + 3_600_000 }]);
+});
+
+it("prepares a meeting shortly before it starts, and live turns read the prep until a while after", async () => {
+  const { store, conversationId } = await storeWithConversation();
+  store.memory.remember("Sam owns the Q3 budget");
+  store.memory.remember("Weekly sync notes go to the shared drive");
+  store.memory.remember("Prefers tea");
+  let now = Date.parse("2026-12-08T09:00:00Z");
+  const clock = { now: () => now, poll: () => () => {} };
+  const asker = { id: randomUUID(), conversationId, lane: "normal" as const, origin: { type: "message" as const }, status: "running" as const,
+    createdAt: now, startedAt: now, finishedAt: null, outcome: null, error: null };
+  store.saveRun(asker);
+  const prepare = schedulingTools(store, clock).find((tool) => tool.name === "prepare_meeting")!;
+  const startsAt = "2026-12-08T10:00:00Z";
+  await expect(Promise.resolve().then(() => prepare.run({ title: "Weekly sync", startsAt, participants: ["Sam"] }, { signal: AbortSignal.timeout(1_000), runId: asker.id })))
+    .resolves.toBe("Meeting prep scheduled for 2026-12-08T09:45:00.000Z.");
+  await expect(Promise.resolve().then(() => prepare.run({ title: "Past", startsAt: "2026-12-08T08:00:00Z" }, { signal: AbortSignal.timeout(1_000), runId: asker.id })))
+    .rejects.toThrow(/future/);
+
+  const manager = runManager({ store, settings: () => settings, system: () => "Test", tools: [], publish: () => {},
+    provider: () => { throw new Error("Meeting prep needs no model."); } });
+  cleanup.push(() => manager.close());
+  manager.start();
+  now = Date.parse("2026-12-08T09:45:00Z");
+  const queued: Run[] = [];
+  const stop = startScheduler(store.schedule, clock, (trigger, onQueued) => {
+    const run = manager.submit(trigger, onQueued);
+    if (run) queued.push(run);
+    return run;
+  });
+  stop();
+  expect(queued).toMatchObject([{ origin: { type: "schedule", kind: "meeting", meeting: { title: "Weekly sync", participants: ["Sam"] } } }]);
+  await vi.waitFor(() => expect(store.getRun(queued[0]!.id)).toMatchObject({ status: "finished", outcome: "done" }));
+  expect(store.modelHistory(queued[0]!.id).at(-1)).toMatchObject({ content: [{ text: "Prepared for \"Weekly sync\" with Sam: 2 notes from memory." }] });
+
+  const prep = meetingPrepText(store.memory, conversationId, now)!;
+  expect(prep).toContain("Meeting: Weekly sync, starting 2026-12-08T10:00:00.000Z.");
+  expect(prep).toContain("- Sam owns the Q3 budget");
+  expect(prep).toContain("- Weekly sync notes go to the shared drive");
+  expect(prep).not.toContain("tea");
+  expect(meetingPrepText(store.memory, conversationId, Date.parse(startsAt) + MEETING_PREP_MS + 1)).toBeUndefined();
 });

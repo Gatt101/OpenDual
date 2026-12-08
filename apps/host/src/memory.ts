@@ -5,6 +5,7 @@ import { untilAborted } from "@opendual/core/guards";
 import { defineTool } from "@opendual/core/tools";
 import type { HistoryRequest } from "@opendual/core/loop";
 import type { CompactionBlock, MessageParam, Provider, TurnRequest } from "@opendual/core/types";
+import type { Meeting } from "@opendual/protocol";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
 
@@ -106,6 +107,67 @@ export class MemoryStore {
       .run(compaction.throughRunId, JSON.stringify(compaction));
     this.changed?.();
   }
+
+  /** Replaces the conversation's prep cache with this meeting's. */
+  saveMeetingPrep(conversationId: string, prep: MeetingPrep): void {
+    this.db.prepare(`
+      INSERT INTO meeting_preps (conversation_id, body) VALUES (?, ?)
+      ON CONFLICT(conversation_id) DO UPDATE SET body = excluded.body
+    `).run(conversationId, JSON.stringify(prep));
+  }
+
+  meetingPrep(conversationId: string): MeetingPrep | undefined {
+    const row = this.db.prepare("SELECT body FROM meeting_preps WHERE conversation_id = ?").get(conversationId);
+    return row && JSON.parse(String(row.body)) as MeetingPrep;
+  }
+}
+
+/** What memory held about a meeting shortly before it began. */
+export interface MeetingPrep {
+  meeting: Meeting;
+  notes: Memory[];
+}
+
+/** A meeting's prep stays in front of live turns until this long after it starts. */
+export const MEETING_PREP_MS = 4 * 60 * 60 * 1_000;
+/** About 2,000 tokens of notes: room for the essentials without slowing a live reply. */
+const PREP_CHARS = 8_000;
+
+/**
+ * Gathers what memory holds about the meeting, by its title and each participant, into the conversation's prep
+ * cache, and says what it found. Each search uses meaning when embeddings are on, and keywords otherwise.
+ */
+export async function prepareMeeting(
+  store: MemoryStore, embedder: Embedder | undefined, conversationId: string, meeting: Meeting, signal: AbortSignal,
+): Promise<string> {
+  const notes: Memory[] = [];
+  const seen = new Set<string>();
+  let size = 0;
+  for (const query of [meeting.title, ...meeting.participants]) {
+    signal.throwIfAborted();
+    for (const memory of store.recall(query, await queryVector(embedder, query, signal))) {
+      const note = { ...memory, text: memory.text.slice(0, SUMMARY_CHARS) };
+      const key = `${note.kind}\0${note.text}`;
+      if (seen.has(key) || size + note.text.length > PREP_CHARS) continue;
+      seen.add(key);
+      size += note.text.length;
+      notes.push(note);
+    }
+  }
+  store.saveMeetingPrep(conversationId, { meeting, notes });
+  const who = meeting.participants.length ? ` with ${meeting.participants.join(", ")}` : "";
+  return `Prepared for "${meeting.title}"${who}: ${notes.length === 1 ? "1 note" : `${notes.length} notes`} from memory.`;
+}
+
+/** The conversation's meeting prep as text for a live turn, until a while after the meeting starts. */
+export function meetingPrepText(store: MemoryStore, conversationId: string, now: number): string | undefined {
+  const prep = store.meetingPrep(conversationId);
+  if (!prep || now > prep.meeting.startsAt + MEETING_PREP_MS) return undefined;
+  const { title, startsAt, participants } = prep.meeting;
+  const notes = prep.notes.map(({ kind, text }) => `- ${kind === "summary" ? "From an earlier conversation: " : ""}${text}`);
+  return [`Meeting: ${title}, starting ${new Date(startsAt).toISOString()}.`,
+    ...(participants.length ? [`Participants: ${participants.join(", ")}.`] : []),
+    notes.length ? `What memory holds:\n${notes.join("\n")}` : "Memory holds nothing about this meeting."].join("\n");
 }
 
 function searchText(value: string): string {

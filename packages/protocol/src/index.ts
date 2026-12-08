@@ -39,10 +39,18 @@ export const commitmentDetailsSchema = z.strictObject({
 });
 export type CommitmentDetails = z.infer<typeof commitmentDetailsSchema>;
 const occurrenceFields = { id: idSchema, conversationId: idSchema, dueAt: timestamp, prompt: z.string() };
+/** A meeting the owner scheduled, so memory can be prepared for it before it starts. */
+export const meetingSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  startsAt: timestamp,
+  participants: z.array(z.string().trim().min(1).max(120)).max(20),
+});
+export type Meeting = z.infer<typeof meetingSchema>;
 export const routineSchema = z.discriminatedUnion("kind", [
   z.object({ ...occurrenceFields, kind: z.literal("cron"), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional() }),
   z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
   z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
+  z.object({ ...occurrenceFields, kind: z.literal("meeting"), meeting: meetingSchema }),
 ]);
 /** A commitment whose action ran successfully. Its details are written by the assistant. */
 export const commitmentSchema = commitmentDetailsSchema.extend({ id: idSchema, conversationId: idSchema, recordedAt: timestamp });
@@ -67,7 +75,8 @@ export const presenceKinds = ["desktop", "phone", "terminal", "voice", "meeting"
 export const runOriginSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message"), presence: z.enum(presenceKinds).optional() }),
   z.object({ type: z.literal("speech"), presence: z.enum(presenceKinds).optional() }),
-  z.object({ type: z.literal("schedule"), kind: z.enum(["cron", "reminder", "follow_up"]), routineId: idSchema.optional(), commitmentId: idSchema.optional() }),
+  z.object({ type: z.literal("schedule"), kind: z.enum(["cron", "reminder", "follow_up", "meeting"]), routineId: idSchema.optional(), commitmentId: idSchema.optional(),
+    meeting: meetingSchema.optional() }),
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
 ]);

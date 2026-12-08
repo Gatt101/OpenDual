@@ -412,7 +412,7 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   const run = await app.send(conversation.id, "What is in my workspace?");
   await app.stream(conversation.id).until(finished(run.id));
   expect(provider.requests[0]!.tools.map((tool) => tool.name)).toEqual([
-    "current_time", "write_note", "remember", "forget", "recall", "remind_me", "record_commitment",
+    "current_time", "write_note", "remember", "forget", "recall", "remind_me", "prepare_meeting", "record_commitment",
     "read_file", "list_files", "write_file", "web_fetch", "run_shell",
   ]);
   expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");

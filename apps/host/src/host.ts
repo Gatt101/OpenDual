@@ -178,6 +178,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const manager = runManager({
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, system: () => withOwnerProfile(options.system ?? DEMO_SYSTEM, options.dataDir), tools: options.tools,
+    embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
       if (options.provider) return options.provider;

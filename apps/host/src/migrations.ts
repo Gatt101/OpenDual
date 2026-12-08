@@ -4,6 +4,7 @@ import { codexMigration } from "./codex-migration.ts";
 import { laneMigration } from "./lane-migration.ts";
 import { originMigration } from "./origin-migration.ts";
 import { searchMigration } from "./search-migration.ts";
+import { meetingMigration } from "./meeting-migration.ts";
 
 export const migrations = [
   `
@@ -53,4 +54,5 @@ export const migrations = [
   laneMigration,
   originMigration,
   searchMigration,
+  meetingMigration,
 ] as const;

@@ -12,7 +12,7 @@ import type { Provider } from "@opendual/core/types";
 import type { Settings, StreamEvent } from "@opendual/protocol";
 import { startCodex, type CodexCommand } from "./codex.ts";
 import { REPLY_STYLE } from "./demo.ts";
-import { compactedHistory } from "./memory.ts";
+import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
@@ -26,6 +26,8 @@ interface RunManagerOptions {
   system: () => string;
   tools: readonly Tool[];
   publish: (event: StreamEvent) => void;
+  /** Embeddings for searching memory by meaning, when the owner chose a server for them. */
+  embedder?: () => Embedder | undefined;
   /** The owner's Codex, found when first needed, and the workspace a writing Codex run is confined to. */
   codex?: { command: () => Promise<CodexCommand | undefined>; workspace: string | undefined; env?: NodeJS.ProcessEnv };
 }
@@ -37,6 +39,8 @@ export function runManager(options: RunManagerOptions): Orchestrator {
     system: options.system,
     history: (runId, provider, request) => compactedHistory(store, runId, provider, request),
     transcript: (runId) => store.modelHistory(runId),
+    prepareMeeting: (conversationId, meeting, signal) => prepareMeeting(store.memory, options.embedder?.(), conversationId, meeting, signal),
+    meetingPrep: (conversationId) => meetingPrepText(store.memory, conversationId, clock.now()),
   };
   return new Orchestrator({
     store, clock, newId: randomUUID, memory, settings: options.settings, publish: options.publish,

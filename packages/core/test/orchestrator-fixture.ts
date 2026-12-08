@@ -55,7 +55,15 @@ export function setup(runners: Partial<Runners>, options: { settings?: Settings 
     }
     return history;
   };
-  const memory: Memory = { system: options.system ?? (() => "System prompt"), history: async (runId) => transcript(runId), transcript };
+  const preps = new Map<string, string>();
+  const memory: Memory = {
+    system: options.system ?? (() => "System prompt"), history: async (runId) => transcript(runId), transcript,
+    prepareMeeting: async (conversationId, meeting) => {
+      preps.set(conversationId, `Notes for ${meeting.title}`);
+      return `Prepared for ${meeting.title}.`;
+    },
+    meetingPrep: (conversationId) => preps.get(conversationId),
+  };
   const orchestrator = new Orchestrator({
     store, clock, newId: () => `id${++ids}`, memory, settings: () => typeof options.settings === "function" ? options.settings() : options.settings ?? settings,
     runners: { agent: unexpected, engine: unexpected, scheduled: unexpected, realtime: unexpected, ...runners },
@@ -66,7 +74,7 @@ export function setup(runners: Partial<Runners>, options: { settings?: Settings 
     if (run?.status !== "finished") throw new Error("Still running.");
     return run;
   });
-  return { ...adapters, orchestrator, published, clock, memory, finished };
+  return { ...adapters, orchestrator, published, clock, memory, preps, finished };
 }
 
 /** A runner that holds each run until the test releases it, or until the run is stopped. */

@@ -5,6 +5,7 @@ import { chooseRunner, INTERRUPTED_NOTE, type Runner, type ScheduledKind } from 
 import { call, say, scriptedProvider } from "../src/providers/scripted.ts";
 import { decide, DEFAULT_POLICY, handOffPolicy } from "../src/policy.ts";
 import { agentRunner } from "../src/runners/agent.ts";
+import { scheduledRunner } from "../src/runners/scheduled.ts";
 import { defineTool } from "../src/tools.ts";
 import { done, heldRunner, settings, setup, typed } from "./orchestrator-fixture.ts";
 
@@ -193,4 +194,17 @@ it("stops active runs on close, waits for them, and takes no new triggers", asyn
   await app.orchestrator.close();
   expect(app.runs.get(run.id)).toMatchObject({ status: "finished", outcome: "stopped" });
   expect(app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Again" })).toBeUndefined();
+});
+
+it("prepares a scheduled meeting without a model, under any provider", async () => {
+  const meeting = { title: "Weekly sync", startsAt: 5_000, participants: ["Sam"] };
+  const origin = { type: "schedule", kind: "meeting", meeting } as const;
+  for (const provider of ["anthropic", "codex"] as const) {
+    expect(chooseRunner({ provider }, { lane: "normal", origin })).toBe("scheduled");
+  }
+  const app = setup({ scheduled: scheduledRunner({ memory: { transcript: () => [], prepareMeeting: (id, details, signal) => app.memory.prepareMeeting(id, details, signal) }, now: () => 1 }) });
+  const run = app.orchestrator.submit({ conversationId: "a", origin, text: "Prepare memory for the meeting." })!;
+  expect(await app.finished(run.id)).toMatchObject({ outcome: "done" });
+  expect(app.preps.get("a")).toBe("Notes for Weekly sync");
+  expect(app.messages.at(-1)?.message).toEqual({ role: "assistant", content: [{ type: "text", text: "Prepared for Weekly sync.", citations: null }] });
 });
