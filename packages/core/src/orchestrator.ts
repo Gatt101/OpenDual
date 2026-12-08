@@ -1,7 +1,7 @@
 // The orchestrator: takes a trigger, picks the runner for it, and runs it in its conversation's lane, one run at a
 // time per lane. It owns the run lifecycle: queueing, starting, approvals, finishing, and recovery after a
 // crash. Storage, time, ids, memory and engine processes are adapters the host passes in, so this stays portable.
-import type { Approval, ApprovalDecision, Lane, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Lane, Meeting, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
 import type { HistoryRequest, RunResult } from "./loop.ts";
 import { handOffPolicy, type ApprovalRequest } from "./policy.ts";
 import type { Store } from "./store.ts";
@@ -54,6 +54,10 @@ export interface Memory {
   history(runId: string, provider: Provider, request: HistoryRequest): Promise<readonly MessageParam[]>;
   /** The whole conversation through this run, uncompacted. */
   transcript(runId: string): readonly MessageParam[];
+  /** Gathers what memory holds about a meeting into its conversation's prep cache, and says what it found. */
+  prepareMeeting(conversationId: string, meeting: Meeting, signal: AbortSignal): Promise<string>;
+  /** The prep cache for a meeting in this conversation that has not long ended, as text for a live turn. */
+  meetingPrep(conversationId: string): string | undefined;
 }
 
 /** What a runner gets for one run. */
@@ -82,7 +86,7 @@ export interface Runners {
   realtime: Runner;
   /** Whole runs handed to an external agent engine (Codex). */
   engine: Runner;
-  /** Scheduled reminders and follow-ups delivered without a model, for when the engine is selected. */
+  /** Meeting prep, and scheduled reminders and follow-ups when the engine is selected: delivered without a model. */
   scheduled: Runner;
 }
 
@@ -92,8 +96,10 @@ export interface Runners {
  */
 export function chooseRunner(settings: Pick<Settings, "provider">, run: Pick<Run, "lane" | "origin">): keyof Runners {
   if (run.lane === "realtime") return "realtime";
-  if (settings.provider !== "codex") return "agent";
   const kind = scheduledKind(run.origin);
+  // Meeting prep reads memory and needs no model, so it is fast and costs nothing under any provider.
+  if (kind === "meeting") return "scheduled";
+  if (settings.provider !== "codex") return "agent";
   return kind === "reminder" || kind === "follow_up" ? "scheduled" : "engine";
 }
 

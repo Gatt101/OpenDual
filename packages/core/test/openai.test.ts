@@ -2,7 +2,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { chatMessages, chatRequest, listModels, openaiCompatibleProvider, responsesRequest, TurnBuilder } from "../src/providers/openai.ts";
+import { chatMessages, chatRequest, embed, listModels, openaiCompatibleProvider, responsesRequest, TurnBuilder } from "../src/providers/openai.ts";
 import { ProviderError, type MessageParam, type TurnRequest } from "../src/types.ts";
 
 describe("core messages to chat completions", () => {
@@ -282,5 +282,49 @@ data: ${JSON.stringify(event)}
   it("keeps chat completions for every other server", () => {
     expect(responsesRequest({ system: "", messages: [], tools: [], maxTokens: 5 }, "m")).not.toHaveProperty("tools");
     expect(chatRequest({ system: "", messages: [], tools: [], maxTokens: 5 }, "m")).toHaveProperty("messages");
+  });
+});
+
+describe("embeddings", () => {
+  const answer = (body: object) => async () => Response.json(body);
+
+  it("returns one unit-length vector per text, in the order of the texts", async () => {
+    let sent: unknown;
+    const vectors = await embed({
+      baseUrl: "http://localhost:11434/v1", model: "nomic", apiKey: "k",
+      fetch: async (url, init) => {
+        sent = { url: String(url), body: JSON.parse(String(init?.body)), auth: new Headers(init?.headers).get("authorization") };
+        return Response.json({ data: [{ index: 1, embedding: [0, 2] }, { index: 0, embedding: [3, 4] }] });
+      },
+    }, ["first", "second"]);
+    expect(sent).toEqual({ url: "http://localhost:11434/v1/embeddings", body: { model: "nomic", input: ["first", "second"] }, auth: "Bearer k" });
+    expect(vectors[0]![0]).toBeCloseTo(0.6);
+    expect(vectors[0]![1]).toBeCloseTo(0.8);
+    expect([...vectors[1]!]).toEqual([0, 1]);
+  });
+
+  it("takes an embedding's place in the answer when the server leaves out its index", async () => {
+    const vectors = await embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ embedding: [1, 0] }, { embedding: [0, 1] }] }) }, ["a", "b"]);
+    expect(vectors.map((vector) => [...vector])).toEqual([[1, 0], [0, 1]]);
+  });
+
+  it("rejects an answer without one usable embedding per text, and a key over plain http to another machine", async () => {
+    const missing = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: [1, 0] }] }) }, ["a", "b"]);
+    await expect(missing).rejects.toThrow(/one embedding per text/);
+    const mixed = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: [1, 0] }, { index: 1, embedding: [1, 0, 0] }] }) }, ["a", "b"]);
+    await expect(mixed).rejects.toThrow(/one embedding per text/);
+    const junk = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: ["x"] }] }) }, ["a"]);
+    await expect(junk).rejects.toThrow(/one embedding per text/);
+    // A value too large for 32 bits would turn into Infinity, then NaN once normalized.
+    const huge = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: [1e39, 1] }] }) }, ["a"]);
+    await expect(huge).rejects.toThrow(/one embedding per text/);
+    const wide = embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: [{ index: 0, embedding: Array.from({ length: 9_000 }, () => 1) }] }) }, ["a"]);
+    await expect(wide).rejects.toThrow(/one embedding per text/);
+    await expect(embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: answer({ data: null }) }, ["a"])).rejects.toThrow(/no embeddings/);
+    await expect(embed({ baseUrl: "http://localhost:11434/v1", model: "m", fetch: async () => new Response("null") }, ["a"])).rejects.toThrow(/no embeddings/);
+    let fetched = false;
+    const remote = embed({ baseUrl: "http://192.168.1.5:11434/v1", model: "m", apiKey: "k", fetch: async () => { fetched = true; return new Response(); } }, ["a"]);
+    await expect(remote).rejects.toMatchObject({ transient: false });
+    expect(fetched).toBe(false);
   });
 });

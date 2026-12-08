@@ -22,6 +22,7 @@ export function automatedRequest(origin: RunOrigin, text: string): string | unde
   }
   if (origin.type !== "schedule") return undefined;
   if (origin.kind === "cron") return `Scheduled routine: ${text}`;
+  if (origin.kind === "meeting") return `Preparing for ${origin.meeting ? `"${origin.meeting.title}"` : "a scheduled meeting"}`;
   return origin.kind === "reminder" ? "A reminder you set is due" : "A follow-up is due";
 }
 

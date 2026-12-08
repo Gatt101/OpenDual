@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
-import { DEFAULT_OPENAI_BASE_URL, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
+import { DEFAULT_OPENAI_BASE_URL, embed, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
@@ -20,7 +20,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { DEMO_SYSTEM, demoTools } from "./demo.ts";
-import { memoryTools, withOwnerProfile } from "./memory.ts";
+import { memoryIndexer, memoryTools, withOwnerProfile, type Embedder } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
 import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
@@ -144,7 +144,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const scheduleClock = options.scheduleClock ?? systemClock;
     let tools = options.tools;
     if (!tools) {
-      const builtIn = [...demoTools(options.dataDir), ...memoryTools(store.memory), ...schedulingTools(store, scheduleClock)];
+      const builtIn = [...demoTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
         reserved: builtIn.map((tool) => tool.name), composioKey: process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken,
@@ -170,6 +170,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Read only when nothing is saved, so a bad environment cannot stop a host that has saved settings.
   let defaults = options.initialSettings;
   const settings = () => settingsSchema.parse(store.getSettings() ?? (defaults ??= environmentSettings()));
+  const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
@@ -177,6 +178,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const manager = runManager({
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, system: () => withOwnerProfile(options.system ?? DEMO_SYSTEM, options.dataDir), tools: options.tools,
+    embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
       if (options.provider) return options.provider;
@@ -401,6 +403,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (method === "PUT") {
         const updated = await readJson(request, settingsSchema);
         store.saveSettings(updated);
+        indexer.kick();
         return respond(response, 200, updated);
       }
     }
@@ -440,11 +443,13 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (!address || typeof address === "string") throw new Error("Expected a loopback TCP listener.");
     port = address.port;
     manager.start();
+    indexer.kick();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued));
   } catch (error) {
     server.close();
     server.closeAllConnections();
     wsServer.close();
+    indexer.close();
     await manager.close();
     throw error;
   }
@@ -453,6 +458,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     url: `http://${LOOPBACK}:${port}`,
     close: () => closing ??= (async () => {
       stopScheduler();
+      indexer.close();
       const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
       for (const client of wsServer.clients) client.terminate();
       server.closeAllConnections();
@@ -488,6 +494,20 @@ export function openaiKeyFor(baseUrl: string | undefined, env: NodeJS.ProcessEnv
   if (saved) return saved;
   const keyFor = env.OPENDUAL_OPENAI_KEY_ORIGIN || env.OPENDUAL_BASE_URL || DEFAULT_OPENAI_BASE_URL;
   return URL.canParse(keyFor) && new URL(keyFor).origin === origin ? env.OPENAI_API_KEY || undefined : undefined;
+}
+
+/** Embeddings for memory from the server the owner chose, with that server's key, or undefined when they chose none. */
+export function embedderFor(settings: Settings | undefined, env: NodeJS.ProcessEnv = process.env): Embedder | undefined {
+  const config = settings?.embeddings;
+  // Settings saved before a server was required have none: embeddings stay off rather than pick one.
+  if (!config?.baseUrl) return undefined;
+  const { baseUrl, model } = config;
+  const apiKey = openaiKeyFor(baseUrl, env);
+  return {
+    // The whole server URL, not only its origin: one origin can serve several APIs, each with its own models.
+    model: `${model} @ ${new URL(baseUrl).href.replace(/\/+$/, "")}`,
+    embed: (texts, signal) => embed({ baseUrl, model, apiKey, signal }, texts),
+  };
 }
 
 /** The model provider the owner chose. Codex is not a model provider: the orchestrator hands it whole runs. */

@@ -143,9 +143,11 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     setBusy(true);
     setFeedback(undefined);
     try {
-      const { fastModel: input, ...rest } = settings;
+      const { fastModel: input, embeddings: memory, ...rest } = settings;
       const fastModel = settings.provider === "codex" ? undefined : input?.trim();
-      setSettings(await api.saveSettings(fastModel ? { ...rest, fastModel } : rest));
+      // An empty embeddings model turns search by meaning off.
+      const embeddings = memory?.model.trim() ? { ...memory, model: memory.model.trim() } : undefined;
+      setSettings(await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }) }));
       setFeedback({ text: "Settings saved." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not save settings.", error: true });
@@ -263,6 +265,22 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                   approval rules do not apply to a Codex run. Reminders are delivered as plain messages, and follow-up drafts need an API-key provider.</p>
                 <p>Real-time turns require an API model provider.</p>
               </div>}
+            </fieldset>}
+            {tab === "model" && <fieldset disabled={busy}>
+              <legend>Memory search</legend>
+              <p className="settings-note">With an embeddings model, recall finds facts and past conversations by meaning as well as by keyword.
+                Leave the model empty to search by keyword only.</p>
+              <div className="settings-grid">
+                <label>Embeddings server<input type="url" maxLength={2048} placeholder="http://localhost:11434/v1"
+                  required={Boolean(settings.embeddings?.model.trim())} value={settings.embeddings?.baseUrl ?? ""}
+                  onChange={(event) => setSettings({ ...settings, embeddings: { model: settings.embeddings?.model ?? "", baseUrl: event.target.value } })} /></label>
+                <label>Embeddings model<input maxLength={160} placeholder="Off, e.g. nomic-embed-text or text-embedding-3-small"
+                  value={settings.embeddings?.model ?? ""}
+                  onChange={(event) => setSettings({ ...settings, embeddings: { baseUrl: settings.embeddings?.baseUrl ?? "", model: event.target.value } })} /></label>
+              </div>
+              <p className="settings-note">Every saved fact and conversation summary, tool results included, is sent to this server to be indexed,
+                and so are your searches, including meeting titles and participants.
+                A local server such as Ollama keeps them on this computer and needs no key. Another server uses the API key saved for it.</p>
             </fieldset>}
             {tab === "approvals" && <><fieldset disabled={busy}>
               <legend>When OpenDual may act</legend>

@@ -39,10 +39,18 @@ export const commitmentDetailsSchema = z.strictObject({
 });
 export type CommitmentDetails = z.infer<typeof commitmentDetailsSchema>;
 const occurrenceFields = { id: idSchema, conversationId: idSchema, dueAt: timestamp, prompt: z.string() };
+/** A meeting the owner scheduled, so memory can be prepared for it before it starts. */
+export const meetingSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  startsAt: timestamp,
+  participants: z.array(z.string().trim().min(1).max(120)).max(20),
+});
+export type Meeting = z.infer<typeof meetingSchema>;
 export const routineSchema = z.discriminatedUnion("kind", [
   z.object({ ...occurrenceFields, kind: z.literal("cron"), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional() }),
   z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
   z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
+  z.object({ ...occurrenceFields, kind: z.literal("meeting"), meeting: meetingSchema }),
 ]);
 /** A commitment whose action ran successfully. Its details are written by the assistant. */
 export const commitmentSchema = commitmentDetailsSchema.extend({ id: idSchema, conversationId: idSchema, recordedAt: timestamp });
@@ -67,7 +75,8 @@ export const presenceKinds = ["desktop", "phone", "terminal", "voice", "meeting"
 export const runOriginSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message"), presence: z.enum(presenceKinds).optional() }),
   z.object({ type: z.literal("speech"), presence: z.enum(presenceKinds).optional() }),
-  z.object({ type: z.literal("schedule"), kind: z.enum(["cron", "reminder", "follow_up"]), routineId: idSchema.optional(), commitmentId: idSchema.optional() }),
+  z.object({ type: z.literal("schedule"), kind: z.enum(["cron", "reminder", "follow_up", "meeting"]), routineId: idSchema.optional(), commitmentId: idSchema.optional(),
+    meeting: meetingSchema.optional() }),
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
 ]);
@@ -95,13 +104,14 @@ export const workspaceAccessSchema = z.strictObject({ codexSandbox: codexSandbox
 export const workspaceStatusSchema = workspaceAccessSchema.extend({ path: z.string().nullable(), provider: z.enum(providerKinds) });
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
 
+const baseUrlSchema = z.url({ protocol: /^https?$/ }).max(2048)
+  .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.");
+
 export const settingsSchema = z.strictObject({
   // Settings saved before providers could be chosen have no provider: they keep Claude.
   provider: z.enum(providerKinds).default("anthropic"),
   /** The API root for an OpenAI-compatible server. Unset means OpenAI itself. */
-  baseUrl: z.url({ protocol: /^https?$/ }).max(2048)
-    .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.")
-    .optional(),
+  baseUrl: baseUrlSchema.optional(),
   /** "default" lets Codex pick its own model. */
   model: z.string().trim().min(1).max(160),
   fastModel: z.string().trim().min(1).max(160).optional(),
@@ -113,6 +123,12 @@ export const settingsSchema = z.strictObject({
     tools: z.record(z.string().min(1).max(64), decisionSchema).optional(),
     approvalTimeoutMs: z.int().min(1).max(600_000),
   }),
+  /**
+   * Where memory gets embeddings for search by meaning: any OpenAI-compatible `/embeddings` server, such as OpenAI or a
+   * local Ollama. Every fact and conversation summary is sent to it, so the server is always named, never a default.
+   * Unset means memory searches by keyword only.
+   */
+  embeddings: z.strictObject({ baseUrl: baseUrlSchema, model: z.string().trim().min(1).max(160) }).optional(),
 });
 
 export const conversationsSchema = z.array(conversationSchema);

@@ -28,10 +28,13 @@ export interface TurnRequest {
  */
 export class ProviderError extends Error {
   readonly transient: boolean;
-  constructor(message: string, transient: boolean) {
+  /** The HTTP status the server answered with, when it answered. */
+  readonly status: number | undefined;
+  constructor(message: string, transient: boolean, status?: number) {
     super(message);
     this.name = "ProviderError";
     this.transient = transient;
+    this.status = status;
   }
 }
 
