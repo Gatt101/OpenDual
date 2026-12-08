@@ -80,7 +80,9 @@ export class MemoryStore {
         SELECT 'summary', through_run_id, json_extract(body, '$.summary'), vector FROM history_compactions WHERE vector_model = ? AND vector IS NOT NULL
       `).all(semantic.model, semantic.model).map((row) => ({ ...memoryRow(row), score: dot(semantic.vector, vectorOf(row.vector)) }));
       // Only memories close enough in meaning: without a floor, every query would return the nearest ten, however far.
-      add(scored.filter(({ score }) => score >= MIN_SIMILARITY).sort((left, right) => right.score - left.score).slice(0, CANDIDATES));
+      const best = Math.max(...scored.map(({ score }) => score));
+      add(scored.filter(({ score }) => score >= MIN_SIMILARITY && score >= best - SIMILARITY_BAND)
+        .sort((left, right) => right.score - left.score).slice(0, CANDIDATES));
     }
     return [...ranked.values()].sort((left, right) => right.score - left.score).slice(0, 10).map(({ memory }) => memory);
   }
@@ -237,9 +239,13 @@ export interface Embedder {
 /** The usual constant for reciprocal rank fusion: it keeps a single top hit from outweighing agreement between lists. */
 const RRF_K = 60;
 const CANDIDATES = 20;
-// ponytail: one similarity floor for every model; make it a setting if a model's scores sit far from it.
-/** How close in meaning (cosine similarity) a memory must be to count as a match. */
-export const MIN_SIMILARITY = 0.35;
+// ponytail: one floor and band for every model. Models score on different scales (OpenAI's text-embedding-3 low,
+// nomic-embed-text high), so the floor only drops clear misses and the band does the rest; make them settings if a
+// model's matches fall outside them.
+/** How close in meaning (cosine similarity) a memory must be to count as a match at all. */
+export const MIN_SIMILARITY = 0.2;
+/** How far below the best match in meaning a memory may score and still count. */
+const SIMILARITY_BAND = 0.15;
 /** Embedding models take a few thousand tokens; a longer summary is embedded by its start. */
 const EMBED_CHARS = 8_000;
 const QUERY_TIMEOUT_MS = 5_000;
