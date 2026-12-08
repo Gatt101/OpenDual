@@ -15,7 +15,11 @@ export interface Thread extends ConversationState {
  * prompt is the owner's own words; reminder, follow-up and hand-off prompts are host notes meant for the model.
  */
 export function automatedRequest(origin: RunOrigin, text: string): string | undefined {
-  if (origin.type === "hand_off") return "Background work handed off from a live reply";
+  if (origin.type === "hand_off") {
+    // The owner sees the model-written task, since it is what any approval in the run comes from.
+    const task = /<task>\n([\s\S]*)\n<\/task>$/.exec(text)?.[1]?.replaceAll("&lt;", "<");
+    return `Background work handed off from a live reply${task ? `: ${task}` : ""}`;
+  }
   if (origin.type !== "schedule") return undefined;
   if (origin.kind === "cron") return `Scheduled routine: ${text}`;
   return origin.kind === "reminder" ? "A reminder you set is due" : "A follow-up is due";
