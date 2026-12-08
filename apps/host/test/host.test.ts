@@ -112,6 +112,10 @@ it("takes owner events only from owner presences and leaves meeting events unhan
   const meeting = { kind: "meeting", name: "Standup", can: ["speak", "show"] };
   const asMeeting = (event: object) => app.raw("/v1/presence/events", "POST", { presence: meeting, event });
   expect((await asMeeting({ type: "owner.message", conversationId: conversation.id, text: "Hi" })).status).toBe(403);
+  // A meeting cannot claim to be the owner, on the events endpoint or on the stream.
+  const claimed = { presence: { ...meeting, can: ["speak", "owner"] }, event: { type: "run.stop", runId: randomUUID() } };
+  expect((await app.raw("/v1/presence/events", "POST", claimed)).status).toBe(400);
+  expect((await app.raw(`/v1/events?conversationId=${conversation.id}&presence=meeting&can=owner`)).status).toBe(400);
   expect((await asMeeting({ type: "meeting.question", conversationId: conversation.id, meetingId: "m1", from: "Ana", text: "Ready?" })).status)
     .toBe(501);
   expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: randomUUID(), text: "Hi" }))).status)
