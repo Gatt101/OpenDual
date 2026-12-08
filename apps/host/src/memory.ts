@@ -37,7 +37,17 @@ export class MemoryStore {
   }
 
   forget(fact: string): boolean {
-    return Number(this.db.prepare("DELETE FROM memory_facts WHERE search_text = ?").run(searchText(fact)).changes) > 0;
+    const key = searchText(fact);
+    if (!Number(this.db.prepare("DELETE FROM memory_facts WHERE search_text = ?").run(key).changes)) return false;
+    // A forgotten fact also leaves every meeting prep that copied it, so live turns stop seeing it at once.
+    // ponytail: reads every conversation's prep, one row each; index notes by fact if conversations number thousands.
+    for (const row of this.db.prepare("SELECT conversation_id FROM meeting_preps").all()) {
+      const conversationId = String(row.conversation_id);
+      const prep = this.meetingPrep(conversationId);
+      if (!prep?.notes.some((note) => note.kind === "fact" && searchText(note.text) === key)) continue;
+      this.saveMeetingPrep(conversationId, { ...prep, notes: prep.notes.filter((note) => note.kind !== "fact" || searchText(note.text) !== key) });
+    }
+    return true;
   }
 
   /**

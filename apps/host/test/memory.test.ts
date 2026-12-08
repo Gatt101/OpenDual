@@ -238,3 +238,15 @@ it("embeds a meeting's queries in one call, and never lets a late prep replace a
   await prepareMeeting(store.memory, undefined, conversation.id, next, signal, 20_000 + MEETING_PREP_MS + 1);
   expect(store.memory.meetingPrep(conversation.id)?.meeting).toEqual(next);
 });
+
+it("takes a forgotten fact out of meeting preps that copied it", async () => {
+  const { store } = await storeWithConversation();
+  const conversation = { id: randomUUID(), title: "T", createdAt: 0 };
+  store.createConversation(conversation);
+  store.memory.remember("Sam owns the budget");
+  store.memory.remember("Sam prefers mornings");
+  await prepareMeeting(store.memory, undefined, conversation.id, { title: "Sync", startsAt: 10_000, participants: ["Sam"] }, AbortSignal.timeout(1_000), 0);
+  expect(store.memory.meetingPrep(conversation.id)?.notes).toHaveLength(2);
+  expect(store.memory.forget("sam owns the budget")).toBe(true);
+  expect(store.memory.meetingPrep(conversation.id)?.notes).toEqual([{ kind: "fact", text: "Sam prefers mornings" }]);
+});
