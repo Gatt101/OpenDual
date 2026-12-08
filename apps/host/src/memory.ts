@@ -145,14 +145,19 @@ export async function compactedHistory(
     ? { role: "assistant", content: [previous.native.block] }
     : summaryMessage(previous.summary)] : [];
   const history = [...prefix, ...messages];
-  const current = rows.findIndex((row) => row.runId === runId);
+  // Summarize only runs queued before this one. A run from the other lane queued later stays as it is, so the
+  // compaction cursor (by queue order) still covers everything it passes.
+  const later = new Set(store.runsQueuedAfter(runId));
+  const current = rows.findIndex((row) => row.runId === runId || later.has(row.runId));
   if (current <= 0 || JSON.stringify(history).length < HISTORY_CHARS) return history;
+  const throughRunId = rows[current - 1]!.runId;
+  // A summary must not advance past an unfinished run whose messages are still missing from this history.
+  if (store.hasEarlierUnfinishedRun(throughRunId)) return history;
 
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]);
   const earlier = [...prefix, ...messages.slice(0, current)];
   let compaction: Compaction | undefined;
   try {
-    const throughRunId = rows[current - 1]!.runId;
     const native = await untilAborted(async () => provider.compact?.({ system: request.system, tools: request.tools, messages: earlier, signal }), signal);
     request.spend(native?.outputTokens ?? 0);
     if (native?.block.content) {

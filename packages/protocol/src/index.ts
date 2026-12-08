@@ -57,8 +57,11 @@ export const messageSchema = z.object({
   role: z.enum(["user", "assistant"]), text: z.string(), createdAt: timestamp,
 });
 const hostOutcomeSchema = z.union([outcomeSchema, z.enum(["interrupted", "host_error"])]);
+export const lanes = ["normal", "realtime"] as const;
+export type Lane = (typeof lanes)[number];
 export const runSchema = z.object({
   id: idSchema, conversationId: idSchema, status: z.enum(["queued", "running", "finished"]),
+  lane: z.enum(lanes).default("normal"),
   createdAt: timestamp, startedAt: timestamp.nullable(), finishedAt: timestamp.nullable(),
   outcome: hostOutcomeSchema.nullable(), error: z.string().nullable(),
 });
@@ -86,6 +89,7 @@ export const settingsSchema = z.strictObject({
     .optional(),
   /** "default" lets Codex pick its own model. */
   model: z.string().trim().min(1).max(160),
+  fastModel: z.string().trim().min(1).max(160).optional(),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
   /** What a Codex run may change: nothing, or files inside the tools.json workspace. */
   codexSandbox: codexSandboxSchema.default("read-only"),

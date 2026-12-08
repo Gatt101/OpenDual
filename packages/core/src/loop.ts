@@ -118,6 +118,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         history = await options.history({ system: options.system, tools: specs, signal, spend: (tokens) => { guards.outputTokens += tokens; } });
         const cancelled = interrupted();
         if (cancelled) return cancelled;
+        const exhausted = guards.beforeTurn();
+        if (exhausted) return trip(exhausted);
       }
 
       let message: Message;
@@ -127,7 +129,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
           system: options.system,
           messages: [...(history ?? []), ...added],
           tools: specs,
-          maxTokens: limits.maxTokensPerTurn,
+          maxTokens: Math.min(limits.maxTokensPerTurn, limits.maxOutputTokens - guards.outputTokens),
           signal,
           onText: options.onText && ((delta) => {
             if (!delta || signal.aborted || guards.deadline()) return;

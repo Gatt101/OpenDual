@@ -9,6 +9,16 @@ it("keeps Claude for settings saved before providers could be chosen", () => {
   expect(settingsSchema.parse(saved).provider).toBe("anthropic");
 });
 
+it("accepts older settings and validates the optional fast model like the main model", () => {
+  const saved = { model: "main", effort: "high", policy: DEFAULT_POLICY };
+  expect(settingsSchema.parse(saved).fastModel).toBeUndefined();
+  expect(settingsSchema.parse({ ...saved, fastModel: " fast " }).fastModel).toBe("fast");
+  expect(settingsSchema.safeParse({ ...saved, fastModel: "a".repeat(160) }).success).toBe(true);
+  for (const fastModel of ["", " ", "a".repeat(161), null]) {
+    expect(settingsSchema.safeParse({ ...saved, fastModel }).success).toBe(false);
+  }
+});
+
 it("picks the provider from the environment", () => {
   const settings = defaultSettings({ OPENDUAL_PROVIDER: "openai-compatible", OPENDUAL_BASE_URL: "http://localhost:11434/v1", OPENDUAL_MODEL: "llama3.2" });
   expect(settings).toMatchObject({ provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "llama3.2" });

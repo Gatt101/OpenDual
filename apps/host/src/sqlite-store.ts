@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { Store, StoredMessage } from "@opendual/core/store";
 import type { MessageParam } from "@opendual/core/types";
-import type { Approval, Conversation, Run, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, Conversation, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { migrations } from "./migrations.ts";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore, type ScheduledRunKind } from "./scheduling.ts";
@@ -84,10 +84,10 @@ export class SqliteStore implements Store {
     return optional(this.db.prepare("SELECT body FROM runs WHERE id = ?").get(id));
   }
 
-  nextQueuedRun(conversationId: string): Run | undefined {
+  nextQueuedRun(conversationId: string, lane: Lane): Run | undefined {
     return optional(this.db.prepare(
-      "SELECT body FROM runs WHERE conversation_id = ? AND status = 'queued' ORDER BY rowid LIMIT 1",
-    ).get(conversationId));
+      "SELECT body FROM runs WHERE conversation_id = ? AND lane = ? AND status = 'queued' ORDER BY rowid LIMIT 1",
+    ).get(conversationId, lane));
   }
 
   unfinishedRuns(): Run[] {
@@ -96,9 +96,9 @@ export class SqliteStore implements Store {
 
   saveRun(run: Run): void {
     this.db.prepare(`
-      INSERT INTO runs (id, conversation_id, status, body) VALUES (?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET status = excluded.status, body = excluded.body
-    `).run(run.id, run.conversationId, run.status, JSON.stringify(run));
+      INSERT INTO runs (id, conversation_id, lane, status, body) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET lane = excluded.lane, status = excluded.status, body = excluded.body
+    `).run(run.id, run.conversationId, run.lane, run.status, JSON.stringify(run));
   }
 
   listMessages(conversationId: string): StoredMessage[] {
@@ -114,18 +114,36 @@ export class SqliteStore implements Store {
     return this.historyRows(runId).map(({ message }) => message);
   }
 
+  hasEarlierUnfinishedRun(runId: string): boolean {
+    return this.db.prepare(`
+      SELECT 1 FROM runs r JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
+      WHERE r.rowid < current.rowid AND r.status != 'finished' LIMIT 1
+    `).get(runId) !== undefined;
+  }
+
+  /** Runs in the same conversation queued after this one. */
+  runsQueuedAfter(runId: string): string[] {
+    return this.db.prepare(`
+      SELECT r.id FROM runs r JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
+      WHERE r.rowid > current.rowid
+    `).all(runId).map((row) => String(row.id));
+  }
+
   historyRows(runId: string, afterRunId?: string): StoredMessage[] {
     // Keep queued messages out of earlier runs. A run without a model response stays visible in the transcript.
+    // A run from the other lane that was queued later but finished before this one started happened first, so it
+    // is history too. Compaction never advances past this run while it is unfinished, so nothing is skipped.
     return this.db.prepare(`
       SELECT m.id, m.run_id, m.created_at, m.body FROM messages m
       JOIN runs r ON r.id = m.run_id
       JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
       WHERE r.id = current.id OR (
-        r.rowid < current.rowid AND r.status = 'finished'
+        r.status = 'finished'
+        AND (r.rowid < current.rowid OR json_extract(r.body, '$.finishedAt') <= json_extract(current.body, '$.startedAt'))
         AND r.rowid > COALESCE((SELECT rowid FROM runs WHERE id = ?), 0)
         AND EXISTS (SELECT 1 FROM messages WHERE run_id = r.id AND role = 'assistant')
       )
-      ORDER BY r.rowid, m.id
+      ORDER BY r.id = current.id, r.rowid, m.id
     `).all(runId, afterRunId ?? null).map(storedMessage);
   }
 

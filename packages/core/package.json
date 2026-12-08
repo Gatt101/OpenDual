@@ -16,6 +16,7 @@
     "./providers/scripted": "./src/providers/scripted.ts",
     "./runners/agent": "./src/runners/agent.ts",
     "./runners/codex": "./src/runners/codex.ts",
+    "./runners/realtime": "./src/runners/realtime.ts",
     "./runners/scheduled": "./src/runners/scheduled.ts"
   },
   "dependencies": {

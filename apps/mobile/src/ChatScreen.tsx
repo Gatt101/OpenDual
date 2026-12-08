@@ -161,7 +161,9 @@ export function ChatScreen({ client, conversation, onBack, onUnpaired }: {
   }
 
   const runs = [...thread.runs].sort((a, b) => a.createdAt - b.createdAt);
-  const active = thread.runs.find(({ status }) => status === "running") ?? thread.runs.find(({ status }) => status === "queued");
+  // Stop targets the typed request first; a real-time turn is short and ends on its own.
+  const pick = (lane: Run["lane"], status: Run["status"]) => thread.runs.find((run) => run.lane === lane && run.status === status);
+  const active = pick("normal", "running") ?? pick("normal", "queued") ?? pick("realtime", "running") ?? pick("realtime", "queued");
   const latest = runs.at(-1);
 
   return (

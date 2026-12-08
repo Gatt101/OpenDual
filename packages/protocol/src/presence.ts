@@ -20,6 +20,8 @@ export const presenceSchema = z.strictObject({
   kind: z.enum(presenceKinds),
   name: z.string().trim().min(1).max(60),
   can: z.array(z.enum(capabilities)).max(capabilities.length),
+}).refine((presence) => !(presence.kind === "meeting" && presence.can.includes("owner")), {
+  message: "A meeting presence cannot declare the owner capability.", path: ["can"],
 });
 export type Presence = z.infer<typeof presenceSchema>;
 
@@ -41,7 +43,7 @@ export type PresenceEvent = z.infer<typeof presenceEventSchema>;
 export const presenceRequestSchema = z.strictObject({ presence: presenceSchema, event: presenceEventSchema });
 export type PresenceRequest = z.infer<typeof presenceRequestSchema>;
 
-/** What the host answers for each event it handles. Meeting events answer 501 until the real-time lane exists. */
+/** What the host answers for each event it handles. Meeting events answer 501 until the Claude Meet integration exists. */
 export const presenceResults = {
   "owner.message": runSchema,
   "owner.speech": runSchema,

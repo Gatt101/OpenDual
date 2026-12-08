@@ -112,6 +112,10 @@ it("takes owner events only from owner presences and leaves meeting events unhan
   const meeting = { kind: "meeting", name: "Standup", can: ["speak", "show"] };
   const asMeeting = (event: object) => app.raw("/v1/presence/events", "POST", { presence: meeting, event });
   expect((await asMeeting({ type: "owner.message", conversationId: conversation.id, text: "Hi" })).status).toBe(403);
+  // A meeting cannot claim to be the owner, on the events endpoint or on the stream.
+  const claimed = { presence: { ...meeting, can: ["speak", "owner"] }, event: { type: "run.stop", runId: randomUUID() } };
+  expect((await app.raw("/v1/presence/events", "POST", claimed)).status).toBe(400);
+  expect((await app.raw(`/v1/events?conversationId=${conversation.id}&presence=meeting&can=owner`)).status).toBe(400);
   expect((await asMeeting({ type: "meeting.question", conversationId: conversation.id, meetingId: "m1", from: "Ana", text: "Ready?" })).status)
     .toBe(501);
   expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: randomUUID(), text: "Hi" }))).status)
@@ -119,6 +123,14 @@ it("takes owner events only from owner presences and leaves meeting events unhan
   expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "unknown" }))).status).toBe(400);
   expect((await app.raw(`/v1/conversations/${conversation.id}/messages`, "POST", { text: "Hi" })).status).toBe(404);
   expect(await app.json(`/v1/conversations/${conversation.id}/runs`, runsSchema)).toEqual([]);
+});
+
+it("sends owner speech to the real-time lane and typed messages to the normal lane", async () => {
+  const app = await fixture({ provider: scriptedProvider([say("Hi."), say("Hello.")]) });
+  const conversation = await app.create();
+  const post = (type: string) => app.json("/v1/presence/events", runSchema, "POST", asOwner({ type, conversationId: conversation.id, text: "Hi" }));
+  expect((await post("owner.speech")).lane).toBe("realtime");
+  expect((await post("owner.message")).lane).toBe("normal");
 });
 
 it("sends a presence only the actions it can receive, live and on replay", async () => {
@@ -280,7 +292,7 @@ it("recovers a stored queue without running an interrupted action again", async 
   const store = new SqliteStore(join(dataDir, "host.sqlite"));
   const conversationId = randomUUID();
   const now = Date.now();
-  const base = { conversationId, createdAt: now, finishedAt: null, outcome: null, error: null };
+  const base = { conversationId, lane: "normal" as const, createdAt: now, finishedAt: null, outcome: null, error: null };
   const running: Run = { ...base, id: randomUUID(), status: "running", startedAt: now };
   const queued: Run = { ...base, id: randomUUID(), status: "queued", startedAt: null };
   const approval: Approval = {
@@ -356,7 +368,7 @@ it("closes a tool call left open by a crash before the next request", async () =
   const store = new SqliteStore(join(dataDir, "host.sqlite"));
   const conversationId = randomUUID();
   const now = Date.now();
-  const base = { conversationId, createdAt: now, finishedAt: null, outcome: null, error: null };
+  const base = { conversationId, lane: "normal" as const, createdAt: now, finishedAt: null, outcome: null, error: null };
   const crashed: Run = { ...base, id: randomUUID(), status: "running", startedAt: now };
   const queued: Run = { ...base, id: randomUUID(), status: "queued", startedAt: null };
   const toolCall = { type: "tool_use" as const, id: "toolu_crash", name: "save", input: { text: "test value" } };

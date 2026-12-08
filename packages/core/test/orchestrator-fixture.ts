@@ -19,7 +19,7 @@ function memoryStore() {
   const store: RunStore = {
     transaction: (write) => write(),
     getRun: (id) => runs.get(id),
-    nextQueuedRun: (conversationId) => [...runs.values()].find((run) => run.conversationId === conversationId && run.status === "queued"),
+    nextQueuedRun: (conversationId, lane) => [...runs.values()].find((run) => run.conversationId === conversationId && run.lane === lane && run.status === "queued"),
     unfinishedRuns: () => [...runs.values()].filter((run) => run.status !== "finished"),
     saveRun: (run) => { runs.set(run.id, run); },
     appendMessage: (runId, createdAt, message) => { messages.push({ id: messages.length + 1, runId, createdAt, message }); },
@@ -43,11 +43,22 @@ export function setup(runners: Partial<Runners>, options: { settings?: Settings;
   const published: StreamEvent[] = [];
   const clock = { time: 1_000, now: () => clock.time };
   let ids = 0;
-  const transcript = (runId: string) => store.listMessages(runs.get(runId)!.conversationId).map(({ message }) => message);
+  const transcript = (runId: string) => {
+    const conversationId = runs.get(runId)!.conversationId;
+    const messages = store.listMessages(conversationId);
+    const history = [];
+    for (const run of runs.values()) {
+      if (run.conversationId !== conversationId) continue;
+      const own = messages.filter((stored) => stored.runId === run.id).map(({ message }) => message);
+      if (run.id === runId) return [...history, ...own];
+      if (run.status === "finished" && own.some((message) => message.role === "assistant")) history.push(...own);
+    }
+    return history;
+  };
   const memory: Memory = { system: options.system ?? (() => "System prompt"), history: async (runId) => transcript(runId), transcript };
   const orchestrator = new Orchestrator({
     store, clock, newId: () => `id${++ids}`, memory, settings: () => options.settings ?? settings,
-    runners: { agent: unexpected, engine: unexpected, scheduled: unexpected, ...runners },
+    runners: { agent: unexpected, engine: unexpected, scheduled: unexpected, realtime: unexpected, ...runners },
     publish: (event) => published.push(event),
   });
   const finished = (id: string) => vi.waitFor(() => {

@@ -170,7 +170,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Read only when nothing is saved, so a bad environment cannot stop a host that has saved settings.
   let defaults = options.initialSettings;
   const settings = () => settingsSchema.parse(store.getSettings() ?? (defaults ??= environmentSettings()));
-  let selected: { key: string; provider: Provider } | undefined;
+  const providers = new Map<string, Provider>();
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
   const codexCommand = async () => (codexFound ??= await findCodex());
@@ -181,8 +181,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     provider: (current) => {
       if (options.provider) return options.provider;
       const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
-      if (selected?.key !== key) selected = { key, provider: providerFor(current) };
-      return selected.provider;
+      // Keep the four most recently used configurations, so each lane keeps its provider and breaker.
+      const provider = providers.get(key) ?? providerFor(current);
+      providers.delete(key);
+      providers.set(key, provider);
+      if (providers.size > 4) providers.delete(providers.keys().next().value!);
+      return provider;
     },
     publish: (event) => {
       for (const subscription of subscribers) {
@@ -298,7 +302,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "owner.message":
         case "owner.speech": {
           found(store.getConversation(event.conversationId));
-          const run = manager.submit({ conversationId: event.conversationId, text: event.text });
+          // Speech is a live turn: it takes the real-time lane, so it never waits behind a long typed request.
+          const lane = event.type === "owner.speech" ? "realtime" : "normal";
+          const run = manager.submit({ conversationId: event.conversationId, text: event.text, lane });
           if (!run) throw new RequestError(503, "The host cannot start new runs.");
           return respond(response, 202, run);
         }
@@ -314,7 +320,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "meeting.started":
         case "meeting.ended":
         case "meeting.question":
-          // ponytail: accepted by the contract only; handled once the real-time lane (N3) and Claude Meet (X2) exist.
+          // ponytail: accepted by the contract only; handled once Claude Meet (X2) is integrated and its hand-offs are gated.
           throw new RequestError(501, "Meeting events are not handled yet.");
       }
     }
