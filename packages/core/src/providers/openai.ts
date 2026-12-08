@@ -495,6 +495,49 @@ export async function listModels(options: Omit<OpenAICompatibleOptions, "model" 
   return [...new Set(ids)].sort().slice(0, 1_000);
 }
 
+/**
+ * Embeddings for the texts, in order (`POST /embeddings`), each scaled to length 1 so a dot product is the cosine
+ * similarity. Same key rules as a turn.
+ */
+export async function embed(
+  options: Omit<OpenAICompatibleOptions, "maxRetries" | "api"> & { signal?: AbortSignal },
+  texts: readonly string[],
+): Promise<Float32Array[]> {
+  const root = new URL(options.baseUrl ?? DEFAULT_OPENAI_BASE_URL);
+  const endpoint = new URL(`${root.href.replace(/\/+$/, "")}/embeddings`);
+  if (options.apiKey && endpoint.protocol !== "https:" && !isLoopback(endpoint.hostname)) {
+    throw new ProviderError(`Refusing to send the API key over plain http to ${endpoint.host}. Use https.`, false);
+  }
+  const response = await (options.fetch ?? globalThis.fetch)(endpoint, {
+    method: "POST", signal: options.signal, redirect: "manual",
+    headers: { "content-type": "application/json", ...(options.apiKey && { authorization: `Bearer ${options.apiKey}` }) },
+    body: JSON.stringify({ model: options.model, input: texts }),
+  });
+  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+    throw new ProviderError("The embeddings server redirected the request. Set the final server URL in Settings.", false);
+  }
+  if (!response.ok) throw await httpError(response);
+  let body: { data?: Array<{ index?: unknown; embedding?: unknown }> };
+  try {
+    body = JSON.parse(await readCapped(response, 64 * 1024 * 1024)) as typeof body;
+  } catch {
+    throw new Error("The embeddings server sent an unreadable answer.");
+  }
+  const vectors: Float32Array[] = [];
+  for (const item of body.data ?? []) {
+    const { index, embedding } = item;
+    if (typeof index !== "number" || !Array.isArray(embedding) || !embedding.every((value) => typeof value === "number" && Number.isFinite(value))) continue;
+    const vector = Float32Array.from(embedding as number[]);
+    const length = Math.hypot(...vector);
+    if (length > 0) vectors[index] = vector.map((value) => value / length);
+  }
+  const size = vectors[0]?.length;
+  if (vectors.length !== texts.length || !size || texts.some((_, at) => vectors[at]?.length !== size)) {
+    throw new Error("The embeddings server did not return one embedding per text.");
+  }
+  return vectors;
+}
+
 function isLoopback(hostname: string): boolean {
   return hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname);
 }

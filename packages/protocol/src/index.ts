@@ -95,13 +95,14 @@ export const workspaceAccessSchema = z.strictObject({ codexSandbox: codexSandbox
 export const workspaceStatusSchema = workspaceAccessSchema.extend({ path: z.string().nullable(), provider: z.enum(providerKinds) });
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
 
+const baseUrlSchema = z.url({ protocol: /^https?$/ }).max(2048)
+  .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.");
+
 export const settingsSchema = z.strictObject({
   // Settings saved before providers could be chosen have no provider: they keep Claude.
   provider: z.enum(providerKinds).default("anthropic"),
   /** The API root for an OpenAI-compatible server. Unset means OpenAI itself. */
-  baseUrl: z.url({ protocol: /^https?$/ }).max(2048)
-    .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.")
-    .optional(),
+  baseUrl: baseUrlSchema.optional(),
   /** "default" lets Codex pick its own model. */
   model: z.string().trim().min(1).max(160),
   fastModel: z.string().trim().min(1).max(160).optional(),
@@ -113,6 +114,11 @@ export const settingsSchema = z.strictObject({
     tools: z.record(z.string().min(1).max(64), decisionSchema).optional(),
     approvalTimeoutMs: z.int().min(1).max(600_000),
   }),
+  /**
+   * Where memory gets embeddings for search by meaning: any OpenAI-compatible `/embeddings` server, such as OpenAI or a
+   * local Ollama. Unset means memory searches by keyword only.
+   */
+  embeddings: z.strictObject({ baseUrl: baseUrlSchema.optional(), model: z.string().trim().min(1).max(160) }).optional(),
 });
 
 export const conversationsSchema = z.array(conversationSchema);
