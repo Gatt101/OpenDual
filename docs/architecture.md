@@ -106,7 +106,7 @@ flowchart TB
 - **Two lanes, no preemption.** Each conversation has a normal lane and a real-time lane, one run at a time in each. Owner speech takes the real-time lane, so a live reply never waits behind a long run. A live reply is not yet cut off when someone speaks.
 - **Runs start from three sources:** an owner message or speech, a scheduled routine, and a hand-off from a live turn. Meeting, connector and watcher triggers arrive with the work that needs them.
 - **Meeting events are not handled yet.** The [presence API](presence-api.md) defines them. The real-time lane and the approval gate on hand-offs exist, but meeting turns reach them only with the Claude Meet integration.
-- **Meeting prep does not exist yet.** Recall searches facts and conversation summaries by meaning and keyword, but nothing prepares a cache before a meeting.
+- **Meetings are prepared only when the owner schedules them.** A meeting the owner (or the assistant, with approval) schedules is prepared 15 minutes before it starts, and live turns in its conversation read that cache. Calendar events will schedule prep once connectors exist, and meeting transcripts and documents are not indexed yet.
 
 ---
 
@@ -224,7 +224,7 @@ Any trigger can start a run: a presence event, a schedule, a hand-off, and later
 ### Semantic memory, built for meetings first
 
 - **Why:** retrieval during a meeting must be fast, so semantic memory is added with meetings as the first user.
-- **Meeting prep:** before a meeting starts, the Dual pulls the participants, past discussions and related documents into a small local cache. Lookups during the meeting hit that cache.
+- **Meeting prep:** before a meeting starts, the Dual pulls what memory holds about its title and participants (facts and past discussions, later documents) into a small cache for that conversation. It runs as a scheduled run without a model, under any provider. Live turns read only that cache, never a full memory search, and stop seeing it four hours after the meeting starts.
 - **Storage:** the vectors live in the same SQLite database: local, with no new server. While memory is small (facts and conversation summaries) a search compares every stored vector, which takes about a millisecond. `sqlite-vec` replaces that scan once meeting transcripts and documents are indexed.
 - **Embeddings:** any OpenAI-compatible embeddings server the owner chooses, including a local one such as Ollama. With none chosen, or while the index is rebuilding for a new model, recall falls back to keywords.
 - **Hybrid search:** semantic search runs alongside keyword search (SQLite FTS5), because names, numbers and project codes are often found better by keywords. For reference, OpenMausBot uses FTS5 keyword search only.
