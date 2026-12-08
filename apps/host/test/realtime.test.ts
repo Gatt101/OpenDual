@@ -139,6 +139,32 @@ it("keeps each tool call beside its result in model history when the lanes overl
   }
 });
 
+it("gives a waiting typed request the voice exchanges that finished before it started", () => {
+  const store = new SqliteStore(":memory:");
+  try {
+    store.createConversation(conversation);
+    const typed: Run = { ...legacyRun, id: "typed", lane: "normal" };
+    const correction: Run = { ...legacyRun, id: "correction", lane: "realtime", status: "finished", outcome: "done", startedAt: 2, finishedAt: 3 };
+    const tooLate: Run = { ...legacyRun, id: "late", lane: "realtime", status: "finished", outcome: "done", startedAt: 5, finishedAt: 9 };
+    store.saveRun(typed);
+    store.appendMessage(typed.id, 1, { role: "user", content: "Send the draft to Bob." });
+    for (const [run, said, reply] of [[correction, "Don't send it to Bob.", "OK."], [tooLate, "Later.", "Noted."]] as const) {
+      store.saveRun(run);
+      store.appendMessage(run.id, run.startedAt!, { role: "user", content: said });
+      store.appendMessage(run.id, run.finishedAt!, { role: "assistant", content: reply });
+    }
+    store.saveRun({ ...typed, status: "running", startedAt: 4 });
+
+    expect(store.modelHistory(typed.id)).toEqual([
+      { role: "user", content: "Don't send it to Bob." },
+      { role: "assistant", content: "OK." },
+      { role: "user", content: "Send the draft to Bob." },
+    ]);
+  } finally {
+    store.close();
+  }
+});
+
 it("keeps a compaction cursor from skipping an unfinished earlier run", async () => {
   const store = new SqliteStore(":memory:");
   try {

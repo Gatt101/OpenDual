@@ -123,16 +123,19 @@ export class SqliteStore implements Store {
 
   historyRows(runId: string, afterRunId?: string): StoredMessage[] {
     // Keep queued messages out of earlier runs. A run without a model response stays visible in the transcript.
+    // A run from the other lane that was queued later but finished before this one started happened first, so it
+    // is history too. Compaction never advances past this run while it is unfinished, so nothing is skipped.
     return this.db.prepare(`
       SELECT m.id, m.run_id, m.created_at, m.body FROM messages m
       JOIN runs r ON r.id = m.run_id
       JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
       WHERE r.id = current.id OR (
-        r.rowid < current.rowid AND r.status = 'finished'
+        r.status = 'finished'
+        AND (r.rowid < current.rowid OR json_extract(r.body, '$.finishedAt') <= json_extract(current.body, '$.startedAt'))
         AND r.rowid > COALESCE((SELECT rowid FROM runs WHERE id = ?), 0)
         AND EXISTS (SELECT 1 FROM messages WHERE run_id = r.id AND role = 'assistant')
       )
-      ORDER BY r.rowid, m.id
+      ORDER BY r.id = current.id, r.rowid, m.id
     `).all(runId, afterRunId ?? null).map(storedMessage);
   }
 
