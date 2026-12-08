@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { settingsSchema } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { embedderFor } from "../src/host.ts";
-import { MAX_FACTS, memoryIndexer, memoryTools, prepareMeeting, type Embedder, type QueryVector } from "../src/memory.ts";
+import { MAX_FACTS, MEETING_PREP_MS, memoryIndexer, memoryTools, prepareMeeting, type Embedder, type QueryVector } from "../src/memory.ts";
 import { migrations } from "../src/migrations.ts";
 import { searchMigration } from "../src/search-migration.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
@@ -106,7 +106,7 @@ it("prepares a meeting from memories close to it in meaning, leaving unrelated o
   indexer.kick();
   await vi.waitFor(() => expect(store.memory.unembedded(embedder.model, 10)).toEqual([]));
   const meeting = { title: "Budget review", startsAt: 10_000, participants: ["Money team"] };
-  expect(await prepareMeeting(store.memory, embedder, conversation.id, meeting, AbortSignal.timeout(1_000)))
+  expect(await prepareMeeting(store.memory, embedder, conversation.id, meeting, AbortSignal.timeout(1_000), 0))
     .toBe("Prepared for \"Budget review\" with Money team: 1 note from memory.");
   expect(store.memory.meetingPrep(conversation.id)?.notes).toEqual([{ kind: "fact", text: "Owns the money for Q3" }]);
 });
@@ -217,4 +217,24 @@ it("skips a row the server refuses instead of retrying its whole batch forever",
   const [beverage] = await embedder.embed(["beverage"], AbortSignal.timeout(1_000));
   expect(facts(store, "beverage", { model: picky.model, vector: beverage! })).toEqual(["Takes oat milk"]);
   expect(facts(store, "refused")).toEqual(["This one is refused"]);
+});
+
+it("embeds a meeting's queries in one call, and never lets a late prep replace a later meeting's", async () => {
+  const { store } = await storeWithConversation();
+  const conversation = { id: randomUUID(), title: "T", createdAt: 0 };
+  store.createConversation(conversation);
+  const { embedder, calls } = topicEmbedder();
+  const signal = AbortSignal.timeout(1_000);
+  const later = { title: "Budget review", startsAt: 20_000, participants: ["Sam", "Ana"] };
+  await prepareMeeting(store.memory, embedder, conversation.id, later, signal, 0);
+  expect(calls).toEqual([["Budget review", "Sam", "Ana"]]);
+  const earlier = { title: "Standup", startsAt: 10_000, participants: [] };
+  expect(await prepareMeeting(store.memory, embedder, conversation.id, earlier, signal, 0)).toMatch(/not prepared/);
+  expect(store.memory.meetingPrep(conversation.id)?.meeting).toEqual(later);
+  // Once the later meeting's prep has run out, any meeting still ahead may take its place.
+  const next = { title: "Retro", startsAt: 20_000 + MEETING_PREP_MS + 10_000, participants: [] };
+  const old = { title: "Old", startsAt: 0, participants: [] };
+  expect(await prepareMeeting(store.memory, undefined, conversation.id, old, signal, 20_000 + MEETING_PREP_MS + 1)).toMatch(/not prepared/);
+  await prepareMeeting(store.memory, undefined, conversation.id, next, signal, 20_000 + MEETING_PREP_MS + 1);
+  expect(store.memory.meetingPrep(conversation.id)?.meeting).toEqual(next);
 });

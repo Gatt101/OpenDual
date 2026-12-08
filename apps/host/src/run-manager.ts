@@ -39,7 +39,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
     system: options.system,
     history: (runId, provider, request) => compactedHistory(store, runId, provider, request),
     transcript: (runId) => store.modelHistory(runId),
-    prepareMeeting: (conversationId, meeting, signal) => prepareMeeting(store.memory, options.embedder?.(), conversationId, meeting, signal),
+    prepareMeeting: (conversationId, meeting, signal) => prepareMeeting(store.memory, options.embedder?.(), conversationId, meeting, signal, clock.now()),
     meetingPrep: (conversationId) => meetingPrepText(store.memory, conversationId, clock.now()),
   };
   return new Orchestrator({

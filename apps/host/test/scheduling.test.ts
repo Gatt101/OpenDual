@@ -92,23 +92,27 @@ it("prepares a meeting shortly before it starts, and live turns read the prep un
   store.memory.remember("Sam owns the Q3 budget");
   store.memory.remember("Weekly sync notes go to the shared drive");
   store.memory.remember("Prefers tea");
-  let now = Date.parse("2026-12-08T09:00:00Z");
+  // Near the real time: the run manager prepares by its own clock, and a meeting long over is not prepared.
+  const hour = 3_600_000;
+  const base = Math.floor(Date.now() / hour) * hour;
+  const iso = (at: number) => new Date(at).toISOString();
+  let now = base;
   const clock = { now: () => now, poll: () => () => {} };
   const asker = { id: randomUUID(), conversationId, lane: "normal" as const, origin: { type: "message" as const }, status: "running" as const,
     createdAt: now, startedAt: now, finishedAt: null, outcome: null, error: null };
   store.saveRun(asker);
   const prepare = schedulingTools(store, clock).find((tool) => tool.name === "prepare_meeting")!;
-  const startsAt = "2026-12-08T10:00:00Z";
+  const startsAt = iso(base + hour);
   await expect(Promise.resolve().then(() => prepare.run({ title: "Weekly sync", startsAt, participants: ["Sam"] }, { signal: AbortSignal.timeout(1_000), runId: asker.id })))
-    .resolves.toBe("Meeting prep scheduled for 2026-12-08T09:45:00.000Z.");
-  await expect(Promise.resolve().then(() => prepare.run({ title: "Past", startsAt: "2026-12-08T08:00:00Z" }, { signal: AbortSignal.timeout(1_000), runId: asker.id })))
+    .resolves.toBe(`Meeting prep scheduled for ${iso(base + 45 * 60_000)}.`);
+  await expect(Promise.resolve().then(() => prepare.run({ title: "Past", startsAt: iso(base - hour) }, { signal: AbortSignal.timeout(1_000), runId: asker.id })))
     .rejects.toThrow(/future/);
 
   const manager = runManager({ store, settings: () => settings, system: () => "Test", tools: [], publish: () => {},
     provider: () => { throw new Error("Meeting prep needs no model."); } });
   cleanup.push(() => manager.close());
   manager.start();
-  now = Date.parse("2026-12-08T09:45:00Z");
+  now = base + 45 * 60_000;
   const queued: Run[] = [];
   const stop = startScheduler(store.schedule, clock, (trigger, onQueued) => {
     const run = manager.submit(trigger, onQueued);
@@ -121,7 +125,7 @@ it("prepares a meeting shortly before it starts, and live turns read the prep un
   expect(store.modelHistory(queued[0]!.id).at(-1)).toMatchObject({ content: [{ text: "Prepared for \"Weekly sync\" with Sam: 2 notes from memory." }] });
 
   const prep = meetingPrepText(store.memory, conversationId, now)!;
-  expect(prep).toContain("Meeting: Weekly sync, starting 2026-12-08T10:00:00.000Z.");
+  expect(prep).toContain(`Meeting: Weekly sync, starting ${startsAt}.`);
   expect(prep).toContain("- Sam owns the Q3 budget");
   expect(prep).toContain("- Weekly sync notes go to the shared drive");
   expect(prep).not.toContain("tea");

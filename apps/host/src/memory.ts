@@ -125,7 +125,11 @@ export class MemoryStore {
 
   meetingPrep(conversationId: string): MeetingPrep | undefined {
     const row = this.db.prepare("SELECT body FROM meeting_preps WHERE conversation_id = ?").get(conversationId);
-    return row && JSON.parse(String(row.body)) as MeetingPrep;
+    try {
+      return row && JSON.parse(String(row.body)) as MeetingPrep;
+    } catch {
+      return undefined; // a damaged cache must not stop live replies in its conversation
+    }
   }
 }
 
@@ -145,14 +149,26 @@ const PREP_CHARS = 8_000;
  * cache, and says what it found. Each search uses meaning when embeddings are on, and keywords otherwise.
  */
 export async function prepareMeeting(
-  store: MemoryStore, embedder: Embedder | undefined, conversationId: string, meeting: Meeting, signal: AbortSignal,
+  store: MemoryStore, embedder: Embedder | undefined, conversationId: string, meeting: Meeting, signal: AbortSignal, now: number,
 ): Promise<string> {
+  // A prep run held up past its meeting (the host was off, or the lane was busy) has nothing left to prepare for, and
+  // must not replace the prep of a later meeting that is still useful.
+  const current = store.meetingPrep(conversationId)?.meeting;
+  const expired = (startsAt: number) => now > startsAt + MEETING_PREP_MS;
+  if (expired(meeting.startsAt) || (current && current.startsAt > meeting.startsAt && !expired(current.startsAt))) {
+    return `"${meeting.title}" was not prepared: a later meeting's prep is in use, or this meeting is long over.`;
+  }
+  const queries = [meeting.title, ...meeting.participants];
+  // One embeddings call for every query, so a slow server costs one timeout, not one per participant.
+  let vectors: Float32Array[] | undefined;
+  if (embedder) vectors = await embedder.embed(queries, AbortSignal.any([signal, AbortSignal.timeout(QUERY_TIMEOUT_MS)])).catch(() => undefined);
   const notes: Memory[] = [];
   const seen = new Set<string>();
   let size = 0;
-  for (const query of [meeting.title, ...meeting.participants]) {
+  for (const [at, query] of queries.entries()) {
     signal.throwIfAborted();
-    for (const memory of store.recall(query, await queryVector(embedder, query, signal))) {
+    const vector = vectors?.[at];
+    for (const memory of store.recall(query, vector && embedder && { model: embedder.model, vector })) {
       const note = { ...memory, text: memory.text.slice(0, SUMMARY_CHARS) };
       const key = `${note.kind}\0${note.text}`;
       if (seen.has(key) || size + note.text.length > PREP_CHARS) continue;
