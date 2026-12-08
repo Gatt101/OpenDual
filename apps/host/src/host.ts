@@ -302,9 +302,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "owner.message":
         case "owner.speech": {
           found(store.getConversation(event.conversationId));
-          // Speech is a live turn: it takes the real-time lane, so it never waits behind a long typed request.
-          const lane = event.type === "owner.speech" ? "realtime" : "normal";
-          const run = manager.submit({ conversationId: event.conversationId, text: event.text, lane });
+          const origin = { type: event.type === "owner.speech" ? "speech" : "message", presence: presence.kind } as const;
+          const run = manager.submit({ conversationId: event.conversationId, text: event.text, origin });
           if (!run) throw new RequestError(503, "The host cannot start new runs.");
           return respond(response, 202, run);
         }
@@ -441,7 +440,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (!address || typeof address === "string") throw new Error("Expected a loopback TCP listener.");
     port = address.port;
     manager.start();
-    stopScheduler = startScheduler(store.schedule, options.scheduleClock, (conversationId, text, onQueued) => manager.submit({ conversationId, text }, onQueued));
+    stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued));
   } catch (error) {
     server.close();
     server.closeAllConnections();

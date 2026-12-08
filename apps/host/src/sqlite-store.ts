@@ -4,7 +4,7 @@ import type { MessageParam } from "@opendual/core/types";
 import type { Approval, Conversation, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { migrations } from "./migrations.ts";
 import { MemoryStore } from "./memory.ts";
-import { ScheduleStore, type ScheduledRunKind } from "./scheduling.ts";
+import { ScheduleStore } from "./scheduling.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -189,10 +189,6 @@ export class SqliteStore implements Store {
   }
 
   /** The kind of scheduled run, for runs a routine started. */
-  runKind(runId: string): ScheduledRunKind | undefined {
-    return this.schedule.runKind(runId);
-  }
-
   /** Codex keeps its own copy of a conversation; this is the id of that thread. */
   codexThread(conversationId: string): string | undefined {
     const row = this.db.prepare("SELECT thread_id FROM codex_threads WHERE conversation_id = ?").get(conversationId);

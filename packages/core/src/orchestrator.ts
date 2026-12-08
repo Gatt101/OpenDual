@@ -1,7 +1,7 @@
 // The orchestrator: takes a trigger, picks the runner for it, and runs it in its conversation's lane, one run at a
 // time per lane. It owns the run lifecycle: queueing, starting, approvals, finishing, and recovery after a
 // crash. Storage, time, ids, memory and engine processes are adapters the host passes in, so this stays portable.
-import type { Approval, ApprovalDecision, Lane, OwnerRoutine, Run, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Lane, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
 import type { HistoryRequest, RunResult } from "./loop.ts";
 import type { ApprovalRequest } from "./policy.ts";
 import type { Store } from "./store.ts";
@@ -22,22 +22,25 @@ export function handOffMessage(request: string, task: string): string {
 /** Keeps quoted text from closing the section it sits in. */
 const escapeTags = (text: string) => text.replaceAll("<", "&lt;");
 
-/** Something that should start a run: today a message from the owner or a due routine. */
+/**
+ * Something that should start a run. Every source (a presence, the scheduler, a hand-off) submits one; the run
+ * records its origin, and the lane and runner follow from it. A new source adds an origin, not a code path here.
+ */
 export interface Trigger {
   conversationId: string;
   text: string;
-  lane?: Lane;
+  origin: RunOrigin;
 }
 
 /** The kind of scheduled run, for runs a routine started. Reminder and follow-up runs get restricted tools. */
 export type ScheduledKind = OwnerRoutine["kind"];
 
+export const scheduledKind = (origin: RunOrigin): ScheduledKind | undefined => origin.type === "schedule" ? origin.kind : undefined;
+
 /** The run queue and run log: the part of the host's storage the orchestrator uses. */
 export type RunStore = Pick<Store,
   "transaction" | "getRun" | "nextQueuedRun" | "unfinishedRuns" | "saveRun" | "appendMessage" | "listMessages"
-  | "pendingApprovals" | "saveApproval" | "appendEvent"> & {
-  runKind(runId: string): ScheduledKind | undefined;
-};
+  | "pendingApprovals" | "saveApproval" | "appendEvent">;
 
 export interface Clock {
   now(): number;
@@ -87,9 +90,10 @@ export interface Runners {
  * Which runner handles a run. Codex can neither ask for approvals nor be limited to a run's tools, so scheduled
  * reminders and follow-ups are delivered without it.
  */
-export function chooseRunner(settings: Pick<Settings, "provider">, kind: ScheduledKind | undefined, lane: Lane = "normal"): keyof Runners {
-  if (lane === "realtime") return "realtime";
+export function chooseRunner(settings: Pick<Settings, "provider">, run: Pick<Run, "lane" | "origin">): keyof Runners {
+  if (run.lane === "realtime") return "realtime";
   if (settings.provider !== "codex") return "agent";
+  const kind = scheduledKind(run.origin);
   return kind === "reminder" || kind === "follow_up" ? "scheduled" : "engine";
 }
 
@@ -165,11 +169,12 @@ export class Orchestrator {
    */
   submit(trigger: Trigger, onQueued?: (run: Run) => void): Run | undefined {
     if (this.closing || this.failed) return undefined;
-    // Codex runs whole tasks and has no fast mode, so its live turns join the normal lane.
-    const lane = trigger.lane === "realtime" && this.options.settings().provider !== "codex" ? "realtime" : "normal";
+    // Speech is a live turn: it takes the real-time lane, so it never waits behind a long typed request. Codex runs
+    // whole tasks and has no fast mode, so its live turns join the normal lane.
+    const lane = trigger.origin.type === "speech" && this.options.settings().provider !== "codex" ? "realtime" : "normal";
     const run: Run = {
       id: this.options.newId(), conversationId: trigger.conversationId, status: "queued", createdAt: this.now(),
-      lane, startedAt: null, finishedAt: null, outcome: null, error: null,
+      lane, origin: trigger.origin, startedAt: null, finishedAt: null, outcome: null, error: null,
     };
     let text = trigger.text;
     let stale: Run[] = [];
@@ -275,8 +280,8 @@ export class Orchestrator {
     let result: RunResult;
     try {
       const settings = this.options.settings();
-      const kind = this.store.runKind(run.id);
-      result = await this.options.runners[chooseRunner(settings, kind, run.lane)]({
+      const kind = scheduledKind(run.origin);
+      result = await this.options.runners[chooseRunner(settings, run)]({
         run, settings, kind, system, signal: controller.signal, onMessage,
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
@@ -284,7 +289,10 @@ export class Orchestrator {
         handOff: (task) => {
           if (controller.signal.aborted) return undefined;
           const request = this.store.listMessages(run.conversationId).find((stored) => stored.runId === run.id)?.message.content;
-          return this.submit({ conversationId: run.conversationId, text: handOffMessage(typeof request === "string" ? request : "", task) });
+          return this.submit({
+            conversationId: run.conversationId, origin: { type: "hand_off", runId: run.id },
+            text: handOffMessage(typeof request === "string" ? request : "", task),
+          });
         },
       });
     } catch {

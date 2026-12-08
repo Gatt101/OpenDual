@@ -2,9 +2,9 @@
 // host. Events come in through POST /v1/presence/events; actions go out on the event stream, filtered by what
 // the presence declared it can receive.
 import { z } from "zod";
-import { approvalDecisionSchema, approvalSchema, idSchema, runSchema, sendMessageSchema, type StreamEvent } from "./index.ts";
+import { approvalDecisionSchema, approvalSchema, idSchema, presenceKinds, runSchema, sendMessageSchema, type StreamEvent } from "./index.ts";
 
-export const presenceKinds = ["desktop", "phone", "terminal", "voice", "meeting"] as const;
+export { presenceKinds };
 /**
  * What a presence can do with outbound actions.
  * - text: receives reply text as it streams.

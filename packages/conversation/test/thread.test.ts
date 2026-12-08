@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { emptyThread, mergeConversations, mergeThread, receiveEvent } from "../src/index.ts";
 
 const running: Run = {
-  id: "run", conversationId: "thread", lane: "normal", createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
+  id: "run", conversationId: "thread", lane: "normal", origin: { type: "message" }, createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
 };
 const approval: Approval = {
   id: "approval", runId: running.id, conversationId: running.conversationId, tool: "write_note", actionClass: "write",

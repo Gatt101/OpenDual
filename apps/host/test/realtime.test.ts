@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { handOffMessage } from "@opendual/core/orchestrator";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
@@ -77,11 +78,58 @@ it("opens a pre-lane database and backfills the queued and running runs as norma
       expect(store.unfinishedRuns()).toMatchObject([
         { id: running.id, status: "running", lane: "normal" }, { id: legacyRun.id, status: "queued", lane: "normal" },
       ]);
-      expect(store.nextQueuedRun(conversation.id, "normal")).toEqual({ ...legacyRun, lane: "normal" });
+      expect(store.nextQueuedRun(conversation.id, "normal")).toEqual({ ...legacyRun, lane: "normal", origin: { type: "message" } });
       expect(store.nextQueuedRun(conversation.id, "realtime")).toBeUndefined();
       expect(runSchema.parse(legacyRun).lane).toBe("normal");
     } finally {
       store.close();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("opens a database from before run origins and gives each old run the origin it can be shown to have", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "opendual-origins-"));
+  const path = join(directory, "host.sqlite");
+  const runs = {
+    scheduled: { ...legacyRun, id: randomUUID(), lane: "normal" },
+    handedOff: { ...legacyRun, id: randomUUID(), lane: "normal" },
+    spoken: { ...legacyRun, id: randomUUID(), lane: "realtime", status: "finished", outcome: "done" },
+    typed: { ...legacyRun, id: randomUUID(), lane: "normal" },
+  };
+  try {
+    const db = new DatabaseSync(path);
+    try {
+      for (const migration of migrations.slice(0, 5)) db.exec(migration);
+      db.exec("PRAGMA user_version = 5");
+      db.prepare("INSERT INTO conversations (id, body) VALUES (?, ?)").run(conversation.id, JSON.stringify(conversation));
+      const insert = db.prepare("INSERT INTO runs (id, conversation_id, lane, status, body) VALUES (?, ?, ?, ?, ?)");
+      for (const run of Object.values(runs)) insert.run(run.id, run.conversationId, run.lane, run.status, JSON.stringify(run));
+      db.prepare("INSERT INTO scheduled_runs (run_id, kind, commitment_id) VALUES (?, 'reminder', NULL)").run(runs.scheduled.id);
+      const message = db.prepare("INSERT INTO messages (run_id, role, created_at, body) VALUES (?, 'user', 0, ?)");
+      message.run(runs.handedOff.id, JSON.stringify({ role: "user", content: handOffMessage("Compare quotes", "Find the cheaper one") }));
+      message.run(runs.typed.id, JSON.stringify({ role: "user", content: "During a live turn, ask me first." }));
+    } finally {
+      db.close();
+    }
+
+    const store = new SqliteStore(path);
+    try {
+      // Read the stored body, not the parsed one, so the schema's default cannot hide a run the migration missed.
+      const origin = (run: { id: string }) => store.getRun(run.id)?.origin;
+      expect(origin(runs.scheduled)).toEqual({ type: "schedule", kind: "reminder" });
+      expect(origin(runs.handedOff)).toEqual({ type: "hand_off" });
+      expect(origin(runs.spoken)).toEqual({ type: "speech" });
+      expect(origin(runs.typed)).toEqual({ type: "message" });
+    } finally {
+      store.close();
+    }
+    const migrated = new DatabaseSync(path);
+    try {
+      expect(migrated.prepare("SELECT name FROM sqlite_master WHERE name = 'scheduled_runs'").get()).toBeUndefined();
+    } finally {
+      migrated.close();
     }
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -106,16 +154,16 @@ it("keeps each tool call beside its result in model history when the lanes overl
   });
   const finished = (run: Run) => vi.waitFor(() => expect(store.getRun(run.id)).toMatchObject({ status: "finished", outcome: "done" }));
   try {
-    const first = manager.submit({ conversationId: conversation.id, text: "Inspect the records." })!;
+    const first = manager.submit({ conversationId: conversation.id, origin: { type: "message" }, text: "Inspect the records." })!;
     await vi.waitFor(() => expect(inspect).toHaveBeenCalledOnce());
-    const live = manager.submit({ conversationId: conversation.id, lane: "realtime", text: "Answer live." })!;
+    const live = manager.submit({ conversationId: conversation.id, origin: { type: "speech" }, text: "Answer live." })!;
     await finished(live);
     expect(store.getRun(first.id)?.status).toBe("running");
     expect(realtime.requests[0]?.messages).toEqual([{ role: "user", content: "Answer live." }]);
 
     result.resolve("Records inspected");
     await finished(first);
-    const next = manager.submit({ conversationId: conversation.id, text: "Summarize." })!;
+    const next = manager.submit({ conversationId: conversation.id, origin: { type: "message" }, text: "Summarize." })!;
     await finished(next);
 
     const rows = store.historyRows(next.id);
@@ -143,9 +191,9 @@ it("gives a waiting typed request the voice exchanges that finished before it st
   const store = new SqliteStore(":memory:");
   try {
     store.createConversation(conversation);
-    const typed: Run = { ...legacyRun, id: "typed", lane: "normal" };
-    const correction: Run = { ...legacyRun, id: "correction", lane: "realtime", status: "finished", outcome: "done", startedAt: 2, finishedAt: 3 };
-    const tooLate: Run = { ...legacyRun, id: "late", lane: "realtime", status: "finished", outcome: "done", startedAt: 5, finishedAt: 9 };
+    const typed: Run = { ...legacyRun, id: "typed", lane: "normal", origin: { type: "message" } };
+    const correction: Run = { ...legacyRun, id: "correction", lane: "realtime", origin: { type: "speech" }, status: "finished", outcome: "done", startedAt: 2, finishedAt: 3 };
+    const tooLate: Run = { ...legacyRun, id: "late", lane: "realtime", origin: { type: "speech" }, status: "finished", outcome: "done", startedAt: 5, finishedAt: 9 };
     store.saveRun(typed);
     store.appendMessage(typed.id, 1, { role: "user", content: "Send the draft to Bob." });
     for (const [run, said, reply] of [[correction, "Don't send it to Bob.", "OK."], [tooLate, "Later.", "Noted."]] as const) {
@@ -169,9 +217,9 @@ it("compacts the runs queued earlier and keeps a later-queued voice turn as it i
   const store = new SqliteStore(":memory:");
   try {
     store.createConversation(conversation);
-    const earlier: Run = { ...legacyRun, id: "earlier", lane: "normal", status: "finished", outcome: "done", finishedAt: 1 };
-    const typed: Run = { ...legacyRun, id: "typed", lane: "normal", status: "running", startedAt: 4 };
-    const voice: Run = { ...legacyRun, id: "voice", lane: "realtime", status: "finished", outcome: "done", startedAt: 2, finishedAt: 3 };
+    const earlier: Run = { ...legacyRun, id: "earlier", lane: "normal", origin: { type: "message" }, status: "finished", outcome: "done", finishedAt: 1 };
+    const typed: Run = { ...legacyRun, id: "typed", lane: "normal", origin: { type: "message" }, status: "running", startedAt: 4 };
+    const voice: Run = { ...legacyRun, id: "voice", lane: "realtime", origin: { type: "speech" }, status: "finished", outcome: "done", startedAt: 2, finishedAt: 3 };
     store.saveRun(earlier);
     store.appendMessage(earlier.id, 0, { role: "user", content: "History" });
     store.appendMessage(earlier.id, 1, { role: "assistant", content: "x".repeat(HISTORY_CHARS) });
@@ -190,7 +238,7 @@ it("compacts the runs queued earlier and keeps a later-queued voice turn as it i
       { role: "user", content: "Not to Bob." }, { role: "assistant", content: "OK." }, { role: "user", content: "Send the draft." },
     ]);
     expect(store.memory.latestCompaction("next")).toBeUndefined();
-    store.saveRun({ ...legacyRun, id: "next", lane: "normal" });
+    store.saveRun({ ...legacyRun, id: "next", lane: "normal", origin: { type: "message" } });
     expect(store.memory.latestCompaction("next")?.throughRunId).toBe(earlier.id);
   } finally {
     store.close();
@@ -201,9 +249,9 @@ it("keeps a compaction cursor from skipping an unfinished earlier run", async ()
   const store = new SqliteStore(":memory:");
   try {
     store.createConversation(conversation);
-    const live: Run = { ...legacyRun, id: "live", lane: "realtime", status: "running", startedAt: 1 };
-    const earlier: Run = { ...legacyRun, id: "earlier", lane: "normal", status: "finished", outcome: "done", finishedAt: 1 };
-    const current: Run = { ...legacyRun, id: "current", lane: "normal", status: "running", startedAt: 2 };
+    const live: Run = { ...legacyRun, id: "live", lane: "realtime", origin: { type: "speech" }, status: "running", startedAt: 1 };
+    const earlier: Run = { ...legacyRun, id: "earlier", lane: "normal", origin: { type: "message" }, status: "finished", outcome: "done", finishedAt: 1 };
+    const current: Run = { ...legacyRun, id: "current", lane: "normal", origin: { type: "message" }, status: "running", startedAt: 2 };
     store.saveRun(live);
     store.appendMessage(live.id, 0, { role: "user", content: "Live question." });
     store.saveRun(earlier);

@@ -2,11 +2,13 @@
 import type { Approval, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { vi } from "vitest";
 import type { RunResult } from "../src/loop.ts";
-import { Orchestrator, type Memory, type RunStore, type Runner, type Runners, type ScheduledKind } from "../src/orchestrator.ts";
+import { Orchestrator, type Memory, type RunStore, type Runner, type Runners } from "../src/orchestrator.ts";
 import { DEFAULT_POLICY } from "../src/policy.ts";
 import type { StoredMessage } from "../src/store.ts";
 
 export const settings: Settings = { provider: "anthropic", model: "test", effort: "high", codexSandbox: "read-only", policy: DEFAULT_POLICY };
+export const typed = { type: "message", presence: "desktop" } as const;
+export const spoken = { type: "speech", presence: "desktop" } as const;
 export const done = (outcome: RunResult["outcome"] = "done"): RunResult => ({ outcome, added: [], text: "", steps: 0, outputTokens: 0 });
 const unexpected: Runner = () => { throw new Error("This runner should not run."); };
 
@@ -15,7 +17,6 @@ function memoryStore() {
   const messages: StoredMessage[] = [];
   const approvals = new Map<string, Approval>();
   const events: StreamEvent[] = [];
-  const kinds = new Map<string, ScheduledKind>();
   const store: RunStore = {
     transaction: (write) => write(),
     getRun: (id) => runs.get(id),
@@ -31,9 +32,8 @@ function memoryStore() {
       events.push(saved);
       return saved;
     },
-    runKind: (runId) => kinds.get(runId),
   };
-  return { store, runs, messages, approvals, kinds };
+  return { store, runs, messages, approvals };
 }
 
 /** An orchestrator on in-memory adapters, a fake clock and counting ids. Runners not given throw if chosen. */
