@@ -191,3 +191,30 @@ it("needs a named embeddings server, and keys its vectors by the whole server UR
   expect(openai.model).toBe("nomic-embed-text @ http://proxy.test/openai/v1");
   expect(ollama.model).not.toBe(openai.model);
 });
+
+it("skips a row the server refuses instead of retrying its whole batch forever", async () => {
+  const { store } = await storeWithConversation();
+  const { embedder } = topicEmbedder();
+  let down = true;
+  const picky: Embedder = {
+    model: embedder.model,
+    embed: async (texts, signal) => {
+      if (down || texts.some((text) => text.includes("refused"))) throw new Error("400 input too long");
+      return embedder.embed(texts, signal);
+    },
+  };
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  for (const fact of ["Takes oat milk", "This one is refused", "Has a puppy"]) store.memory.remember(fact);
+  const indexer = memoryIndexer(store.memory, () => picky);
+  cleanup.push(async () => indexer.close());
+  indexer.kick();
+  // A server that refuses everything is down, not picky: nothing is marked, so all three wait for the retry.
+  await vi.waitFor(() => expect(console.warn).toHaveBeenCalled());
+  expect(store.memory.unembedded(picky.model, 10)).toHaveLength(3);
+  down = false;
+  indexer.kick();
+  await vi.waitFor(() => expect(store.memory.unembedded(picky.model, 10)).toEqual([]));
+  const [beverage] = await embedder.embed(["beverage"], AbortSignal.timeout(1_000));
+  expect(facts(store, "beverage", { model: picky.model, vector: beverage! })).toEqual(["Takes oat milk"]);
+  expect(facts(store, "refused")).toEqual(["This one is refused"]);
+});

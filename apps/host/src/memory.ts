@@ -65,9 +65,9 @@ export class MemoryStore {
       // ponytail: a full scan of every stored vector, fine for the fact cap and summaries; sqlite-vec once transcripts
       // and documents are indexed.
       const scored = this.db.prepare(`
-        SELECT 'fact' AS kind, search_text AS ref, fact AS text, vector FROM memory_facts WHERE vector_model = ?
+        SELECT 'fact' AS kind, search_text AS ref, fact AS text, vector FROM memory_facts WHERE vector_model = ? AND vector IS NOT NULL
         UNION ALL
-        SELECT 'summary', through_run_id, json_extract(body, '$.summary'), vector FROM history_compactions WHERE vector_model = ?
+        SELECT 'summary', through_run_id, json_extract(body, '$.summary'), vector FROM history_compactions WHERE vector_model = ? AND vector IS NOT NULL
       `).all(semantic.model, semantic.model).map((row) => ({ ...memoryRow(row), score: dot(semantic.vector, vectorOf(row.vector)) }));
       // Only memories close enough in meaning: without a floor, every query would return the nearest ten, however far.
       add(scored.filter(({ score }) => score >= MIN_SIMILARITY).sort((left, right) => right.score - left.score).slice(0, CANDIDATES));
@@ -85,13 +85,17 @@ export class MemoryStore {
     `).all(model, model, limit).map(memoryRow);
   }
 
-  /** Saves embeddings. A row forgotten while it was being embedded stays forgotten. */
-  saveEmbeddings(model: string, rows: ReadonlyArray<{ kind: Memory["kind"]; ref: string }>, vectors: readonly Float32Array[]): void {
+  /**
+   * Saves embeddings. A null vector marks a row the server cannot embed, so it is found by keyword only and never
+   * blocks the rows behind it. A row forgotten while it was being embedded stays forgotten.
+   */
+  saveEmbeddings(model: string, rows: ReadonlyArray<{ kind: Memory["kind"]; ref: string }>, vectors: ReadonlyArray<Float32Array | null>): void {
     const fact = this.db.prepare("UPDATE memory_facts SET vector = ?, vector_model = ? WHERE search_text = ?");
     const summary = this.db.prepare("UPDATE history_compactions SET vector = ?, vector_model = ? WHERE through_run_id = ?");
     rows.forEach(({ kind, ref }, index) => {
-      const vector = vectors[index]!;
-      (kind === "fact" ? fact : summary).run(new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength), model, ref);
+      const vector = vectors[index];
+      const blob = vector ? new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength) : null;
+      (kind === "fact" ? fact : summary).run(blob, model, ref);
     });
   }
 
@@ -243,13 +247,26 @@ export function memoryIndexer(store: MemoryStore, embedder: () => Embedder | und
       for (let current = embedder(); current && !stopped.signal.aborted; current = embedder()) {
         const rows = store.unembedded(current.model, 16);
         if (!rows.length) break;
-        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(60_000)]);
-        const vectors = await current.embed(rows.map(({ text }) => text.slice(0, EMBED_CHARS)), signal);
+        const model = current.model;
+        const embed = (batch: typeof rows) =>
+          current!.embed(batch.map(({ text }) => text.slice(0, EMBED_CHARS)), AbortSignal.any([stopped.signal, AbortSignal.timeout(60_000)]));
+        let vectors: Array<Float32Array | null>;
+        try {
+          vectors = await embed(rows);
+        } catch (error) {
+          if (stopped.signal.aborted || rows.length === 1) throw error;
+          // One row the server refuses (too long for its model, say) must not hold back the rest: try each alone.
+          vectors = [];
+          for (const row of rows) vectors.push(await embed([row]).then(([vector]) => vector!, () => null));
+          // Nothing worked alone either: the server is down, not one row bad, so retry them all later.
+          if (vectors.every((vector) => vector === null)) throw error;
+        }
         if (stopped.signal.aborted) break;
-        store.saveEmbeddings(current.model, rows, vectors);
+        store.saveEmbeddings(model, rows, vectors);
       }
-    } catch {
+    } catch (error) {
       if (!stopped.signal.aborted) {
+        console.warn(`OpenDual could not index memory for search by meaning: ${error instanceof Error ? error.message : String(error)}. Retrying in a minute.`);
         retry = setTimeout(() => void index(), 60_000);
         retry.unref?.();
       }
