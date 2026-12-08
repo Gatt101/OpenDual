@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  approvalInput, describeEvent, emptyThread, mergeThread, receiveEvent, recordApproval, recordRun, words, type Thread,
+  approvalInput, automatedRequest, describeEvent, emptyThread, mergeThread, receiveEvent, recordApproval, recordRun, words, type Thread,
 } from "@opendual/conversation";
 import type { Approval, ApprovalDecision, Conversation, Run } from "@opendual/protocol";
 import { useEffect, useRef, useState } from "react";
@@ -224,9 +224,12 @@ function Turn({ run, thread, decide }: { run: Run; thread: Thread; decide: (appr
   const waiting = approvals.some((approval) => approval.status === "pending");
   return (
     <View style={styles.turn}>
-      {messages.filter(({ role }) => role === "user").map((message) => (
-        <View key={message.id} style={[styles.bubble, styles.user]}><Text style={styles.userText}>{message.text}</Text></View>
-      ))}
+      {messages.filter(({ role }) => role === "user").map((message) => {
+        const automated = automatedRequest(run.origin, message.text);
+        return automated
+          ? <Text key={message.id} style={styles.turnStatus}>{automated}</Text>
+          : <View key={message.id} style={[styles.bubble, styles.user]}><Text style={styles.userText}>{message.text}</Text></View>;
+      })}
       {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} />)}
       {[...answers, ...(partial ? [partial] : [])].map((text, index) => (
         <View key={index} style={[styles.bubble, styles.agent]}><Text style={styles.agentText}>{text}</Text></View>

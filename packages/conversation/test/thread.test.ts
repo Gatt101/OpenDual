@@ -1,6 +1,6 @@
 import type { Approval, Run, StreamEvent } from "@opendual/protocol";
 import { expect, it } from "vitest";
-import { emptyThread, mergeConversations, mergeThread, receiveEvent } from "../src/index.ts";
+import { automatedRequest, emptyThread, mergeConversations, mergeThread, receiveEvent } from "../src/index.ts";
 
 const running: Run = {
   id: "run", conversationId: "thread", lane: "normal", origin: { type: "message" }, createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
@@ -51,4 +51,13 @@ it("keeps a newly created conversation when an older list response arrives", () 
   const created = { id: "new", title: "New message", createdAt: 20 };
   const retained = { id: "previous", title: "Previous conversation", createdAt: 10 };
   expect(mergeConversations([created, retained], [retained])).toEqual([created, retained]);
+});
+
+it("shows scheduled and handed-off requests as notes, not as words the owner typed", () => {
+  expect(automatedRequest({ type: "message", presence: "phone" }, "Hi")).toBeUndefined();
+  expect(automatedRequest({ type: "speech" }, "Hi")).toBeUndefined();
+  expect(automatedRequest({ type: "schedule", kind: "cron" }, "Summarize my inbox")).toBe("Scheduled routine: Summarize my inbox");
+  expect(automatedRequest({ type: "schedule", kind: "reminder" }, "Deliver this scheduled reminder…")).toBe("A reminder you set is due");
+  expect(automatedRequest({ type: "schedule", kind: "follow_up" }, "Prepare a follow-up…")).toBe("A follow-up is due");
+  expect(automatedRequest({ type: "hand_off" }, "[Note from the OpenDual host…]")).toBe("Background work handed off from a live reply");
 });
