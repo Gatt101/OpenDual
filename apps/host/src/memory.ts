@@ -55,7 +55,8 @@ export class MemoryStore {
       ranked.set(key, entry);
     });
     // Each word is quoted, so FTS5 syntax in the query is plain text, and matched as a prefix, so "proj" finds "project".
-    const words = searchText(query).match(/[\p{L}\p{N}]+/gu) ?? [];
+    // Combining marks stay inside a word, so a Devanagari or Thai word is searched whole, not letter by letter.
+    const words = searchText(query).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
     if (words.length) {
       add(this.db.prepare(`SELECT kind, ref, text FROM memory_search WHERE memory_search MATCH ? ORDER BY rank LIMIT ${CANDIDATES}`)
         .all(words.map((word) => `"${word}"*`).join(" OR ")).map(memoryRow));

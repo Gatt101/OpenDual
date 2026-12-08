@@ -60,6 +60,10 @@ it("finds facts by keyword prefix, ranked, and treats search syntax in the query
   store.memory.remember("Takes oat milk in coffee");
   store.memory.remember("Café visits on Fridays");
   expect(facts(store, "proj")).toEqual(["Works on Project Atlas"]);
+  // A Devanagari word is one search word, not its letters: "कल तक" shares letters with "किताब" but not the word.
+  store.memory.remember("मुझे किताब पसंद है");
+  store.memory.remember("कल तक");
+  expect(facts(store, "किताब")).toEqual(["मुझे किताब पसंद है"]);
   expect(facts(store, "OAT coffee")).toEqual(["Takes oat milk in coffee"]);
   expect(facts(store, "cafe")).toEqual(["Café visits on Fridays"]);
   expect(facts(store, "\"atlas\" OR * NEAR(")).toEqual(["Works on Project Atlas"]);
