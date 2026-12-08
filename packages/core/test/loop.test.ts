@@ -91,6 +91,16 @@ describe("runAgent", () => {
     expect(results.map((r) => r.content)).toEqual(["echo:1", "echo:2"]);
   });
 
+  it("stops before the first turn when preparing history spent the whole output budget", async () => {
+    const provider = scriptedProvider([say("never")]);
+    const result = await runAgent({
+      provider, system: "", limits: { maxOutputTokens: 100 },
+      history: ({ spend }) => { spend(100); return Promise.resolve([{ role: "user", content: "hi" }]); },
+    });
+    expect(result.outcome).toBe("budget");
+    expect(provider.requests).toHaveLength(0);
+  });
+
   it("does not leave the original history modified", async () => {
     const history: MessageParam[] = [{ role: "user", content: "hi" }];
     await runAgent({ provider: scriptedProvider([say("x")]), system: "", history });
