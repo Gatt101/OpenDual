@@ -126,12 +126,14 @@ export class Orchestrator {
     return this.options.clock.now();
   }
 
-  /** Closes runs a previous host left running, then starts what is still queued. */
+  /**
+   * Closes runs a previous host left running, then starts what is still queued. Queued real-time turns are closed
+   * too: a live reply that arrives after a restart is no longer live.
+   */
   start(): void {
     const unfinished = this.store.unfinishedRuns();
     for (const run of unfinished) {
-      if (run.status !== "running") continue;
-      this.finish(run, "interrupted");
+      if (run.status === "running" || run.lane === "realtime") this.finish(run, "interrupted");
     }
     const kicked = new Set<string>();
     for (const { conversationId, lane } of unfinished) {
@@ -155,17 +157,35 @@ export class Orchestrator {
    */
   submit(trigger: Trigger, onQueued?: (run: Run) => void): Run | undefined {
     if (this.closing || this.failed) return undefined;
+    const lane = trigger.lane ?? "normal";
     const run: Run = {
       id: this.options.newId(), conversationId: trigger.conversationId, status: "queued", createdAt: this.now(),
-      lane: trigger.lane ?? "normal", startedAt: null, finishedAt: null, outcome: null, error: null,
+      lane, startedAt: null, finishedAt: null, outcome: null, error: null,
     };
+    let text = trigger.text;
+    let stale: Run[] = [];
+    if (lane === "realtime") {
+      // The newest live turn replaces the ones still waiting and carries their words, so nothing the owner said
+      // is lost. The active run can still read as queued until its task starts, so it is skipped.
+      const active = this.active.get(laneKey(run.conversationId, "realtime"))?.id;
+      stale = this.store.unfinishedRuns().filter((waiting) => waiting.conversationId === run.conversationId
+        && waiting.lane === "realtime" && waiting.status === "queued" && waiting.id !== active);
+      if (stale.length > 0) {
+        const ids = new Set(stale.map((waiting) => waiting.id));
+        const said = this.store.listMessages(run.conversationId).flatMap(({ runId, message }) =>
+          ids.has(runId) && message.role === "user" && typeof message.content === "string" ? [message.content] : []);
+        text = [...said, text].join("\n");
+      }
+    }
     const event = this.store.transaction(() => {
       this.store.saveRun(run);
-      this.store.appendMessage(run.id, run.createdAt, { role: "user", content: trigger.text });
+      this.store.appendMessage(run.id, run.createdAt, { role: "user", content: text });
       onQueued?.(run);
       return this.append(run, { type: "run.updated", run });
     });
     this.options.publish(event);
+    // Only once the new turn is saved, so a storage failure never loses the waiting ones.
+    for (const waiting of stale) this.finish(waiting, "stopped");
     this.kick(run.conversationId, run.lane);
     return run;
   }

@@ -37,23 +37,28 @@ it("runs a real-time turn beside a long normal turn in the same conversation", a
   await app.orchestrator.close();
 });
 
-it("starts queued real-time runs in order, one at a time", async () => {
+it("runs one real-time turn at a time and keeps only the newest one waiting", async () => {
   const reply = Promise.withResolvers<{ text: string }>();
-  const provider = scriptedProvider([() => reply.promise, say("Second reply.")]);
+  const provider = scriptedProvider([() => reply.promise, say("Third reply.")]);
   const app = setupRealtime(() => provider);
   const first = app.orchestrator.submit({ ...live, text: "First" })!;
   const second = app.orchestrator.submit({ ...live, text: "Second" })!;
-
   await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
-  expect(app.runs.get(first.id)?.status).toBe("running");
   expect(app.runs.get(second.id)?.status).toBe("queued");
+
+  const third = app.orchestrator.submit({ ...live, text: "Third" })!;
+  expect(app.runs.get(first.id)?.status).toBe("running");
+  expect(app.runs.get(second.id)).toMatchObject({ status: "finished", outcome: "stopped" });
+  expect(app.runs.get(third.id)?.status).toBe("queued");
   reply.resolve({ text: "First reply." });
-  expect(await app.finished(second.id)).toMatchObject({ outcome: "done" });
+  expect(await app.finished(third.id)).toMatchObject({ outcome: "done" });
   const started = app.published.flatMap(({ data }) => data.type === "run.updated" && data.run.status === "running" ? [data.run.id] : []);
-  expect(started).toEqual([first.id, second.id]);
+  expect(started).toEqual([first.id, third.id]);
+  // The stopped turn's words travel with the newest one, so nothing the owner said is lost.
+  expect(provider.requests[1]?.messages.at(-1)).toEqual({ role: "user", content: "Second\nThird" });
 });
 
-it("recovers and closes both lanes in a conversation", async () => {
+it("closes both lanes after a restart, and drops real-time turns that were still waiting", async () => {
   const normal = heldRunner();
   const realtime = heldRunner();
   const app = setup({ agent: normal.runner, realtime: realtime.runner });
@@ -67,15 +72,12 @@ it("recovers and closes both lanes in a conversation", async () => {
   }
 
   app.orchestrator.start();
-  await vi.waitFor(() => {
-    expect(normal.started).toEqual(["normal-queued"]);
-    expect(realtime.started).toEqual(["realtime-queued"]);
-  });
+  await vi.waitFor(() => expect(normal.started).toEqual(["normal-queued"]));
+  expect(app.runs.get("realtime-queued")?.outcome).toBe("interrupted");
   await app.orchestrator.close();
-  for (const lane of lanes) {
-    expect(app.runs.get(`${lane}-running`)?.outcome).toBe("interrupted");
-    expect(app.runs.get(`${lane}-queued`)?.outcome).toBe("stopped");
-  }
+  expect(realtime.started).toEqual([]);
+  for (const lane of lanes) expect(app.runs.get(`${lane}-running`)?.outcome).toBe("interrupted");
+  expect(app.runs.get("normal-queued")?.outcome).toBe("stopped");
 });
 
 it("stops an interrupted stream and hands the next real-time run a valid transcript", async () => {
