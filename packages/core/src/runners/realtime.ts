@@ -44,9 +44,16 @@ export function realtimeRunner(options: RealtimeRunnerOptions): Runner {
     const breaker = breakers.get(provider) ?? new ProviderBreaker();
     breakers.set(provider, breaker);
     // ponytail: loads the whole transcript to keep its tail; add a store query for the last messages if that gets slow.
-    // Only the owner's requests and the assistant's text replies: tool calls and their results (pages, emails) stay
-    // out, so fetched content cannot steer a hand-off and the history stays small.
-    const tail = options.memory.transcript(run.id).flatMap(spoken).slice(-HISTORY_MESSAGES);
+    // Only the owner's requests and the assistant's text replies: raw tool calls and results stay out, which keeps the
+    // history small. Assistant replies can still quote fetched content.
+    const said: MessageParam[] = [];
+    for (const message of options.memory.transcript(run.id).flatMap(spoken)) {
+      // Dropping tool steps can leave two turns from one side in a row, which strict chat servers reject: join them.
+      const last = said.at(-1);
+      if (last?.role === message.role) said[said.length - 1] = { role: last.role, content: `${String(last.content)}\n\n${String(message.content)}` };
+      else said.push(message);
+    }
+    const tail = said.slice(-HISTORY_MESSAGES);
     const isRequest = (message: MessageParam) => message.role === "user";
     let history = tail.slice(Math.max(0, tail.findIndex(isRequest)));
     if (!history.some(isRequest)) history = [];

@@ -101,11 +101,8 @@ it("stops an interrupted stream and hands the next real-time run a valid transcr
   expect(await app.finished(stopped.id)).toMatchObject({ outcome: "stopped" });
   expect(provider.requests[1]?.signal.aborted).toBe(true);
   expect(await app.finished(next.id)).toMatchObject({ outcome: "done" });
-  // Tool calls and results stay out of a live turn's history: only what was said.
-  expect(provider.requests[2]?.messages).toEqual([
-    { role: "user", content: liveText.text },
-    { role: "user", content: "New question" },
-  ]);
+  // Tool calls and results stay out of a live turn's history: only what was said, one turn per side.
+  expect(provider.requests[2]?.messages).toEqual([{ role: "user", content: `${liveText.text}\n\nNew question` }]);
 });
 
 it("hands off one host-framed task per real-time run to the normal lane in the same conversation", async () => {
@@ -215,6 +212,29 @@ it("drops old messages and trims a tool-result prefix before sending the transcr
 
   expect(await app.finished(turn.id)).toMatchObject({ outcome: "done" });
   expect(provider.requests[0]?.messages).toEqual(messages);
+});
+
+it("joins turns from one side that end up next to each other once tool steps are dropped", async () => {
+  const transcript = (): MessageParam[] => [
+    { role: "user", content: "Check my inbox." },
+    { role: "assistant", content: [{ type: "text", text: "Let me check." }, { type: "tool_use", id: "t", name: "inbox", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "3 emails" }] },
+    { role: "assistant", content: "You have three emails." },
+    { role: "user", content: "Search the web." },
+    { role: "assistant", content: [{ type: "tool_use", id: "s", name: "search", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "s", content: "Too many steps", is_error: true }] },
+    { role: "user", content: liveText.text },
+  ];
+  const provider = scriptedProvider([say("Answer")]);
+  const app = setupRealtime(() => provider, { transcript });
+  const turn = app.orchestrator.submit(liveText)!;
+
+  expect(await app.finished(turn.id)).toMatchObject({ outcome: "done" });
+  expect(provider.requests[0]?.messages).toEqual([
+    { role: "user", content: "Check my inbox." },
+    { role: "assistant", content: "Let me check.\n\nYou have three emails." },
+    { role: "user", content: `Search the web.\n\n${liveText.text}` },
+  ]);
 });
 
 it("keeps the transcript it sends under the size limit, oldest exchanges first, always with the request", async () => {
