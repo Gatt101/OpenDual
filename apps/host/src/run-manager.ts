@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { Orchestrator, type Memory } from "@opendual/core/orchestrator";
 import { agentRunner } from "@opendual/core/runners/agent";
 import { codexRunner } from "@opendual/core/runners/codex";
+import { realtimeRunner } from "@opendual/core/runners/realtime";
 import { scheduledRunner } from "@opendual/core/runners/scheduled";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
@@ -44,6 +45,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
         provider: options.provider, memory, tools: options.tools, followUpTools: [followUpTool],
         redactProviderError: options.redactProviderError,
       }),
+      realtime: realtimeRunner({ provider: options.provider, memory, redactProviderError: options.redactProviderError }),
       engine: codexRunner({
         memory, replyStyle: REPLY_STYLE, redactError: options.redactProviderError,
         engine: {

@@ -107,7 +107,7 @@ it("stops a queued run before it starts and an active run through its signal", a
 it("closes a run a previous host left running and starts the run queued behind it", async () => {
   const held = heldRunner();
   const app = setup({ agent: held.runner });
-  const base = { conversationId: "a", startedAt: null, finishedAt: null, outcome: null, error: null };
+  const base = { conversationId: "a", lane: "normal" as const, startedAt: null, finishedAt: null, outcome: null, error: null };
   app.store.saveRun({ ...base, id: "left", status: "running", createdAt: 1 });
   app.store.saveRun({ ...base, id: "next", status: "queued", createdAt: 2 });
   app.store.appendMessage("left", 1, { role: "user", content: "Look it up." });

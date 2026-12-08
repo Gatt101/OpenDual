@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { Store, StoredMessage } from "@opendual/core/store";
 import type { MessageParam } from "@opendual/core/types";
-import type { Approval, Conversation, Run, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, Conversation, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { migrations } from "./migrations.ts";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore, type ScheduledRunKind } from "./scheduling.ts";
@@ -84,10 +84,10 @@ export class SqliteStore implements Store {
     return optional(this.db.prepare("SELECT body FROM runs WHERE id = ?").get(id));
   }
 
-  nextQueuedRun(conversationId: string): Run | undefined {
+  nextQueuedRun(conversationId: string, lane: Lane): Run | undefined {
     return optional(this.db.prepare(
-      "SELECT body FROM runs WHERE conversation_id = ? AND status = 'queued' ORDER BY rowid LIMIT 1",
-    ).get(conversationId));
+      "SELECT body FROM runs WHERE conversation_id = ? AND lane = ? AND status = 'queued' ORDER BY rowid LIMIT 1",
+    ).get(conversationId, lane));
   }
 
   unfinishedRuns(): Run[] {
@@ -96,9 +96,9 @@ export class SqliteStore implements Store {
 
   saveRun(run: Run): void {
     this.db.prepare(`
-      INSERT INTO runs (id, conversation_id, status, body) VALUES (?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET status = excluded.status, body = excluded.body
-    `).run(run.id, run.conversationId, run.status, JSON.stringify(run));
+      INSERT INTO runs (id, conversation_id, lane, status, body) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET lane = excluded.lane, status = excluded.status, body = excluded.body
+    `).run(run.id, run.conversationId, run.lane, run.status, JSON.stringify(run));
   }
 
   listMessages(conversationId: string): StoredMessage[] {
@@ -112,6 +112,13 @@ export class SqliteStore implements Store {
 
   modelHistory(runId: string): MessageParam[] {
     return this.historyRows(runId).map(({ message }) => message);
+  }
+
+  hasEarlierUnfinishedRun(runId: string): boolean {
+    return this.db.prepare(`
+      SELECT 1 FROM runs r JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
+      WHERE r.rowid < current.rowid AND r.status != 'finished' LIMIT 1
+    `).get(runId) !== undefined;
   }
 
   historyRows(runId: string, afterRunId?: string): StoredMessage[] {

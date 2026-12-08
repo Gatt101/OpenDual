@@ -147,12 +147,14 @@ export async function compactedHistory(
   const history = [...prefix, ...messages];
   const current = rows.findIndex((row) => row.runId === runId);
   if (current <= 0 || JSON.stringify(history).length < HISTORY_CHARS) return history;
+  const throughRunId = rows[current - 1]!.runId;
+  // A summary must not advance past an unfinished run whose messages are still missing from this history.
+  if (store.hasEarlierUnfinishedRun(throughRunId)) return history;
 
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]);
   const earlier = [...prefix, ...messages.slice(0, current)];
   let compaction: Compaction | undefined;
   try {
-    const throughRunId = rows[current - 1]!.runId;
     const native = await untilAborted(async () => provider.compact?.({ system: request.system, tools: request.tools, messages: earlier, signal }), signal);
     request.spend(native?.outputTokens ?? 0);
     if (native?.block.content) {

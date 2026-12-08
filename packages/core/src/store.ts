@@ -1,4 +1,4 @@
-import type { Approval, Conversation, Run, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, Conversation, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import type { MessageParam } from "./types.ts";
 
 export interface StoredMessage {
@@ -17,7 +17,7 @@ export interface Store {
 
   listRuns(conversationId: string): Run[];
   getRun(id: string): Run | undefined;
-  nextQueuedRun(conversationId: string): Run | undefined;
+  nextQueuedRun(conversationId: string, lane: Lane): Run | undefined;
   unfinishedRuns(): Run[];
   saveRun(run: Run): void;
 
