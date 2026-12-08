@@ -107,7 +107,9 @@ export function App({ api }: { api: DesktopApi }) {
   const selectedTitle = conversations.find(({ id }) => id === selected)?.title;
   const draftKey = selected ?? "new";
   const draft = drafts[draftKey] ?? "";
-  const active = current.runs.find(({ status }) => status === "running") ?? current.runs.find(({ status }) => status === "queued");
+  // Stop targets the typed request first; a real-time turn is short and ends on its own.
+  const pick = (lane: Run["lane"], status: Run["status"]) => current.runs.find((run) => run.lane === lane && run.status === status);
+  const active = pick("normal", "running") ?? pick("normal", "queued") ?? pick("realtime", "running") ?? pick("realtime", "queued");
   const chronicle = [...current.runs].sort((left, right) => left.createdAt - right.createdAt);
   const empty = !chronicle.length && !current.messages.length;
 
