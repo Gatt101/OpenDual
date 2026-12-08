@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { chooseRunner, INTERRUPTED_NOTE, type Runner, type ScheduledKind } from "../src/orchestrator.ts";
 import { call, say, scriptedProvider } from "../src/providers/scripted.ts";
-import { DEFAULT_POLICY, handOffPolicy } from "../src/policy.ts";
+import { decide, DEFAULT_POLICY, handOffPolicy } from "../src/policy.ts";
 import { agentRunner } from "../src/runners/agent.ts";
 import { defineTool } from "../src/tools.ts";
 import { done, heldRunner, settings, setup, typed } from "./orchestrator-fixture.ts";
@@ -93,14 +93,19 @@ it("asks before every change in handed-off work, even where the owner allows it"
   expect(save).toHaveBeenCalledOnce();
 });
 
-it("raises allowed changes to asks in the hand-off policy, keeps denials, and drops per-tool allows", () => {
+it("makes every change ask in the hand-off policy, keeps reads and denials as the owner set them", () => {
   const policy = handOffPolicy({
     ...DEFAULT_POLICY,
-    classes: { read: "allow", write: "allow", external: "deny", commitment: "allow" },
-    tools: { send_email: "allow", delete_all: "deny", lookup: "ask" },
+    classes: { read: "deny", write: "allow", external: "deny", commitment: "allow" },
+    tools: { send_email: "allow", delete_all: "deny", web_search: "allow" },
   });
-  expect(policy.classes).toEqual({ read: "allow", write: "ask", external: "deny", commitment: "ask" });
-  expect(policy.tools).toEqual({ delete_all: "deny", lookup: "ask" });
+  expect(decide(policy, "save", "write")).toBe("ask");
+  expect(decide(policy, "promise", "commitment")).toBe("ask");
+  expect(decide(policy, "send_email", "external")).toBe("ask");
+  expect(decide(policy, "delete_all", "write")).toBe("deny");
+  expect(decide(policy, "post", "external")).toBe("deny");
+  expect(decide(policy, "web_search", "read")).toBe("allow");
+  expect(decide(policy, "read_file", "read")).toBe("deny");
 });
 
 it("fails one run, not the host, when the settings cannot be read", async () => {

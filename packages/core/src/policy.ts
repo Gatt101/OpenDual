@@ -18,6 +18,8 @@ export interface Policy {
   /** Per-tool decisions win over the class decision. */
   tools?: Record<string, Decision>;
   approvalTimeoutMs: number;
+  /** Every action beyond reading asks, whatever the class or tool decision allows. Denials still hold. */
+  askBeyondRead?: boolean;
 }
 
 export const DEFAULT_POLICY: Policy = {
@@ -27,23 +29,16 @@ export const DEFAULT_POLICY: Policy = {
 
 export function decide(policy: Policy, tool: string, actionClass: ActionClass, alwaysAsk = false): Decision {
   const decision = (policy.tools && Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined) ?? policy.classes[actionClass];
-  return alwaysAsk && decision === "allow" ? "ask" : decision;
+  const asks = alwaysAsk || (policy.askBeyondRead === true && actionClass !== "read");
+  return asks && decision === "allow" ? "ask" : decision;
 }
 
 /**
  * The policy for work a live turn handed off. Whatever the owner allows, every action that changes something asks
- * first: the task was written by a fast model from spoken words, which may quote other people. Denials still hold.
+ * first: the task was written by a fast model from spoken words, which may quote other people. Reads follow the
+ * owner's policy, and denials still hold.
  */
-export function handOffPolicy(policy: Policy): Policy {
-  const ask = (decision: Decision): Decision => decision === "allow" ? "ask" : decision;
-  const { classes } = policy;
-  return {
-    ...policy,
-    classes: { ...classes, write: ask(classes.write), external: ask(classes.external), commitment: ask(classes.commitment) },
-    // A per-tool allow would win over the class, so it is dropped; the tool then follows its class.
-    tools: policy.tools && Object.fromEntries(Object.entries(policy.tools).filter(([, decision]) => decision !== "allow")),
-  };
-}
+export const handOffPolicy = (policy: Policy): Policy => ({ ...policy, askBeyondRead: true });
 
 export type GateResult = "allowed" | "denied" | "approved" | "rejected" | "expired" | "stopped";
 
