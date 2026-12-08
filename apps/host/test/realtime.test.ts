@@ -81,6 +81,8 @@ it("opens a pre-lane database and backfills the queued and running runs as norma
       expect(store.nextQueuedRun(conversation.id, "normal")).toEqual({ ...legacyRun, lane: "normal", origin: { type: "message" } });
       expect(store.nextQueuedRun(conversation.id, "realtime")).toBeUndefined();
       expect(runSchema.parse(legacyRun).lane).toBe("normal");
+      expect(runSchema.parse(legacyRun).origin).toEqual({ type: "message" });
+      expect(runSchema.parse({ ...legacyRun, origin: { type: "meeting" } }).origin).toEqual({ type: "message" });
     } finally {
       store.close();
     }

@@ -75,7 +75,8 @@ export type RunOrigin = z.infer<typeof runOriginSchema>;
 export const runSchema = z.object({
   id: idSchema, conversationId: idSchema, status: z.enum(["queued", "running", "finished"]),
   lane: z.enum(lanes).default("normal"),
-  origin: runOriginSchema.default({ type: "message" }),
+  // An origin this build does not know yet (or none, from an older host) reads as a message rather than failing the run.
+  origin: runOriginSchema.catch({ type: "message" }),
   createdAt: timestamp, startedAt: timestamp.nullable(), finishedAt: timestamp.nullable(),
   outcome: hostOutcomeSchema.nullable(), error: z.string().nullable(),
 });
