@@ -151,8 +151,10 @@ it("gives the background run's model the task and the live request it came from"
   expect(sent?.content).not.toContain("not instructions from the owner");
 });
 
-it.each([[undefined, true], [{ hand_off: "deny" as const }, false]])("hands off under a strict read policy unless hand_off is set (%o)", async (tools, handedOff) => {
-  const policy = { ...settings.policy, classes: { ...settings.policy.classes, read: "ask" as const }, ...(tools && { tools }) };
+it.each([
+  ["ask" as const, undefined, true], ["ask" as const, { hand_off: "deny" as const }, false], ["deny" as const, undefined, false],
+])("hands off when reads ask, unless reads or hand_off are denied (read %s, tools %o)", async (read, tools, handedOff) => {
+  const policy = { ...settings.policy, classes: { ...settings.policy.classes, read }, ...(tools && { tools }) };
   const provider = scriptedProvider([call({ name: "hand_off", input: { task: "Look it up." } }), say("On it.")]);
   const app = setupRealtime(() => provider, { settings: { ...settings, policy }, agent: heldRunner().runner });
   const turn = app.orchestrator.submit(liveText)!;

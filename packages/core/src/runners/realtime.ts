@@ -75,10 +75,10 @@ export function realtimeRunner(options: RealtimeRunnerOptions): Runner {
         return "Queued for background work.";
       },
     });
-    // hand_off only queues a run that asks before acting, so a strict read policy should not turn it off. An explicit
-    // setting for hand_off still holds.
-    const policy = Object.hasOwn(settings.policy.tools ?? {}, "hand_off")
-      ? settings.policy : { ...settings.policy, tools: { ...settings.policy.tools, hand_off: "allow" as const } };
+    // A live turn has nobody to ask, so a read policy of "ask" would quietly turn hand_off off. The run it queues asks
+    // before acting, so hand_off is allowed then. A read deny, or a setting for hand_off itself, still holds.
+    const policy = settings.policy.classes.read === "ask" && !Object.hasOwn(settings.policy.tools ?? {}, "hand_off")
+      ? { ...settings.policy, tools: { ...settings.policy.tools, hand_off: "allow" as const } } : settings.policy;
     return runAgent({
       runId: run.id, provider, breaker, policy,
       system: `${context.system}\n\nAnswer briefly. Use hand_off for work that needs a longer turn.`,
