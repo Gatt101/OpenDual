@@ -1,7 +1,7 @@
 import type { Settings } from "@opendual/protocol";
 import { expect, it, vi } from "vitest";
 import type { Memory } from "../src/orchestrator.ts";
-import { codexRunner, type CodexEngine, type EngineProcess } from "../src/runners/codex.ts";
+import { codexRunner, type CodexEngine, type CodexRunnerOptions, type EngineProcess } from "../src/runners/codex.ts";
 import { settings, setup } from "./orchestrator-fixture.ts";
 
 const codexSettings: Settings = { ...settings, provider: "codex", model: "default" };
@@ -60,17 +60,21 @@ function fakeCodex(options: { complete?: boolean; resumeFails?: boolean } = {}) 
   return { start, sent, closes };
 }
 
-function withCodex(codex: ReturnType<typeof fakeCodex>, engine: Partial<CodexEngine> = {}, chosen: Settings = codexSettings) {
+function withCodex(
+  codex: ReturnType<typeof fakeCodex>, engine: Partial<CodexEngine> = {}, chosen: Settings = codexSettings,
+  runner: Partial<Pick<CodexRunnerOptions, "deadlineMs" | "memory">> = {},
+) {
   const threads = new Map<string, string | undefined>();
   let memory: Memory | undefined;
-  const runner = codexRunner({
+  const engineRunner = codexRunner({
     memory: { transcript: (runId) => memory!.transcript(runId) }, replyStyle: "Be brief.",
     engine: {
       start: codex.start, workspace: undefined, scratch: "/scratch",
       threads: { get: (id) => threads.get(id), save: (id, thread) => threads.set(id, thread) }, ...engine,
     },
+    ...runner,
   });
-  const app = setup({ engine: runner }, { settings: chosen });
+  const app = setup({ engine: engineRunner }, { settings: chosen });
   memory = app.memory;
   return { ...app, threads };
 }
@@ -122,4 +126,29 @@ it("explains a missing engine instead of failing silently", async () => {
   const app = withCodex(fakeCodex(), { start: async () => undefined });
   const run = app.orchestrator.submit({ conversationId: "a", text: "Hi" })!;
   expect(await app.finished(run.id)).toMatchObject({ outcome: "provider_error", error: expect.stringContaining("Codex was not found") });
+});
+
+it("starts the run deadline only once Codex is running, and still enforces it", async () => {
+  // Finding Codex can take seconds on Windows; that time does not count against the run.
+  const slow = fakeCodex();
+  const late = withCodex(slow, { start: async (signal) => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return slow.start(signal);
+  } }, codexSettings, { deadlineMs: 50 });
+  const run = late.orchestrator.submit({ conversationId: "a", text: "Hi" })!;
+  expect(await late.finished(run.id)).toMatchObject({ outcome: "done" });
+
+  const hung = fakeCodex({ complete: false });
+  const app = withCodex(hung, {}, codexSettings, { deadlineMs: 50 });
+  const stuck = app.orchestrator.submit({ conversationId: "a", text: "Hi" })!;
+  expect(await app.finished(stuck.id)).toMatchObject({ outcome: "deadline" });
+  expect(hung.closes).toEqual([0]);
+});
+
+it("starts no Codex process when the conversation cannot be read", async () => {
+  const codex = fakeCodex();
+  const app = withCodex(codex, {}, codexSettings, { memory: { transcript: () => { throw new Error("database is locked"); } } });
+  const run = app.orchestrator.submit({ conversationId: "a", text: "Hi" })!;
+  expect(await app.finished(run.id)).toMatchObject({ outcome: "host_error", error: "The host could not complete this run." });
+  expect(codex.start).not.toHaveBeenCalled();
 });
