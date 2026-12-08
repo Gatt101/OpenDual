@@ -46,21 +46,22 @@ export function realtimeRunner(options: RealtimeRunnerOptions): Runner {
     // ponytail: loads the whole transcript to keep its tail; add a store query for the last messages if that gets slow.
     // Only the owner's requests and the assistant's text replies: raw tool calls and results stay out, which keeps the
     // history small. Assistant replies can still quote fetched content.
-    const said: MessageParam[] = [];
-    for (const message of options.memory.transcript(run.id).flatMap(spoken)) {
-      // Dropping tool steps can leave two turns from one side in a row, which strict chat servers reject: join them.
-      const last = said.at(-1);
-      if (last?.role === message.role) said[said.length - 1] = { role: last.role, content: `${String(last.content)}\n\n${String(message.content)}` };
-      else said.push(message);
-    }
-    const tail = said.slice(-HISTORY_MESSAGES);
+    const tail = options.memory.transcript(run.id).flatMap(spoken).slice(-HISTORY_MESSAGES);
     const isRequest = (message: MessageParam) => message.role === "user";
-    let history = tail.slice(Math.max(0, tail.findIndex(isRequest)));
-    if (!history.some(isRequest)) history = [];
+    let trimmed = tail.slice(Math.max(0, tail.findIndex(isRequest)));
+    if (!trimmed.some(isRequest)) trimmed = [];
     // A live turn has seconds, not minutes: drop the oldest exchanges until the history is small, keeping the request.
-    while (history.length > 1 && JSON.stringify(history).length > HISTORY_CHARS) {
-      const next = history.findIndex((message, index) => index > 0 && isRequest(message));
-      history = history.slice(next === -1 ? -1 : next);
+    while (trimmed.length > 1 && JSON.stringify(trimmed).length > HISTORY_CHARS) {
+      const next = trimmed.findIndex((message, index) => index > 0 && isRequest(message));
+      trimmed = trimmed.slice(next === -1 ? -1 : next);
+    }
+    // Dropping tool steps can leave two turns from one side in a row, which strict chat servers reject: join them.
+    // This runs after trimming, so an old unanswered request is never glued to the live one and kept past the limit.
+    const history: MessageParam[] = [];
+    for (const message of trimmed) {
+      const last = history.at(-1);
+      if (last?.role === message.role) history[history.length - 1] = { role: last.role, content: `${String(last.content)}\n\n${String(message.content)}` };
+      else history.push(message);
     }
     let handedOff = false;
     const handOff = defineTool({

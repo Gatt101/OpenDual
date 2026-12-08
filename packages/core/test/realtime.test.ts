@@ -246,6 +246,8 @@ it("keeps the transcript it sends under the size limit, oldest exchanges first, 
   const cases = [
     { transcript: [...exchanges, { role: "user", content: liveText.text } as const], kept: [...exchanges.slice(-4), { role: "user", content: liveText.text }] },
     { transcript: [...exchanges, huge], kept: [huge] },
+    // An old request that got no text reply is dropped, not joined to the live one past the limit.
+    { transcript: [huge, { role: "user", content: liveText.text } as const], kept: [{ role: "user", content: liveText.text }] },
   ];
   for (const { transcript, kept } of cases) {
     const provider = scriptedProvider([say("Answer")]);
