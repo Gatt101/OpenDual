@@ -143,9 +143,11 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     setBusy(true);
     setFeedback(undefined);
     try {
-      const { fastModel: input, ...rest } = settings;
+      const { fastModel: input, embeddings: memory, ...rest } = settings;
       const fastModel = settings.provider === "codex" ? undefined : input?.trim();
-      setSettings(await api.saveSettings(fastModel ? { ...rest, fastModel } : rest));
+      // An empty embeddings model turns search by meaning off.
+      const embeddings = memory?.model.trim() ? { ...memory, model: memory.model.trim() } : undefined;
+      setSettings(await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }) }));
       setFeedback({ text: "Settings saved." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not save settings.", error: true });
@@ -263,6 +265,20 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                   approval rules do not apply to a Codex run. Reminders are delivered as plain messages, and follow-up drafts need an API-key provider.</p>
                 <p>Real-time turns require an API model provider.</p>
               </div>}
+            </fieldset>}
+            {tab === "model" && <fieldset disabled={busy}>
+              <legend>Memory search</legend>
+              <p className="settings-note">With an embeddings model, recall finds facts and past conversations by meaning as well as by keyword.
+                Leave the model empty to search by keyword only.</p>
+              <div className="settings-grid">
+                <label>Embeddings server<input type="url" maxLength={2048} placeholder="https://api.openai.com/v1"
+                  value={settings.embeddings?.baseUrl ?? ""}
+                  onChange={(event) => setSettings({ ...settings, embeddings: { model: settings.embeddings?.model ?? "", baseUrl: event.target.value || undefined } })} /></label>
+                <label>Embeddings model<input maxLength={160} placeholder="Off, e.g. text-embedding-3-small or nomic-embed-text"
+                  value={settings.embeddings?.model ?? ""}
+                  onChange={(event) => setSettings({ ...settings, embeddings: { ...settings.embeddings, model: event.target.value } })} /></label>
+              </div>
+              <p className="settings-note">A local server such as Ollama (http://localhost:11434/v1) needs no key. Another server uses the API key saved for it.</p>
             </fieldset>}
             {tab === "approvals" && <><fieldset disabled={busy}>
               <legend>When OpenDual may act</legend>
