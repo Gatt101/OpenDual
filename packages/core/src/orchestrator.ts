@@ -277,13 +277,19 @@ export class Orchestrator {
         controller.abort();
       }
     };
-    const chosen = this.options.settings();
     const handedOff = run.origin.type === "hand_off";
-    if (handedOff && chosen.provider === "codex") {
+    let settings: Settings;
+    try {
+      const chosen = this.options.settings();
+      settings = handedOff ? { ...chosen, policy: handOffPolicy(chosen.policy) } : chosen;
+    } catch {
+      this.finish(run, "host_error", "The host could not complete this run.");
+      return;
+    }
+    if (handedOff && settings.provider === "codex") {
       this.finish(run, "provider_unavailable", "Handed-off work needs an API model provider, because it must ask before acting; Codex cannot ask.");
       return;
     }
-    const settings = handedOff ? { ...chosen, policy: handOffPolicy(chosen.policy) } : chosen;
     let result: RunResult;
     try {
       const kind = scheduledKind(run.origin);

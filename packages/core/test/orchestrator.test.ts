@@ -103,6 +103,13 @@ it("raises allowed changes to asks in the hand-off policy, keeps denials, and dr
   expect(policy.tools).toEqual({ delete_all: "deny", lookup: "ask" });
 });
 
+it("fails one run, not the host, when the settings cannot be read", async () => {
+  const app = setup({ agent: async () => done() }, { settings: () => { throw new Error("SQLITE_BUSY"); } });
+  const run = app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Hi" })!;
+  expect(await app.finished(run.id)).toMatchObject({ outcome: "host_error", error: "The host could not complete this run." });
+  expect(app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Again" })).toBeDefined();
+});
+
 it("refuses handed-off work under Codex, which cannot ask before acting", async () => {
   const app = setup({}, { settings: { ...settings, provider: "codex" } });
   const run = app.orchestrator.submit({ conversationId: "a", origin: { type: "hand_off" }, text: "Send it." })!;

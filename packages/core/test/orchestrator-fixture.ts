@@ -37,7 +37,7 @@ function memoryStore() {
 }
 
 /** An orchestrator on in-memory adapters, a fake clock and counting ids. Runners not given throw if chosen. */
-export function setup(runners: Partial<Runners>, options: { settings?: Settings; system?: () => string } = {}) {
+export function setup(runners: Partial<Runners>, options: { settings?: Settings | (() => Settings); system?: () => string } = {}) {
   const adapters = memoryStore();
   const { store, runs } = adapters;
   const published: StreamEvent[] = [];
@@ -57,7 +57,7 @@ export function setup(runners: Partial<Runners>, options: { settings?: Settings;
   };
   const memory: Memory = { system: options.system ?? (() => "System prompt"), history: async (runId) => transcript(runId), transcript };
   const orchestrator = new Orchestrator({
-    store, clock, newId: () => `id${++ids}`, memory, settings: () => options.settings ?? settings,
+    store, clock, newId: () => `id${++ids}`, memory, settings: () => typeof options.settings === "function" ? options.settings() : options.settings ?? settings,
     runners: { agent: unexpected, engine: unexpected, scheduled: unexpected, realtime: unexpected, ...runners },
     publish: (event) => published.push(event),
   });
