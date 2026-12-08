@@ -32,7 +32,7 @@ it("reuses the host's main and fast providers across lane switches and bounds th
   let host: Awaited<ReturnType<typeof startHost>> | undefined;
   try {
     host = await startHost({ dataDir, port: 0, tools: [], initialSettings: settings });
-    // Meeting events do not reach the real-time lane yet. Use the factory the host passes to both runners.
+    // Use the factory the host passes to both runners.
     const { provider } = vi.mocked(runManager).mock.lastCall![0];
     const fast = { ...settings, model: "fast", effort: "low" as const };
     const normalProvider = provider(settings);
@@ -41,11 +41,15 @@ it("reuses the host's main and fast providers across lane switches and bounds th
     expect(provider(settings)).toBe(normalProvider);
     expect(provider(fast)).toBe(fastProvider);
 
-    provider({ ...settings, model: "third" });
+    // A fifth configuration evicts only the least recently used one, so both lanes keep their providers.
+    const third = provider({ ...settings, model: "third" });
     provider({ ...settings, model: "fourth" });
-    expect(provider(settings)).toBe(normalProvider);
+    provider(settings);
+    provider(fast);
     provider({ ...settings, model: "fifth" });
-    expect(provider(settings)).not.toBe(normalProvider);
+    expect(provider(settings)).toBe(normalProvider);
+    expect(provider(fast)).toBe(fastProvider);
+    expect(provider({ ...settings, model: "third" })).not.toBe(third);
   } finally {
     await host?.close();
     await rm(dataDir, { recursive: true, force: true });

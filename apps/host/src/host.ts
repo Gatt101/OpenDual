@@ -181,12 +181,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     provider: (current) => {
       if (options.provider) return options.provider;
       const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
-      const cached = providers.get(key);
-      if (cached) return cached;
-      const provider = providerFor(current);
-      // ponytail: Keep at most four configurations. Clear them when a fifth is needed.
-      if (providers.size >= 4) providers.clear();
+      // Keep the four most recently used configurations, so each lane keeps its provider and breaker.
+      const provider = providers.get(key) ?? providerFor(current);
+      providers.delete(key);
       providers.set(key, provider);
+      if (providers.size > 4) providers.delete(providers.keys().next().value!);
       return provider;
     },
     publish: (event) => {
