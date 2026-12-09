@@ -13,9 +13,14 @@ export const APP_TOOL_CLASSES: Record<string, ActionClass> = {
   COMPOSIO_SEARCH_TOOLS: "read",
   COMPOSIO_GET_TOOL_SCHEMAS: "read",
   COMPOSIO_WAIT_FOR_CONNECTIONS: "read",
-  // ponytail: COMPOSIO_MULTI_EXECUTE_TOOL always asks, even for a "list" or "get"; classify by the tool slugs in its
-  // arguments if asking for reads gets in the way.
+  // COMPOSIO_MULTI_EXECUTE_TOOL is classed per call by the app tools it runs: see appToolClassifier.
 };
+
+/** The router tool that runs app tools. Its class comes from the app tools in each call. */
+export const APP_RUNNER = "COMPOSIO_MULTI_EXECUTE_TOOL";
+/** The classes the owner can give an app tool. A commitment needs details only OpenDual's own tools collect. */
+export const appToolClassSchema = z.enum(["read", "write", "external"]);
+export type AppToolClass = z.infer<typeof appToolClassSchema>;
 
 export interface AppInfo { slug: string; name: string; description: string }
 export interface AppConnection { id: string; app: string; status: string; alias: string | null }
@@ -77,6 +82,54 @@ export async function connectApp(key: string, appSlug: string): Promise<string> 
   })).auth_config.id;
   const link = await call(key, "/connected_accounts/link", z.object({ redirect_url: z.url() }), { auth_config_id: authConfig, user_id: APP_OWNER });
   return link.redirect_url;
+}
+
+export interface AppTool { slug: string; name: string; description: string; readOnly: boolean }
+
+const toolSchema = z.object({ slug: z.string(), name: z.string(), description: z.string().nullish(), tags: z.array(z.string()).nullish() });
+
+/** Composio's hints: a read-only tool that does not also create, update or delete anything. */
+function readOnly(tags: readonly string[] | null | undefined): boolean {
+  return Boolean(tags?.includes("readOnlyHint")) && !tags!.some((tag) => tag === "createHint" || tag === "updateHint" || tag === "destructiveHint");
+}
+
+/** One app's tools, as Composio describes them. ponytail: the first 1,000 only; page with next_cursor if an app has more. */
+export async function listAppTools(key: string, appSlug: string): Promise<AppTool[]> {
+  const params = new URLSearchParams({ toolkit_slug: slugSchema.parse(appSlug), limit: "1000" });
+  const { items } = await call(key, `/tools?${params}`, z.object({ items: z.array(toolSchema) }));
+  return items.map((item) => ({ slug: item.slug, name: item.name, description: item.description ?? "", readOnly: readOnly(item.tags) }));
+}
+
+const toolSlugSchema = z.string().regex(/^[A-Z0-9_]{1,128}$/);
+const rank: Record<AppToolClass, number> = { read: 0, write: 1, external: 2 };
+
+/**
+ * Classes a call of the router's runner by the app tools it runs: the owner's class for a tool, else read for a tool
+ * Composio marks read-only, else external. A call is as cautious as its most cautious tool, and anything unexpected
+ * (an unknown slug, a failed lookup) is external, which asks first by default.
+ */
+export function appToolClassifier(key: string, overrides: Readonly<Record<string, AppToolClass>>) {
+  const known = new Map<string, Promise<AppToolClass>>();
+  const classOf = (slug: string): Promise<AppToolClass> => {
+    if (Object.hasOwn(overrides, slug)) return Promise.resolve(overrides[slug]!);
+    let found = known.get(slug);
+    if (!found) {
+      found = call(key, `/tools/${encodeURIComponent(slug)}`, toolSchema).then((tool) => readOnly(tool.tags) ? "read" as const : "external" as const);
+      // A failed lookup is not remembered, so the next call tries again.
+      found.catch(() => known.delete(slug));
+      known.set(slug, found);
+    }
+    return found.catch(() => "external" as const);
+  };
+  return async (input: unknown): Promise<AppToolClass> => {
+    const calls = (input as { tools?: unknown } | null)?.tools;
+    if (!Array.isArray(calls) || calls.length === 0) return "external";
+    const classes = await Promise.all(calls.map((item: unknown) => {
+      const slug = toolSlugSchema.safeParse((item as { tool_slug?: unknown } | null)?.tool_slug);
+      return slug.success ? classOf(slug.data) : Promise.resolve("external" as const);
+    }));
+    return classes.reduce((most, next) => rank[next] > rank[most] ? next : most);
+  };
 }
 
 export async function disconnectApp(key: string, id: string): Promise<void> {
