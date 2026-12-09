@@ -1,5 +1,5 @@
-// App watches: the host checks connected apps every few minutes, outside any model run. A new email starts a run in
-// the watch's own conversation, and a meeting on the calendar in the next day gets meeting prep. Composio delivers
+// App watches: the host checks connected apps every few minutes, outside any model run. New email starts a run in a
+// conversation of its own, and a meeting on the calendar in the next day gets meeting prep. Composio delivers
 // app events only to a public webhook, and the host listens on loopback, so it asks instead of being told.
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -86,7 +86,12 @@ export function newEmailRequest(emails: readonly Email[]): string {
 
 type WatchKind = "email" | "calendar";
 
-/** What each watch has seen, and its conversation. */
+/** The email watch's state: when it was turned on, and the emails it already put in front of a run. */
+interface EmailState { since: number; seen: string[] }
+/** The calendar watch's state: its conversation, and the routine prepared for each meeting. */
+interface CalendarState { conversationId: string; meetings: Record<string, { routineId: string; startsAt: number }> }
+
+/** What each watch has seen. */
 export class WatchStore {
   private readonly db: DatabaseSync;
 
@@ -94,16 +99,22 @@ export class WatchStore {
     this.db = db;
   }
 
-  get<T>(kind: WatchKind): { conversationId: string; seen: T } | undefined {
-    const row = this.db.prepare("SELECT conversation_id, seen FROM app_watches WHERE kind = ?").get(kind);
-    return row && { conversationId: String(row.conversation_id), seen: JSON.parse(String(row.seen)) as T };
+  get(kind: "email"): EmailState | undefined;
+  get(kind: "calendar"): CalendarState | undefined;
+  get(kind: WatchKind): unknown {
+    const row = this.db.prepare("SELECT state FROM app_watches WHERE kind = ?").get(kind);
+    return row && JSON.parse(String(row.state));
   }
 
-  save(kind: WatchKind, conversationId: string, seen: unknown): void {
-    this.db.prepare(`
-      INSERT INTO app_watches (kind, conversation_id, seen) VALUES (?, ?, ?)
-      ON CONFLICT(kind) DO UPDATE SET seen = excluded.seen
-    `).run(kind, conversationId, JSON.stringify(seen));
+  save(kind: "email", state: EmailState): void;
+  save(kind: "calendar", state: CalendarState): void;
+  save(kind: WatchKind, state: unknown): void {
+    this.db.prepare("INSERT INTO app_watches (kind, state) VALUES (?, ?) ON CONFLICT(kind) DO UPDATE SET state = excluded.state")
+      .run(kind, JSON.stringify(state));
+  }
+
+  forget(kind: WatchKind): void {
+    this.db.prepare("DELETE FROM app_watches WHERE kind = ?").run(kind);
   }
 }
 
@@ -123,28 +134,23 @@ export function watchApps(options: WatchOptions) {
   const now = options.now ?? Date.now;
   let running = false;
 
-  /** The watch's state, or a new conversation for it on its first check. */
-  function state<T>(kind: WatchKind, title: string): { conversationId: string; seen: T | undefined } {
-    const saved = store.watches.get<T>(kind);
-    if (saved) return saved;
-    const conversationId = randomUUID();
-    store.createConversation({ id: conversationId, title, createdAt: now() });
-    return { conversationId, seen: undefined };
-  }
-  const remember = (kind: WatchKind, conversationId: string, seen: unknown) => store.watches.save(kind, conversationId, seen);
-
   async function checkEmail(runTool: RunAppTool): Promise<void> {
-    const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", { query: "in:inbox newer_than:2d", max_results: 25, verbose: false }));
+    const at = now();
+    const state = store.watches.get("email");
+    // Only mail that arrives after the watch is turned on counts, so turning it on does not flood the owner.
+    if (!state) return store.watches.save("email", { since: at, seen: [] });
+    const after = Math.floor(Math.max(state.since, at - 2 * DAY_MS) / 1000);
+    const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", { query: `in:inbox after:${after}`, max_results: 25, verbose: false }));
     if (!emails) throw new Error("Gmail answered in a shape OpenDual does not know.");
-    const { conversationId, seen } = state<string[]>("email", "New email");
-    // The first check only learns what is already there, so turning the watch on does not flood the owner.
-    if (!seen) return remember("email", conversationId, emails.map(({ id }) => id).slice(0, SEEN_LIMIT));
-    const known = new Set(seen);
+    const known = new Set(state.seen);
     const fresh = emails.filter(({ id }) => !known.has(id)).slice(0, EMAILS_PER_RUN);
     if (!fresh.length) return;
+    // Each batch gets a conversation of its own, so one sender's words never reach the run about another's.
+    const conversationId = randomUUID();
+    store.createConversation({ id: conversationId, title: "New email", createdAt: at });
     // Remembered only once a run is queued, so emails a full queue turned away are offered again next time.
     const run = options.submit({ conversationId, origin: { type: "connector", app: "gmail", event: "new_email" }, text: newEmailRequest(fresh) });
-    if (run) remember("email", conversationId, [...fresh.map(({ id }) => id), ...seen].slice(0, SEEN_LIMIT));
+    if (run) store.watches.save("email", { ...state, seen: [...fresh.map(({ id }) => id), ...state.seen].slice(0, SEEN_LIMIT) });
   }
 
   async function checkCalendar(runTool: RunAppTool): Promise<void> {
@@ -154,7 +160,13 @@ export function watchApps(options: WatchOptions) {
       singleEvents: true, orderBy: "startTime", maxResults: 50,
     }));
     if (!meetings) throw new Error("Google Calendar answered in a shape OpenDual does not know.");
-    const { conversationId, seen = {} } = state<Record<string, { routineId: string; startsAt: number }>>("calendar", "Meetings");
+    let state = store.watches.get("calendar");
+    if (!state) {
+      state = { conversationId: randomUUID(), meetings: {} };
+      store.createConversation({ id: state.conversationId, title: "Meetings", createdAt: at });
+      store.watches.save("calendar", state);
+    }
+    const { conversationId, meetings: seen } = state;
     // ponytail: every calendar meeting shares one conversation, so its prep cache holds the next meeting only; give
     // each meeting its own conversation when meetings get a presence (Claude Meet). A cancelled meeting keeps its prep.
     for (const { id, meeting } of meetings) {
@@ -170,7 +182,7 @@ export function watchApps(options: WatchOptions) {
       seen[id] = { routineId, startsAt: meeting.startsAt };
     }
     const kept = Object.entries(seen).filter(([, entry]) => entry.startsAt > at - DAY_MS).slice(-SEEN_LIMIT);
-    remember("calendar", conversationId, Object.fromEntries(kept));
+    store.watches.save("calendar", { conversationId, meetings: Object.fromEntries(kept) });
   }
 
   /** One check of every watch the owner turned on. Overlapping checks are skipped, and a failure is only logged. */
@@ -179,14 +191,18 @@ export function watchApps(options: WatchOptions) {
     if (running || !runTool) return;
     running = true;
     try {
-      let watches: Settings["watches"];
+      let settings: Settings;
       try {
-        watches = options.settings().watches;
+        settings = options.settings();
       } catch {
         return; // unreadable settings: the run that needs them reports it
       }
+      const { watches } = settings;
       const checks: Array<[WatchKind, (runTool: RunAppTool) => Promise<void>]> = [];
-      if (watches?.email) checks.push(["email", checkEmail]);
+      // Codex cannot ask before acting, so it never runs work an email started. A watch that is off forgets what it
+      // saw, so turning it back on starts from then, not from the mail that arrived in between.
+      if (watches?.email && settings.provider !== "codex") checks.push(["email", checkEmail]);
+      else store.watches.forget("email");
       if (watches?.calendar) checks.push(["calendar", checkCalendar]);
       for (const [kind, run] of checks) {
         await run(runTool).catch((error: unknown) => {
