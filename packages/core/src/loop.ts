@@ -3,6 +3,8 @@
 import { gate, DEFAULT_POLICY, type Approver, type Policy } from "./policy.ts";
 import { ProviderBreaker, RunGuards, untilAborted, whenAborted } from "./guards.ts";
 import { toolSpec, type Tool } from "./tools.ts";
+
+const ACTION_CLASSES = new Set<unknown>(["read", "write", "external", "commitment"]);
 import {
   DEFAULT_LIMITS, ProviderError,
   type EventSink, type Limits, type Message, type MessageParam, type Outcome, type Provider, type RunEvent,
@@ -225,10 +227,12 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         done(call, index, `Invalid input: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ")}`, true, started);
         continue;
       }
-      // A classifier that fails falls back to the tool's own class, which for a tool that runs others is the cautious one.
-      const actionClass = tool.classify
-        ? await Promise.resolve().then(() => tool.classify!(parsed.data, { signal, runId })).catch(() => tool.actionClass)
+      // A classifier that fails, answers something else or is cut off by a stop falls back to the tool's own class,
+      // which for a tool that runs others is the cautious one.
+      const classified = tool.classify
+        ? await untilAborted(async () => tool.classify!(parsed.data, { signal, runId }), signal).catch(() => tool.actionClass)
         : tool.actionClass;
+      const actionClass = ACTION_CLASSES.has(classified) ? classified : tool.actionClass;
       const gated = await gate(policy, options.approver, {
         tool: tool.name, actionClass, input: parsed.data, ...(tool.alwaysAsk ? { alwaysAsk: true } : {}),
       }, signal);

@@ -118,20 +118,32 @@ describe("policy", () => {
   it("gates each call by the class its input gives, and by the tool's own class when classifying fails", async () => {
     const router = defineTool({
       name: "router", description: "Runs another tool.", actionClass: "external", input: z.object({ target: z.string() }),
-      classify: async ({ target }) => {
-        if (target === "broken") throw new Error("lookup failed");
-        return target === "list" ? "read" : "external";
+      classify: ({ target }) => {
+        if (target === "throws") throw new Error("lookup failed");
+        if (target === "odd") return "anything" as "read";
+        return Promise.resolve(target === "list" ? "read" : "external");
       },
       run: ({ target }) => `ran:${target}`,
     });
     const asked: string[] = [];
     const { events } = await run([
-      call({ name: "router", input: { target: "list" } }, { name: "router", input: { target: "send" } }, { name: "router", input: { target: "broken" } }),
+      call({ name: "router", input: { target: "list" } }, { name: "router", input: { target: "send" } },
+        { name: "router", input: { target: "throws" } }, { name: "router", input: { target: "odd" } }),
       say("ok"),
     ], { tools: [router], approver: async (request) => { asked.push(`${request.actionClass}:${JSON.stringify(request.input)}`); return true; } });
-    expect(asked).toEqual(['external:{"target":"send"}', 'external:{"target":"broken"}']);
+    expect(asked).toEqual(['external:{"target":"send"}', 'external:{"target":"throws"}', 'external:{"target":"odd"}']);
     expect(events.filter((event) => event.type === "policy.decision").map((event) => event.type === "policy.decision" && [event.actionClass, event.result]))
-      .toEqual([["read", "allowed"], ["external", "approved"], ["external", "approved"]]);
+      .toEqual([["read", "allowed"], ["external", "approved"], ["external", "approved"], ["external", "approved"]]);
+  });
+
+  it("stops waiting on a classifier when the run is stopped", async () => {
+    const controller = new AbortController();
+    const stuck = defineTool({
+      name: "stuck", description: "Never classifies.", actionClass: "external", input: z.object({}),
+      classify: () => { controller.abort(); return new Promise(() => {}); }, run: () => "ran",
+    });
+    const { result } = await run([call({ name: "stuck", input: {} }), say("ok")], { tools: [stuck], signal: controller.signal });
+    expect(result.outcome).toBe("stopped");
   });
 
   it("does not run an ask tool the owner rejects", async () => {
