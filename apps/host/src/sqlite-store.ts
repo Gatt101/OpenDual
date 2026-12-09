@@ -5,6 +5,7 @@ import type { Approval, Conversation, Lane, Run, Settings, StreamEvent } from "@
 import { migrations } from "./migrations.ts";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore } from "./scheduling.ts";
+import { WatchStore } from "./watching.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -26,11 +27,13 @@ export class SqliteStore implements Store {
   private readonly db: DatabaseSync;
   readonly memory: MemoryStore;
   readonly schedule: ScheduleStore;
+  readonly watches: WatchStore;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.memory = new MemoryStore(this.db);
     this.schedule = new ScheduleStore(this.db);
+    this.watches = new WatchStore(this.db);
     try {
       this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
       this.transaction(() => {

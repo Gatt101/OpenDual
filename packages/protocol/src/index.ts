@@ -131,6 +131,11 @@ export const settingsSchema = z.strictObject({
    * Unset means memory searches by keyword only.
    */
   embeddings: z.strictObject({ baseUrl: baseUrlSchema, model: z.string().trim().min(1).max(160) }).optional(),
+  /**
+   * Connected apps the host checks every few minutes, outside any run: a new email starts a run, and a meeting on the
+   * calendar in the next day gets meeting prep. Off unless turned on.
+   */
+  watches: z.strictObject({ email: z.boolean().optional(), calendar: z.boolean().optional() }).optional(),
 });
 
 export const conversationsSchema = z.array(conversationSchema);
