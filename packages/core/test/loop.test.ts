@@ -115,6 +115,25 @@ describe("policy", () => {
     expect(events.find((e) => e.type === "policy.decision")).toMatchObject({ decision: "ask", result: "approved" });
   });
 
+  it("gates each call by the class its input gives, and by the tool's own class when classifying fails", async () => {
+    const router = defineTool({
+      name: "router", description: "Runs another tool.", actionClass: "external", input: z.object({ target: z.string() }),
+      classify: async ({ target }) => {
+        if (target === "broken") throw new Error("lookup failed");
+        return target === "list" ? "read" : "external";
+      },
+      run: ({ target }) => `ran:${target}`,
+    });
+    const asked: string[] = [];
+    const { events } = await run([
+      call({ name: "router", input: { target: "list" } }, { name: "router", input: { target: "send" } }, { name: "router", input: { target: "broken" } }),
+      say("ok"),
+    ], { tools: [router], approver: async (request) => { asked.push(`${request.actionClass}:${JSON.stringify(request.input)}`); return true; } });
+    expect(asked).toEqual(['external:{"target":"send"}', 'external:{"target":"broken"}']);
+    expect(events.filter((event) => event.type === "policy.decision").map((event) => event.type === "policy.decision" && [event.actionClass, event.result]))
+      .toEqual([["read", "allowed"], ["external", "approved"], ["external", "approved"]]);
+  });
+
   it("does not run an ask tool the owner rejects", async () => {
     const { result } = await run([call({ name: "save", input: { text: "n" } }), say("ok")], { approver: async () => false });
     const [first] = lastResults(result.added);
