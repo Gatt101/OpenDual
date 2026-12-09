@@ -20,6 +20,8 @@ it("removes keys, emails, home folders and address queries from error text", () 
     .toBe("connect ECONNREFUSED <ip>, getaddrinfo ENOTFOUND <host> <server>");
   expect(redact("x-api-key: sk-ant-abc123 and ak_1234567890abcdefghij and token=hunter2", home))
     .toBe("x-api-key: <redacted> and <redacted> and token=<redacted>");
+  expect(redact(String.raw`C:\Users\anabel\x items[0] [::1]:80 UNABLE_TO_VERIFY_LEAF_SIGNATURE`, home))
+    .toBe(String.raw`C:\Users\anabel\x items[0] <ip> UNABLE_TO_VERIFY_LEAF_SIGNATURE`);
 });
 
 it("reports states without the owner's name, a private server address, or account names", () => {
