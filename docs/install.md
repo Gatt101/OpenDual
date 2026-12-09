@@ -15,7 +15,7 @@ Setup asks for three things, and each is saved as you go. If you close the app p
 
 1. **You:** your name and time zone, and a summary of what stays on this computer.
 2. **A model:**
-   - If you have a ChatGPT plan, OpenDual looks for Codex first. Sign in to Codex with ChatGPT, then choose **Check again**.
+   - If you have a ChatGPT plan, OpenDual looks for Codex first. Sign in to Codex with ChatGPT, choose **Check again**, then **Use Codex**.
    - Otherwise, pick a provider, paste its API key and choose **Test connection**.
    - Ollama and LM Studio run models on this computer and need no key.
 3. **A first task:** save a note or set a reminder. OpenDual asks before it saves anything; choose **Approve** on the card that appears. The timeline on the right shows each step it took.
