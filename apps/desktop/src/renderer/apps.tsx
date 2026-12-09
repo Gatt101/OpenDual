@@ -213,7 +213,8 @@ function AppTools({ api, app }: { api: DesktopApi; app: App }) {
       if (current) setProblem(message(error, `Could not list the tools of ${app.name}.`));
     });
     return () => { current = false; };
-  }, [api, app]);
+    // The parent rebuilds `app` on every render, so the list reloads only when the app itself changes.
+  }, [api, app.slug, app.name]);
 
   async function choose(tool: AppToolSetting, value: string) {
     // Choosing the class Composio suggests clears the owner's choice, so a later fix from Composio still applies.
