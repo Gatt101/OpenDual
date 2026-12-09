@@ -20,6 +20,7 @@ export function automatedRequest(origin: RunOrigin, text: string): string | unde
     const task = /<task>\n([\s\S]*)\n<\/task>$/.exec(text)?.[1]?.replaceAll("&lt;", "<");
     return `Background work handed off from a live reply${task ? `: ${task}` : ""}`;
   }
+  if (origin.type === "connector") return "A new email arrived";
   if (origin.type !== "schedule") return undefined;
   if (origin.kind === "cron") return `Scheduled routine: ${text}`;
   if (origin.kind === "meeting") return `Preparing for ${origin.meeting ? `"${origin.meeting.title}"` : "a scheduled meeting"}`;

@@ -79,6 +79,8 @@ export const runOriginSchema = z.discriminatedUnion("type", [
     meeting: meetingSchema.optional() }),
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
+  /** Something happened in a connected app, such as a new email. */
+  z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email"]) }),
 ]);
 export type RunOrigin = z.infer<typeof runOriginSchema>;
 export const runSchema = z.object({

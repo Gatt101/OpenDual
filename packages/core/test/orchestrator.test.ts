@@ -122,6 +122,22 @@ it("refuses handed-off work under Codex, which cannot ask before acting", async 
   expect(await app.finished(run.id)).toMatchObject({ outcome: "provider_unavailable", error: expect.stringContaining("Codex cannot ask") });
 });
 
+it("treats a run started by an app event like a hand-off: every change asks, and Codex cannot run it", async () => {
+  const origin = { type: "connector", app: "gmail", event: "new_email" } as const;
+  const lenient = { ...settings, policy: { ...settings.policy, classes: { ...settings.policy.classes, write: "allow" as const } } };
+  const { save, agent } = saving(call({ name: "save", input: { text: "note" } }), say("Saved."));
+  const app = setup({ agent }, { settings: lenient });
+  const run = app.orchestrator.submit({ conversationId: "a", origin, text: "A new email arrived." })!;
+  await vi.waitFor(() => expect([...app.approvals.values()]).toMatchObject([{ runId: run.id, tool: "save", status: "pending" }]));
+  expect(save).not.toHaveBeenCalled();
+  app.orchestrator.stop(app.runs.get(run.id)!);
+  expect(await app.finished(run.id)).toMatchObject({ outcome: "stopped" });
+
+  const codex = setup({}, { settings: { ...settings, provider: "codex" } });
+  const refused = codex.orchestrator.submit({ conversationId: "a", origin, text: "A new email arrived." })!;
+  expect(await codex.finished(refused.id)).toMatchObject({ outcome: "provider_unavailable", error: expect.stringContaining("app event") });
+});
+
 it("expires an unanswered approval, and cancels one whose run is stopped, without running the tool", async () => {
   const quick = { ...settings, policy: { ...settings.policy, approvalTimeoutMs: 20 } };
   const expiring = saving(call({ name: "save", input: { text: "note" } }), say("Skipped it."));
