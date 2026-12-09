@@ -22,6 +22,8 @@ it("removes keys, emails, home folders and address queries from error text", () 
     .toBe("x-api-key: <redacted> and <redacted> and token=<redacted>");
   expect(redact(String.raw`C:\Users\anabel\x items[0] [::1]:80 UNABLE_TO_VERIFY_LEAF_SIGNATURE`, home))
     .toBe(String.raw`C:\Users\anabel\x items[0] <ip> UNABLE_TO_VERIFY_LEAF_SIGNATURE`);
+  expect(redact(`ws://gpu.lan password="my secret phrase" refresh_token: xyz98765 AKIAIOSFODNN7EXAMPLE`, home))
+    .toBe(`<server> password=<redacted> refresh_token: <redacted> <redacted>`);
 });
 
 it("reports states without the owner's name, a private server address, or account names", () => {

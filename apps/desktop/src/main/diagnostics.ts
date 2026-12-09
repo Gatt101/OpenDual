@@ -27,14 +27,14 @@ export function redact(text: string, home: string): string {
   }
   return result
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
-    .replace(/\bhttps?:\/\/[^\s/?#]+[^\s?#]*([?#]\S*)?/gi, "<server>")
+    .replace(/\b[a-z][\w+.-]*:\/\/[^\s/?#]+[^\s?#]*([?#]\S*)?/gi, "<server>")
     .replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, "<ip>")
     .replace(/\[[0-9a-f]*:[0-9a-f:]+\](:\d+)?/gi, "<ip>")
     .replace(/\b(ENOTFOUND|EAI_AGAIN)\s+\S+/g, "$1 <host>")
     .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 <redacted>")
-    .replace(/\b(api[_-]?key|x-api-key|token|secret|password|authorization)(["']?\s*[:=]\s*)\S+/gi, "$1$2<redacted>")
+    .replace(/\b(x-api-key|\w*(?:api[_-]?key|token|secret|password|authorization))(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/gi, "$1$2<redacted>")
     .replace(/\b(sk|ak|pk|rk|gsk|xai|ghp|gho|ghs)[-_][A-Za-z0-9_-]{6,}/g, "<redacted>")
-    .replace(/[A-Za-z0-9_\-.+/=]{20,}/g, (token) => /^[a-z]+(\.[a-z]+)+$/i.test(token) || /^[A-Z][A-Z0-9_]+$/.test(token) ? token : "<redacted>");
+    .replace(/[A-Za-z0-9_\-.+/=]{20,}/g, (token) => /^[a-z]+(\.[a-z]+)+$/i.test(token) || /^[A-Z]+(_[A-Z0-9]+)+$/.test(token) ? token : "<redacted>");
 }
 
 /** A model id without an account or organisation in it: fine-tunes and account-scoped models are reported by kind. */
