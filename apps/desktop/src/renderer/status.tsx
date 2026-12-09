@@ -24,7 +24,7 @@ export function StatusSection({ api }: { api: DesktopApi }) {
     void api.status().then((status) => {
       if (!current) return;
       setHost(status);
-      if (!status.running) return;
+      if (!status.running) { setSettings(undefined); setCodex(undefined); return; }
       void api.settings().then(keep(setSettings), () => {});
       void api.codexStatus().then(keep(setCodex), () => {});
     });
