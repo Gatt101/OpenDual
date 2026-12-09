@@ -235,7 +235,8 @@ function AppTools({ api, app }: { api: DesktopApi; app: App }) {
   const needle = filter.trim().toLowerCase();
   const shown = tools?.filter((tool) => !needle || `${tool.name} ${tool.slug}`.toLowerCase().includes(needle));
   return <div className="app-tools">
-    <p className="settings-note">Composio marks which tools only read. A run uses the classes below, and the Approvals tab says which classes ask first.</p>
+    <p className="settings-note">Composio marks which tools only read. A run uses the classes below, and the Approvals tab says which classes ask first.
+      A tool set to Reading runs without asking, even in a run a new email started. Changing a class restarts OpenDual, which stops runs in progress.</p>
     {problem && <p className="inline-error" role="alert">{problem}</p>}
     {!tools && !problem && <p className="key-state">Loading tools</p>}
     {tools && <>

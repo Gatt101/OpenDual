@@ -215,8 +215,9 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
             <legend>Watch apps</legend>
             <p className="settings-note">OpenDual checks these every five minutes. Connect Gmail and Google Calendar above first.
               A run started by an email asks before anything beyond reading.</p>
-            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.email)}
+            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.email)} disabled={settings.provider === "codex"}
               onChange={(event) => void saveWatches({ email: event.target.checked })} />Start a run when new email arrives in Gmail</label>
+            {settings.provider === "codex" && <p className="settings-note">Codex cannot ask before acting, so email starts no runs while it is the provider.</p>}
             <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.calendar)}
               onChange={(event) => void saveWatches({ calendar: event.target.checked })} />Prepare for meetings on Google Calendar</label>
             {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}
