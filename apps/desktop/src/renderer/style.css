@@ -297,6 +297,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .key-row { display: flex; gap: 8px; margin: 12px 0 8px; }
 .key-row input { flex: 1; }
 .key-row .button { min-height: 36px; }
+.test-row { display: flex; align-items: flex-start; gap: 12px; margin-top: 16px; }
+.test-row p { margin: 6px 0 0; }
 .key-state, .settings-note { color: var(--text-2); font-size: 13px; line-height: 1.55; }
 .settings-note { color: var(--text-3); font-size: 12px; }
 .settings fieldset > :not(legend) + :not(legend) { margin-top: 8px; }

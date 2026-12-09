@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Blocks, Cpu, Monitor, Moon, Palette, Plug, ShieldCheck, Smartphone, Sun, X, type LucideIcon } from "lucide-react";
-import type { ActionClass, CodexStatus, Decision, ModelOption, ProviderKind, Settings } from "@opendual/protocol";
+import type { ActionClass, CodexStatus, Decision, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
 import { words } from "./approval.tsx";
 import { McpSection } from "./mcp.tsx";
+import { checkConnection, codexNextStep, presetOf, presets, type Check } from "./model-setup.ts";
 import { PhoneSection } from "./phone.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
@@ -44,33 +45,6 @@ const classes: Record<ActionClass, string> = { read: "Reading", write: "Writing"
 const classNames = Object.keys(classes) as ActionClass[];
 const decisions: Decision[] = ["allow", "ask", "deny"];
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
-interface Preset { id: string; name: string; provider: ProviderKind; baseUrl?: string; hint?: string }
-/** Every OpenAI-compatible preset is the same provider at a different address, each with its own saved key. */
-const presets: Preset[] = [
-  { id: "anthropic", name: "Anthropic (Claude)", provider: "anthropic" },
-  { id: "codex", name: "Codex (your ChatGPT plan)", provider: "codex" },
-  { id: "openai", name: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1" },
-  { id: "openrouter", name: "OpenRouter", provider: "openai-compatible", baseUrl: "https://openrouter.ai/api/v1" },
-  { id: "gemini", name: "Google Gemini", provider: "openai-compatible", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" },
-  { id: "groq", name: "Groq", provider: "openai-compatible", baseUrl: "https://api.groq.com/openai/v1" },
-  { id: "deepseek", name: "DeepSeek", provider: "openai-compatible", baseUrl: "https://api.deepseek.com/v1" },
-  { id: "mistral", name: "Mistral", provider: "openai-compatible", baseUrl: "https://api.mistral.ai/v1" },
-  { id: "xai", name: "xAI (Grok)", provider: "openai-compatible", baseUrl: "https://api.x.ai/v1" },
-  { id: "together", name: "Together AI", provider: "openai-compatible", baseUrl: "https://api.together.xyz/v1" },
-  { id: "fireworks", name: "Fireworks", provider: "openai-compatible", baseUrl: "https://api.fireworks.ai/inference/v1" },
-  { id: "cerebras", name: "Cerebras", provider: "openai-compatible", baseUrl: "https://api.cerebras.ai/v1" },
-  { id: "ollama", name: "Ollama (on this computer)", provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", hint: "Runs locally. No key needed." },
-  { id: "lmstudio", name: "LM Studio (on this computer)", provider: "openai-compatible", baseUrl: "http://localhost:1234/v1", hint: "Runs locally. No key needed." },
-  { id: "custom", name: "Other OpenAI-compatible server", provider: "openai-compatible" },
-];
-const trim = (url: string | undefined) => url?.replace(/\/+$/, "");
-/** The preset that matches saved settings; an unknown address is a custom server. */
-function presetOf(settings: Settings): Preset {
-  if (settings.provider !== "openai-compatible") return presets.find((preset) => preset.provider === settings.provider)!;
-  const url = trim(settings.baseUrl) ?? "https://api.openai.com/v1";
-  return presets.find((preset) => preset.baseUrl && trim(preset.baseUrl) === url) ?? presets.at(-1)!;
-}
-
 export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fastModels = useId();
@@ -86,6 +60,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
   // Typing an id by hand instead of picking one, for a model the provider does not list.
   const [typing, setTyping] = useState(false);
   const [codex, setCodex] = useState<CodexStatus>();
+  const [codexChecks, recheckCodex] = useState(0);
+  const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [tab, setTab] = useState<Tab>("model");
   const saves = tab === "model" || tab === "approvals";
 
@@ -137,7 +113,16 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     if (provider !== "codex") return;
     void api.codexStatus().then((value) => { if (current) setCodex(value); }).catch(() => { if (current) setCodex({ found: false, signedIn: null }); });
     return () => { current = false; };
-  }, [api, provider]);
+  }, [api, provider, codexChecks]);
+  useEffect(() => setCheck(undefined), [provider, baseUrl, settings?.model, keyState]);
+
+  async function testConnection() {
+    if (!settings) return;
+    setCheck({ ok: false, text: "Testing…", testing: true });
+    const outcome = await api.models(settings.provider, settings.baseUrl).then((models) => ({ models }),
+      (error: unknown) => ({ error: error instanceof Error ? error.message : "Could not reach the provider." }));
+    setCheck(checkConnection(settings, outcome));
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -297,8 +282,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
               {presetOf(settings).hint && <p className="settings-note">{presetOf(settings).hint}</p>}
               {models.error && <p className="settings-note">Could not load the model list: {models.error}</p>}
               {settings.provider === "codex" && <div className="settings-note">
-                <p>{!codex ? "Looking for Codex…" : !codex.found ? "Codex was not found. Install the Codex app, or the codex CLI, and sign in with ChatGPT."
-                  : codex.signedIn ? `Codex is ready: ${codex.signedIn}.` : "Codex is installed but not signed in. Open Codex and sign in with ChatGPT."}</p>
+                <p>{!codex ? "Looking for Codex…" : codexNextStep(codex) ?? `Codex is ready: ${codex.signedIn}.`}
+                  {codex && codexNextStep(codex) && <> <button type="button" className="quiet-button" onClick={() => recheckCodex((count) => count + 1)}>Check again</button></>}</p>
                 <p>Runs use your own Codex and its sign-in; OpenDual never sees it. Codex uses its own tools inside its sandbox, so your
                   approval rules do not apply to a Codex run. Reminders are delivered as plain messages, and follow-up drafts need an API-key provider.</p>
                 <p>Real-time turns require an API model provider.</p>
@@ -364,6 +349,10 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
             {credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
           </fieldset>
         )}
+        {tab === "model" && settings && settings.provider !== "codex" && <div className="test-row">
+          <button type="button" className="button button-line" disabled={check?.testing || !settings.model} onClick={() => void testConnection()}>Test connection</button>
+          {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
+        </div>}
       </div>
       </div>
       {saves && <footer className="settings-footer">
