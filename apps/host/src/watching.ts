@@ -142,7 +142,9 @@ interface WatchOptions {
 export function watchApps(options: WatchOptions) {
   const { store } = options;
   const now = options.now ?? Date.now;
-  let running = false;
+  let current: Promise<void> | undefined;
+  let again = false;
+  let closed = false;
 
   async function checkEmail(runTool: RunAppTool): Promise<void> {
     const at = now();
@@ -157,6 +159,7 @@ export function watchApps(options: WatchOptions) {
     const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", {
       query: `in:inbox category:primary after:${after}`, max_results: EMAILS_PER_CHECK, verbose: false,
     }));
+    if (closed) return;
     if (!emails) throw new Error("Gmail answered in a shape OpenDual does not know.");
     const known = new Set(state.seen);
     const fresh = emails.filter(({ id }) => !known.has(id)).slice(0, EMAILS_PER_RUN);
@@ -180,6 +183,7 @@ export function watchApps(options: WatchOptions) {
       // ponytail: a day with more meetings than this loses the last ones, and their prep is cancelled.
       singleEvents: true, orderBy: "startTime", maxResults: 250,
     }));
+    if (closed) return;
     if (!meetings) throw new Error("Google Calendar answered in a shape OpenDual does not know.");
     let state = store.watches.get("calendar");
     if (!state) {
@@ -224,35 +228,53 @@ export function watchApps(options: WatchOptions) {
     store.watches.save("calendar", { conversationId, meetings: Object.fromEntries(kept) });
   }
 
-  /** One check of every watch the owner turned on. Overlapping checks are skipped, and a failure is only logged. */
-  async function check(): Promise<void> {
-    const runTool = options.runTool;
-    if (running || !runTool) return;
-    running = true;
+  /** One check of every watch the owner turned on. A failure is only logged. */
+  async function checkAll(runTool: RunAppTool): Promise<void> {
+    let settings: Settings;
     try {
-      let settings: Settings;
-      try {
-        settings = options.settings();
-      } catch {
-        return; // unreadable settings: the run that needs them reports it
-      }
-      const { watches } = settings;
-      const checks: Array<[WatchKind, (runTool: RunAppTool) => Promise<void>]> = [];
-      // Codex cannot ask before acting, so it never runs work an email started. A watch that is off forgets what it
-      // saw, so turning it back on starts from then, not from the mail that arrived in between.
-      if (watches?.email && settings.provider !== "codex") checks.push(["email", checkEmail]);
-      else store.watches.forget("email");
-      if (watches?.calendar) checks.push(["calendar", checkCalendar]);
-      for (const [kind, run] of checks) {
-        await run(runTool).catch((error: unknown) => {
-          const detail = (options.redact ?? ((value: string) => value))(error instanceof Error ? error.message : String(error));
-          console.warn(`OpenDual could not check the ${kind} watch: ${detail.replace(/\s+/g, " ").slice(0, 300)}. Trying again in five minutes.`);
-        });
-      }
-    } finally {
-      running = false;
+      settings = options.settings();
+    } catch {
+      return; // unreadable settings: the run that needs them reports it
+    }
+    const { watches } = settings;
+    const checks: Array<[WatchKind, (runTool: RunAppTool) => Promise<void>]> = [];
+    // Codex cannot ask before acting, so it never runs work an email started. A watch that is off forgets what it
+    // saw, so turning it back on starts from then, not from the mail that arrived in between.
+    if (watches?.email && settings.provider !== "codex") checks.push(["email", checkEmail]);
+    else store.watches.forget("email");
+    if (watches?.calendar) checks.push(["calendar", checkCalendar]);
+    for (const [kind, run] of checks) {
+      if (closed) return;
+      await run(runTool).catch((error: unknown) => {
+        const detail = (options.redact ?? ((value: string) => value))(error instanceof Error ? error.message : String(error));
+        console.warn(`OpenDual could not check the ${kind} watch: ${detail.replace(/\s+/g, " ").slice(0, 300)}. Trying again in five minutes.`);
+      });
     }
   }
 
-  return { check };
+  /** Checks now, or once the check under way ends, since settings may have changed meanwhile. */
+  function check(): Promise<void> {
+    const runTool = options.runTool;
+    if (closed || !runTool) return Promise.resolve();
+    if (current) {
+      again = true;
+      return current;
+    }
+    current = checkAll(runTool).finally(() => {
+      current = undefined;
+      if (again && !closed) {
+        again = false;
+        void check();
+      }
+    });
+    return current;
+  }
+
+  /** Stops checking, and waits for a check under way, so nothing touches the store once the host closes it. */
+  async function stop(): Promise<void> {
+    closed = true;
+    await current;
+  }
+
+  return { check, stop };
 }

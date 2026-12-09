@@ -480,7 +480,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       server.closeAllConnections();
       wsServer.close();
       try {
-        await Promise.all([stopped, manager.close()]);
+        await Promise.all([stopped, manager.close(), watches.stop()]);
       } finally {
         await release();
       }

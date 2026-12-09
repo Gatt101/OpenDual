@@ -180,3 +180,21 @@ it("checks nothing for a watch that is off, and logs a failed check without thro
   expect(warn).toHaveBeenCalledTimes(2);
   expect(warn.mock.calls[0]![0]).toContain("email watch");
 });
+
+it("checks again after a check asked for mid-way, and stops cleanly in the middle of a check", async () => {
+  let release!: () => void;
+  const runTool = vi.fn<RunAppTool>(() => new Promise((resolve) => { release = () => resolve({ items: [] }); }));
+  const app = await setup({ calendar: true }, runTool);
+  const first = app.watcher.check();
+  await vi.waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+  void app.watcher.check();
+  release();
+  await first;
+  await vi.waitFor(() => expect(runTool).toHaveBeenCalledTimes(2));
+
+  const stopped = app.watcher.stop();
+  release();
+  await stopped;
+  await app.watcher.check();
+  expect(runTool).toHaveBeenCalledTimes(2);
+});
