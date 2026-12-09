@@ -245,6 +245,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                   const preset = presets.find((item) => item.id === event.target.value)!;
                   const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
                   setCustom(preset.id === "custom");
+                  setKey(""); // a key typed for one server is never saved for another
                   // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
                   const model = preset.provider === "codex" ? "default" : "";
                   if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
@@ -255,6 +256,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                 {(custom || presetOf(settings).id === "custom") && <label>Server URL
                   <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
                     onChange={(event) => {
+                      setKey("");
                       const { baseUrl: _, ...rest } = settings;
                       setSettings(event.target.value ? { ...rest, baseUrl: event.target.value } : rest);
                     }} />
