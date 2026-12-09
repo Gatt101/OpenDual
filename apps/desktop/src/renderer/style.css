@@ -366,3 +366,21 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* First-run setup: one card in the middle of the window. */
+.setup { height: 100%; overflow: auto; display: grid; place-items: center; padding: 32px; background: var(--bg); }
+.setup-card { width: min(620px, 100%); padding: 8px 32px 28px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 16px; box-shadow: var(--shadow-float); }
+.setup-card .brand { padding-inline: 0; }
+.setup-progress { margin-left: auto; color: var(--text-3); font-size: 12px; font-weight: 500; }
+.setup-card h1 { margin: 16px 0 8px; font: 400 32px/1.15 var(--font-display); }
+.setup-card > section > p, .setup-card > form > p { color: var(--text-2); line-height: 1.55; }
+.setup-card fieldset { border: 0; padding: 0; margin: 0; }
+.setup-list { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
+.setup-wide { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; }
+.setup-tasks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
+.setup-tasks button { display: grid; gap: 4px; justify-items: start; padding: 14px; text-align: left; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-small); }
+.setup-tasks button span { color: var(--text-3); font-size: 12px; }
+.setup-tasks svg { width: 18px; height: 18px; color: var(--accent-ink); }
+.setup-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; }
+.first-tip { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text-2); font-size: 13px; }
+.first-tip p { margin: 6px 0; flex: 1; line-height: 1.5; }

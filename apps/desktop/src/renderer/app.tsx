@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUp, ArrowUpRight, FolderOpen, PanelRight, Plus, Settings, Square } from "lucide-react";
-import type { ApprovalDecision, Conversation, Run, TranscriptMessage, WorkspaceStatus } from "@opendual/protocol";
+import { ArrowUp, ArrowUpRight, FolderOpen, PanelRight, Plus, Settings as SettingsIcon, Square, X } from "lucide-react";
+import type { ApprovalDecision, Conversation, Run, Settings, TranscriptMessage, WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { ApprovalCard, words } from "./approval.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { SettingsDialog } from "./settings.tsx";
+import { Setup } from "./setup.tsx";
 import { automatedRequest, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 import { Timeline } from "./timeline.tsx";
 
@@ -29,6 +30,10 @@ export function App({ api }: { api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<WorkspaceStatus>();
   const [changingAccess, setChangingAccess] = useState(false);
   const [attempt, retry] = useState(0);
+  /** Settings while first-run setup is unfinished. */
+  const [setup, setSetup] = useState<Settings>();
+  /** After setup's first task: what to expect from it, until dismissed. */
+  const [tip, setTip] = useState<Settings["provider"]>();
   const scroll = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const following = useRef(true);
@@ -36,6 +41,11 @@ export function App({ api }: { api: DesktopApi }) {
   useEffect(() => {
     api.ready();
   }, [api]);
+  useEffect(() => {
+    let current = true;
+    void api.settings().then((value) => { if (current && !value.setupDone) setSetup(value); }).catch(() => {});
+    return () => { current = false; };
+  }, [api, attempt]);
   useEffect(() => {
     if (settings) return;
     let current = true;
@@ -189,6 +199,17 @@ export function App({ api }: { api: DesktopApi }) {
     }
   }
 
+  if (setup) {
+    return <Setup api={api} initial={setup} finish={(saved, draft) => {
+      setSetup(undefined);
+      if (!draft) return;
+      select(null);
+      setDrafts((items) => ({ ...items, new: draft }));
+      setTimeline(true);
+      setTip(saved.provider);
+    }} />;
+  }
+
   return (
     <div className={`workspace ${timeline ? "workspace-with-timeline" : ""}`}>
       <aside className="sidebar" aria-label="Conversations">
@@ -203,7 +224,7 @@ export function App({ api }: { api: DesktopApi }) {
           ))}
         </nav>
         <footer className="sidebar-footer">
-          <button type="button" className="settings-button" onClick={() => setSettings(true)}><Settings aria-hidden="true" />Settings</button>
+          <button type="button" className="settings-button" onClick={() => setSettings(true)}><SettingsIcon aria-hidden="true" />Settings</button>
           <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />
             {connection === "live" ? "Running on this computer" : connection === "connecting" ? "Starting the local host" : "Reconnecting to the local host"}
           </span>
@@ -257,6 +278,11 @@ export function App({ api }: { api: DesktopApi }) {
         <div className="compose-region">
           {problem && <div className="error-banner" role="alert"><span>{problem}</span>
             <button type="button" className="quiet-button" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Retry</button>
+          </div>}
+          {tip && <div className="first-tip" role="note">
+            <p>{tip === "codex" ? "Send it, and Codex does the task inside its own sandbox. The timeline on the right shows what happened."
+              : "Send it. OpenDual asks before it saves anything: choose Approve on the card that appears. The timeline on the right shows each step."}</p>
+            <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(undefined)}><X aria-hidden="true" /></button>
           </div>}
           {workspace?.provider === "codex" && <div className="workspace-access">
             {workspace.path ? <button type="button" className="workspace-folder" title={workspace.path} onClick={() => {
