@@ -173,10 +173,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const auth = Buffer.from(`Bearer ${token}`);
   // Read only when nothing is saved, so a bad environment cannot stop a host that has saved settings.
   let defaults = options.initialSettings;
-  // Settings saved before first-run setup existed belong to an owner who is already set up.
+  // Settings saved before first-run setup existed, or conversations without saved settings, mean an owner already set up.
   const settings = () => {
     const saved = store.getSettings();
-    return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: false });
+    return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.listConversations().length > 0 });
   };
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();

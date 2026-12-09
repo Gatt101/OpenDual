@@ -617,6 +617,12 @@ it("asks a new owner for setup, tells the model who they are, and treats older s
   expect((await app.json("/v1/settings", settingsSchema)).setupDone).toBe(true);
 });
 
+it("counts an owner with conversations but no saved settings as set up", async () => {
+  const app = await fixture({ provider: scriptedProvider([]) });
+  await app.create();
+  expect((await app.json("/v1/settings", settingsSchema)).setupDone).toBe(true);
+});
+
 it("keeps Settings readable when the environment's provider settings are invalid", async () => {
   vi.stubEnv("OPENDUAL_PROVIDER", "openai-compatible");
   vi.stubEnv("OPENDUAL_MODEL", "");
