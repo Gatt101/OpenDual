@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Credentials } from "../src/main/credentials.ts";
 import { hostService } from "../src/main/service.ts";
 import type { Supervisor } from "../src/main/supervisor.ts";
-import { addServer, listServers, loadMcpCredentials, removeServer } from "../src/main/tools-config.ts";
+import { addServer, appToolClasses, listServers, loadMcpCredentials, removeServer, setAppToolClass } from "../src/main/tools-config.ts";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -151,4 +151,16 @@ it("keeps the Apps controls available when the saved key cannot be opened", asyn
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it("saves the owner's class for an app tool, keeps other settings, and clears it again", async () => {
+  const dir = dataDir();
+  writeFileSync(join(dir, "tools.json"), JSON.stringify({ workspace: "files", apps: { tools: { GMAIL_FETCH_EMAILS: "read" } } }));
+  setAppToolClass(dir, "GMAIL_SEND_EMAIL", "write");
+  expect(await appToolClasses(dir)).toEqual({ GMAIL_FETCH_EMAILS: "read", GMAIL_SEND_EMAIL: "write" });
+  setAppToolClass(dir, "GMAIL_FETCH_EMAILS", null);
+  expect(await appToolClasses(dir)).toEqual({ GMAIL_SEND_EMAIL: "write" });
+  expect(JSON.parse(readFileSync(join(dir, "tools.json"), "utf8")).workspace).toBe("files");
+  expect(() => setAppToolClass(dir, "../x", "read")).toThrow();
+  expect(() => setAppToolClass(dir, "GMAIL_SEND_EMAIL", "commitment")).toThrow();
 });

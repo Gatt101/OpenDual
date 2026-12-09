@@ -3,6 +3,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { configuredMcpTransport, parseToolsConfig, readToolsConfig, TOOLS_CONFIG_FILE, toolsConfigSchema, type McpServerConfig, type ToolsConfig } from "@opendual/tools";
+import { appToolClassSchema, type AppToolClass } from "@opendual/tools/apps";
 import { McpClient, mcpTools } from "@opendual/tools/mcp";
 import { z } from "zod";
 import type { McpServerInfo } from "../shared/bridge.ts";
@@ -110,6 +111,21 @@ export async function loadMcpCredentials(dataDir: string, credentials: Pick<Cred
     if (token) unlocked.push({ name, url, encryptedToken, token });
   }
   return unlocked;
+}
+
+/** The owner's classes for app tools, by Composio slug. */
+export async function appToolClasses(dataDir: string): Promise<Record<string, AppToolClass>> {
+  return (await readToolsConfig(dataDir)).apps?.tools ?? {};
+}
+
+/** Sets or clears (null) the owner's class for one app tool. */
+export function setAppToolClass(dataDir: string, slugInput: unknown, classInput: unknown): void {
+  const slug = z.string().regex(/^[A-Z0-9_]{1,128}$/).parse(slugInput);
+  const chosen = appToolClassSchema.nullable().parse(classInput);
+  updateConfig(dataDir, (current) => {
+    const { [slug]: _old, ...others } = current.apps?.tools ?? {};
+    return { ...current, apps: { tools: chosen ? { ...others, [slug]: chosen } : others } };
+  });
 }
 
 /** Re-read and atomically replace the latest file in one turn, after all asynchronous probes and encryption. */

@@ -73,6 +73,7 @@ async function start() {
     [channels.saveKey]: service.saveKey, [channels.models]: service.models, [channels.codexStatus]: service.codexStatus,
     [channels.apps]: service.apps, [channels.saveAppsKey]: service.saveAppsKey, [channels.searchApps]: service.searchApps,
     [channels.connectApp]: service.connectApp, [channels.disconnectApp]: service.disconnectApp,
+    [channels.appTools]: service.appTools, [channels.setAppToolClass]: service.setAppToolClass,
     [channels.mcpServers]: service.mcpServers, [channels.addMcpServer]: service.addMcpServer, [channels.removeMcpServer]: service.removeMcpServer,
     [channels.watch]: (id) => feed.watch(id === null ? null : idSchema.parse(id)),
     [channels.phone]: () => phone.state(),

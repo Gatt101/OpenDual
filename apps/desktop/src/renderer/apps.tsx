@@ -3,7 +3,7 @@ import {
   Blocks, CalendarDays, FileText, GitPullRequest, HardDrive, ListChecks, Mail, MessageSquare, NotebookPen, Search, Sheet, SquareKanban, Users,
   type LucideIcon,
 } from "lucide-react";
-import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
+import type { AppConnection, AppsState, AppToolClass, AppToolSetting, DesktopApi } from "../shared/bridge.ts";
 
 const message = (error: unknown, fallback: string) => error instanceof Error
   ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
@@ -111,7 +111,7 @@ export function AppsSection({ api }: { api: DesktopApi }) {
 
   const card = (app: App) => {
     const mine = live.filter((item) => item.app === app.slug);
-    return <AppCard key={app.slug} app={app} connections={mine} busy={busy === app.slug} waiting={waiting === app.slug}
+    return <AppCard key={app.slug} api={api} app={app} connections={mine} busy={busy === app.slug} waiting={waiting === app.slug}
       connect={() => connect(app)} remove={() => void act(app.slug, async () => {
         let next = state;
         for (const item of mine) next = await api.disconnectApp(item.id);
@@ -177,18 +177,78 @@ export function AppsSection({ api }: { api: DesktopApi }) {
   );
 }
 
-function AppCard({ app, connections, busy, waiting, connect, remove }: {
-  app: App; connections: AppConnection[]; busy: boolean; waiting: boolean; connect: () => void; remove: () => void;
+function AppCard({ api, app, connections, busy, waiting, connect, remove }: {
+  api: DesktopApi; app: App; connections: AppConnection[]; busy: boolean; waiting: boolean; connect: () => void; remove: () => void;
 }) {
   const active = connections.some((item) => item.status === "ACTIVE");
+  const [showTools, setShowTools] = useState(false);
   const Icon = app.icon;
-  return <li className={`app-card ${active ? "app-card-on" : ""}`}>
+  return <li className={`app-card ${active ? "app-card-on" : ""} ${showTools ? "app-card-open" : ""}`}>
     <span className="app-icon"><Icon aria-hidden="true" /></span>
     <span className="app-text">
       <strong>{app.name}</strong>
       <small>{active ? <><span className="dot dot-green" aria-hidden="true" />Connected</> : waiting || connections.length ? "Waiting for sign-in" : app.about}</small>
     </span>
-    {active ? <button type="button" className="quiet-button" disabled={busy} onClick={remove}>Remove</button>
+    {active ? <span className="app-actions">
+      <button type="button" className="quiet-button" aria-expanded={showTools} onClick={() => setShowTools(!showTools)}>Tools</button>
+      <button type="button" className="quiet-button" disabled={busy} onClick={remove}>Remove</button>
+    </span>
       : <button type="button" className="button button-line app-connect" disabled={busy || waiting} onClick={connect}>{busy ? "Opening" : "Connect"}</button>}
+    {active && showTools && <AppTools api={api} app={app} />}
   </li>;
+}
+
+const toolClasses: Record<AppToolClass, string> = { read: "Reading", write: "Writing", external: "Acting outside this computer" };
+
+/** An app's tools and the class each runs under, which the Approvals tab turns into run or ask. */
+function AppTools({ api, app }: { api: DesktopApi; app: App }) {
+  const [tools, setTools] = useState<AppToolSetting[]>();
+  const [filter, setFilter] = useState("");
+  const [saving, setSaving] = useState("");
+  const [problem, setProblem] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    void api.appTools(app.slug).then((value) => { if (current) setTools(value); }).catch((error: unknown) => {
+      if (current) setProblem(message(error, `Could not list the tools of ${app.name}.`));
+    });
+    return () => { current = false; };
+  }, [api, app]);
+
+  async function choose(tool: AppToolSetting, value: string) {
+    // Choosing the class Composio suggests clears the owner's choice, so a later fix from Composio still applies.
+    const suggested: AppToolClass = tool.readOnly ? "read" : "external";
+    const chosen = value === suggested ? null : value as AppToolClass;
+    setSaving(tool.slug);
+    setProblem("");
+    try {
+      await api.setAppToolClass(tool.slug, chosen);
+      setTools((list) => list?.map((item) => item.slug === tool.slug ? { ...item, class: value as AppToolClass, chosen: chosen !== null } : item));
+    } catch (error) {
+      setProblem(message(error, "Could not save the class."));
+    } finally {
+      setSaving("");
+    }
+  }
+
+  const needle = filter.trim().toLowerCase();
+  const shown = tools?.filter((tool) => !needle || `${tool.name} ${tool.slug}`.toLowerCase().includes(needle));
+  return <div className="app-tools">
+    <p className="settings-note">Composio marks which tools only read. A run uses the classes below, and the Approvals tab says which classes ask first.</p>
+    {problem && <p className="inline-error" role="alert">{problem}</p>}
+    {!tools && !problem && <p className="key-state">Loading tools</p>}
+    {tools && <>
+      <input type="search" aria-label={`Filter ${app.name} tools`} placeholder={`Filter ${tools.length} tools`} maxLength={100}
+        value={filter} onChange={(event) => setFilter(event.target.value)} />
+      <ul className="app-tool-list">{shown!.map((tool) => <li key={tool.slug}>
+        <span className="app-text"><strong>{tool.name}</strong><small title={tool.description}>{tool.description || tool.slug}</small></span>
+        <select aria-label={`Class for ${tool.name}`} value={tool.class} disabled={saving === tool.slug}
+          onChange={(event) => void choose(tool, event.target.value)}>
+          {(Object.keys(toolClasses) as AppToolClass[]).map((value) => <option key={value} value={value}>
+            {toolClasses[value]}{value === (tool.readOnly ? "read" : "external") ? " (suggested)" : ""}
+          </option>)}
+        </select>
+      </li>)}</ul>
+    </>}
+  </div>;
 }
