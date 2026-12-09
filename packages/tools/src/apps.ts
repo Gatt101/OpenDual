@@ -86,11 +86,18 @@ export async function connectApp(key: string, appSlug: string): Promise<string> 
 
 export interface AppTool { slug: string; name: string; description: string; readOnly: boolean }
 
-const toolSchema = z.object({ slug: z.string(), name: z.string(), description: z.string().nullish(), tags: z.array(z.string()).nullish() });
+const toolSchema = z.object({
+  slug: z.string(), name: z.string(), description: z.string().nullish(), tags: z.array(z.string()).nullish(),
+  toolkit: z.object({ slug: z.string() }).nullish(),
+});
 
-/** Composio's hints: a read-only tool that does not also create, update or delete anything. */
+/**
+ * Composio's hints: a read-only tool that does not also create, update or delete anything, and does not reach out
+ * to the open world (a tool that fetches any address or searches the web could carry data out in its arguments).
+ */
 function readOnly(tags: readonly string[] | null | undefined): boolean {
-  return Boolean(tags?.includes("readOnlyHint")) && !tags!.some((tag) => tag === "createHint" || tag === "updateHint" || tag === "destructiveHint");
+  return Boolean(tags?.includes("readOnlyHint"))
+    && !tags!.some((tag) => tag === "createHint" || tag === "updateHint" || tag === "destructiveHint" || tag === "openWorldHint");
 }
 
 /** One app's tools, as Composio describes them. ponytail: the first 1,000 only; page with next_cursor if an app has more. */
@@ -103,23 +110,42 @@ export async function listAppTools(key: string, appSlug: string): Promise<AppToo
 const toolSlugSchema = z.string().regex(/^[A-Z0-9_]{1,128}$/);
 const rank: Record<AppToolClass, number> = { read: 0, write: 1, external: 2 };
 
+/** How long the list of connected apps is trusted before the classifier asks Composio again. */
+const CONNECTED_MS = 60_000;
+
 /**
  * Classes a call of the router's runner by the app tools it runs: the owner's class for a tool, else read for a tool
- * Composio marks read-only, else external. A call is as cautious as its most cautious tool, and anything unexpected
- * (an unknown slug, a failed lookup) is external, which asks first by default.
+ * Composio marks read-only in an app the owner connected, else external. The router can reach Composio's whole
+ * catalog, so a tool from an app the owner never connected (and never saw in Settings) always asks. A call is as
+ * cautious as its most cautious tool, and anything unexpected (an unknown slug, a failed lookup) is external, which
+ * asks first by default.
  */
 export function appToolClassifier(key: string, overrides: Readonly<Record<string, AppToolClass>>) {
-  const known = new Map<string, Promise<AppToolClass>>();
-  const classOf = (slug: string): Promise<AppToolClass> => {
-    if (Object.hasOwn(overrides, slug)) return Promise.resolve(overrides[slug]!);
+  const known = new Map<string, Promise<{ readOnly: boolean; app: string | undefined }>>();
+  let connected: { at: number; apps: Promise<Set<string>> } | undefined;
+  const connectedApps = () => {
+    if (!connected || Date.now() - connected.at > CONNECTED_MS) {
+      const apps = listConnections(key).then((items) => new Set(items.filter((item) => item.status === "ACTIVE").map((item) => item.app)));
+      apps.catch(() => { connected = undefined; });
+      connected = { at: Date.now(), apps };
+    }
+    return connected.apps;
+  };
+  const classOf = async (slug: string): Promise<AppToolClass> => {
+    if (Object.hasOwn(overrides, slug)) return overrides[slug]!;
     let found = known.get(slug);
     if (!found) {
-      found = call(key, `/tools/${encodeURIComponent(slug)}`, toolSchema).then((tool) => readOnly(tool.tags) ? "read" as const : "external" as const);
+      found = call(key, `/tools/${encodeURIComponent(slug)}`, toolSchema).then((tool) => ({ readOnly: readOnly(tool.tags), app: tool.toolkit?.slug }));
       // A failed lookup is not remembered, so the next call tries again.
       found.catch(() => known.delete(slug));
       known.set(slug, found);
     }
-    return found.catch(() => "external" as const);
+    try {
+      const tool = await found;
+      return tool.readOnly && tool.app !== undefined && (await connectedApps()).has(tool.app) ? "read" : "external";
+    } catch {
+      return "external";
+    }
   };
   return async (input: unknown): Promise<AppToolClass> => {
     const calls = (input as { tools?: unknown } | null)?.tools;

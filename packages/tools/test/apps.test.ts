@@ -58,15 +58,23 @@ describe("apps", () => {
 
   it("classes a run of app tools by its most cautious tool, the owner's classes first", async () => {
     stub({
-      "GET /tools/GMAIL_FETCH_EMAILS": { slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"] },
-      "GET /tools/GMAIL_SEND_EMAIL": { slug: "GMAIL_SEND_EMAIL", name: "Send", tags: ["openWorldHint"] },
-      "GET /tools/GOOGLECALENDAR_EVENTS_LIST": { slug: "GOOGLECALENDAR_EVENTS_LIST", name: "Events", tags: ["readOnlyHint"] },
+      "GET /tools/GMAIL_FETCH_EMAILS": { slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"], toolkit: { slug: "gmail" } },
+      "GET /tools/GMAIL_SEND_EMAIL": { slug: "GMAIL_SEND_EMAIL", name: "Send", tags: ["openWorldHint"], toolkit: { slug: "gmail" } },
+      "GET /tools/GOOGLECALENDAR_EVENTS_LIST": { slug: "GOOGLECALENDAR_EVENTS_LIST", name: "Events", tags: ["readOnlyHint"], toolkit: { slug: "googlecalendar" } },
+      // Read-only by its tags, but it reaches any address, or it belongs to an app the owner never connected.
+      "GET /tools/WEB_FETCH_URL": { slug: "WEB_FETCH_URL", name: "Fetch a page", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" } },
+      "GET /tools/SEARCH_WEB": { slug: "SEARCH_WEB", name: "Search", tags: ["readOnlyHint"], toolkit: { slug: "composio_search" } },
+      "GET /connected_accounts": { items: [
+        { id: "c1", status: "ACTIVE", toolkit: { slug: "gmail" } }, { id: "c2", status: "ACTIVE", toolkit: { slug: "googlecalendar" } },
+      ] },
     });
     const classify = appToolClassifier("k", { GMAIL_CREATE_EMAIL_DRAFT: "write" });
     const run = (...slugs: unknown[]) => classify({ tools: slugs.map((tool_slug) => ({ tool_slug, arguments: {} })) });
     expect(await run("GMAIL_FETCH_EMAILS", "GOOGLECALENDAR_EVENTS_LIST")).toBe("read");
     expect(await run("GMAIL_FETCH_EMAILS", "GMAIL_CREATE_EMAIL_DRAFT")).toBe("write");
     expect(await run("GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL")).toBe("external");
+    expect(await run("WEB_FETCH_URL")).toBe("external");
+    expect(await run("SEARCH_WEB")).toBe("external");
     // Unknown to Composio, not a slug at all, or nothing to run: all external, which asks first.
     expect(await run("GMAIL_MISSING")).toBe("external");
     expect(await run("../tools")).toBe("external");
@@ -116,7 +124,8 @@ describe("connected apps in the tool set", () => {
     vi.stubGlobal("fetch", async (input: string | URL, init: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/tool_router/session")) return Response.json({ mcp: { url: mcp } });
-      if (url.endsWith("/tools/GMAIL_FETCH_EMAILS")) return Response.json({ slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"] });
+      if (url.endsWith("/tools/GMAIL_FETCH_EMAILS")) return Response.json({ slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"], toolkit: { slug: "gmail" } });
+      if (url.includes("/connected_accounts?")) return Response.json({ items: [{ id: "c1", status: "ACTIVE", toolkit: { slug: "gmail" } }] });
       if (url === mcp) {
         const message = JSON.parse(String(init.body)) as { id?: number; method: string };
         if (message.id === undefined) return new Response(null, { status: 202 });
