@@ -75,6 +75,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
   const dialog = useRef<HTMLDialogElement>(null);
   const fastModels = useId();
   const [settings, setSettings] = useState<Settings>();
+  /** The settings as the host last returned them, before any unsaved edit. */
+  const [saved, setSaved] = useState<Settings>();
   const [credential, setCredential] = useState<CredentialState>();
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -91,7 +93,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     let current = true;
     dialog.current?.showModal();
     void api.settings().then((value) => {
-      if (current) setSettings(value);
+      if (current) { setSettings(value); setSaved(value); }
     }).catch((error: unknown) => {
       if (current) setFeedback({ text: error instanceof Error ? error.message : "Could not load settings.", error: true });
     });
@@ -147,10 +149,29 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
       const fastModel = settings.provider === "codex" ? undefined : input?.trim();
       // An empty embeddings model turns search by meaning off.
       const embeddings = memory?.model.trim() ? { ...memory, model: memory.model.trim() } : undefined;
-      setSettings(await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }) }));
+      const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }) });
+      setSettings(next);
+      setSaved(next);
       setFeedback({ text: "Settings saved." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not save settings.", error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Watches save at once, from the settings last loaded or saved, so edits left unsaved on other tabs stay out. */
+  async function saveWatches(change: NonNullable<Settings["watches"]>) {
+    if (!saved) return;
+    setBusy(true);
+    setFeedback(undefined);
+    try {
+      const next = await api.saveSettings({ ...saved, watches: { ...saved.watches, ...change } });
+      setSaved(next);
+      setSettings((current) => current && { ...current, watches: next.watches });
+      setFeedback({ text: "Watches saved." });
+    } catch (error) {
+      setFeedback({ text: error instanceof Error ? error.message : "Could not save the watches.", error: true });
     } finally {
       setBusy(false);
     }
@@ -163,7 +184,11 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
       if (provider === "codex") return;
       setCredential(await api.saveKey(provider, value, settings?.baseUrl));
       setKey("");
-      if (!settings) setSettings(await api.settings());
+      if (!settings) {
+        const loaded = await api.settings();
+        setSettings(loaded);
+        setSaved(loaded);
+      }
       setFeedback({ text: value === null ? "Saved key removed." : "API key stored securely." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not update the API key.", error: true });
@@ -184,7 +209,19 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
       </nav>
       <div className="settings-body">
         {tab === "appearance" && <AppearanceSection />}
-        {tab === "apps" && <AppsSection api={api} />}
+        {tab === "apps" && <>
+          <AppsSection api={api} />
+          {settings && <fieldset disabled={busy}>
+            <legend>Watch apps</legend>
+            <p className="settings-note">OpenDual checks these every five minutes. Connect Gmail and Google Calendar above first.
+              A run started by an email asks before anything beyond reading.</p>
+            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.email)}
+              onChange={(event) => void saveWatches({ email: event.target.checked })} />Start a run when new email arrives in Gmail</label>
+            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.calendar)}
+              onChange={(event) => void saveWatches({ calendar: event.target.checked })} />Prepare for meetings on Google Calendar</label>
+            {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}
+          </fieldset>}
+        </>}
         {tab === "mcp" && <McpSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} />}
         {saves && (settings ? (
