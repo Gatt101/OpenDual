@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { BellRing, NotebookPen } from "lucide-react";
+import { BellRing, FolderOpen, ListChecks, NotebookPen } from "lucide-react";
 import type { CodexStatus, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { checkConnection, codexNextStep, errorText, isLocal, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
@@ -19,6 +19,11 @@ function remember(step: Step | null) {
 export const firstTasks = [
   { icon: NotebookPen, label: "Save a note", text: "Save a note: try OpenDual's reminders this week" },
   { icon: BellRing, label: "Set a reminder", text: "Remind me in ten minutes to stretch" },
+];
+/** Codex has its own tools, not OpenDual's notes and reminders, so its first tasks use what it has. */
+export const codexTasks = [
+  { icon: FolderOpen, label: "Look around", text: "List the files in my workspace and say what each one is for" },
+  { icon: ListChecks, label: "Plan my day", text: "Help me plan today. Ask me what I need to get done first." },
 ];
 
 /** First-run setup: who the owner is, which model to use, and a first task that shows an approval. */
@@ -59,12 +64,12 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
           <span className="setup-progress" aria-label={`Step ${index + 1} of 3`}>{index + 1} / 3</span></div>
         {step === "profile" && <Profile settings={settings} busy={busy} save={(owner) => void save({ owner }, "model")} />}
         {step === "model" && <Model api={api} settings={settings} busy={busy} back={() => setStep("profile")}
-          save={(change) => void save(change, "first")} />}
+          later={() => { remember("first"); setStep("first"); }} save={(change) => void save(change, "first")} />}
         {step === "first" && <section aria-labelledby="setup-title">
           <h1 id="setup-title">Try a first task</h1>
           <p>Pick one. OpenDual puts it in the message box for you to send.</p>
           <div className="setup-tasks">
-            {firstTasks.map(({ icon: Icon, label, text }) => <button type="button" key={label} disabled={busy} onClick={() => void done(text)}>
+            {(settings.provider === "codex" ? codexTasks : firstTasks).map(({ icon: Icon, label, text }) => <button type="button" key={label} disabled={busy} onClick={() => void done(text)}>
               <Icon aria-hidden="true" /><strong>{label}</strong><span>{text}</span>
             </button>)}
           </div>
@@ -110,8 +115,8 @@ function Profile({ settings, busy, save }: { settings: Settings; busy: boolean; 
   </form>;
 }
 
-function Model({ api, settings, busy, back, save }: {
-  api: DesktopApi; settings: Settings; busy: boolean; back: () => void;
+function Model({ api, settings, busy, back, later, save }: {
+  api: DesktopApi; settings: Settings; busy: boolean; back: () => void; later: () => void;
   save: (change: Partial<Settings>) => void;
 }) {
   const [choice, setChoice] = useState(() => ({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model }));
@@ -125,6 +130,7 @@ function Model({ api, settings, busy, back, save }: {
   const [models, setModels] = useState<ModelOption[]>([]);
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [saving, setSaving] = useState(false);
+  const [keySaves, keySaved] = useState(0);
   /** Bumped on every change, so a test that finishes after the choice changed is ignored. */
   const tests = useRef(0);
 
@@ -154,7 +160,7 @@ function Model({ api, settings, busy, back, save }: {
     if (choice.provider !== "codex" && !isLocal(choice.baseUrl) && (credential?.source ?? "missing") === "missing") return;
     void api.models(choice.provider, choice.baseUrl).then((list) => { if (current) setModels(list); }, () => {});
     return () => { current = false; };
-  }, [api, choice.provider, choice.baseUrl, credential?.source]);
+  }, [api, choice.provider, choice.baseUrl, credential?.source, keySaves]);
 
   function pick(id: string) {
     const next = presets.find((item) => item.id === id)!;
@@ -170,6 +176,10 @@ function Model({ api, settings, busy, back, save }: {
     try {
       setCredential(await api.saveKey(choice.provider, key, choice.baseUrl));
       setKey("");
+      // A replaced key is untested, even though the key state stays "stored".
+      tests.current += 1;
+      setCheck(undefined);
+      keySaved((count) => count + 1);
     } catch (error) {
       setCheck({ ok: false, text: errorText(error, "Could not save the key.") });
     } finally {
@@ -239,6 +249,8 @@ function Model({ api, settings, busy, back, save }: {
     </>}
     <div className="setup-actions">
       <button type="button" className="quiet-button" onClick={back}>Back</button>
+      {/* Offline, or no key yet: setup must not trap anyone, and Settings → Status is the way back. */}
+      <button type="button" className="quiet-button setup-later" disabled={busy} onClick={later}>Set up the model later</button>
       <button type="button" className="button button-green" disabled={!ready || busy}
         onClick={() => save({ provider: choice.provider, model: choice.model.trim(), baseUrl: choice.baseUrl, fastModel: undefined })}>Continue</button>
     </div>
