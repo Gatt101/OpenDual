@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { APP_OWNER, APP_TOOL_CLASSES, appToolClassifier, appsServer, connectApp, listAppTools, searchApps } from "../src/apps.ts";
+import { APP_OWNER, APP_TOOL_CLASSES, appToolClassifier, appsServer, connectApp, listAppTools, runAppTool, searchApps } from "../src/apps.ts";
 import { loadTools } from "../src/config.ts";
 
 const calls: { method: string; url: string; body?: unknown; key: string | null }[] = [];
@@ -76,6 +76,17 @@ describe("apps", () => {
     await run("GMAIL_FETCH_EMAILS");
     expect(calls.filter((entry) => entry.url === "/api/v3.1/tools/GMAIL_FETCH_EMAILS")).toHaveLength(1);
     expect(calls.some((entry) => entry.url.includes("GMAIL_CREATE_EMAIL_DRAFT"))).toBe(false);
+  });
+
+  it("runs one app tool for the owner, and reports a failed run", async () => {
+    stub({
+      "POST /tools/execute/GMAIL_FETCH_EMAILS": { data: { messages: [] }, successful: true, error: null },
+      "POST /tools/execute/GMAIL_BROKEN": { data: {}, successful: false, error: "Not connected" },
+    });
+    expect(await runAppTool("k", "GMAIL_FETCH_EMAILS", { max_results: 5 })).toEqual({ messages: [] });
+    expect(calls[0]!.body).toEqual({ user_id: APP_OWNER, arguments: { max_results: 5 } });
+    await expect(runAppTool("k", "GMAIL_BROKEN", {})).rejects.toThrow("GMAIL_BROKEN failed: Not connected");
+    await expect(runAppTool("k", "../tools", {})).rejects.toThrow();
   });
 
   it("keeps connection management in Settings", async () => {

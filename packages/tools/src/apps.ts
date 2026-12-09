@@ -132,6 +132,17 @@ export function appToolClassifier(key: string, overrides: Readonly<Record<string
   };
 }
 
+/**
+ * Runs one app tool for the owner, outside any model run: the host's own watches use it to check for new things.
+ * Only the host calls it, with tools it chose, never the model.
+ */
+export async function runAppTool(key: string, slug: string, args: Record<string, unknown>): Promise<unknown> {
+  const result = await call(key, `/tools/execute/${encodeURIComponent(toolSlugSchema.parse(slug))}`,
+    z.object({ data: z.unknown(), successful: z.boolean(), error: z.string().nullish() }), { user_id: APP_OWNER, arguments: args });
+  if (!result.successful) throw new Error(`${slug} failed${result.error ? `: ${result.error.slice(0, 200)}` : "."}`);
+  return result.data;
+}
+
 export async function disconnectApp(key: string, id: string): Promise<void> {
   await call(key, `/connected_accounts/${encodeURIComponent(slugSchema.parse(id))}`, z.unknown(), undefined, "DELETE");
 }
