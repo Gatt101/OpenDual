@@ -40,8 +40,12 @@ const api: DesktopApi = {
   pairPhone: () => ipcRenderer.invoke(channels.pairPhone),
   revokePhone: (deviceId) => ipcRenderer.invoke(channels.revokePhone, deviceId),
   cancelPairing: (deviceId) => ipcRenderer.invoke(channels.cancelPairing, deviceId),
+  status: () => ipcRenderer.invoke(channels.status),
+  restartHost: () => ipcRenderer.invoke(channels.restartHost),
+  openDataFolder: () => ipcRenderer.invoke(channels.openDataFolder),
+  copyDiagnostics: () => ipcRenderer.invoke(channels.copyDiagnostics),
   onEvent: (listener) => subscribe(channels.event, listener),
-  onStatus: (listener) => subscribe(channels.status, listener),
+  onStatus: (listener) => subscribe(channels.feedStatus, listener),
   ready: () => ipcRenderer.send(channels.ready),
 };
 contextBridge.exposeInMainWorld("openDual", api);

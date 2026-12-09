@@ -1,20 +1,23 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Blocks, Cpu, Monitor, Moon, Palette, Plug, ShieldCheck, Smartphone, Sun, X, type LucideIcon } from "lucide-react";
-import type { ActionClass, CodexStatus, Decision, ModelOption, ProviderKind, Settings } from "@opendual/protocol";
+import { Activity, Blocks, Cpu, Monitor, Moon, Palette, Plug, ShieldCheck, Smartphone, Sun, X, type LucideIcon } from "lucide-react";
+import type { ActionClass, CodexStatus, Decision, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
 import { words } from "./approval.tsx";
 import { McpSection } from "./mcp.tsx";
+import { checkConnection, codexNextStep, errorText, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { PhoneSection } from "./phone.tsx";
+import { StatusSection } from "./status.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-type Tab = "model" | "approvals" | "apps" | "mcp" | "phone" | "appearance";
+type Tab = "model" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
 const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "model", label: "Model", icon: Cpu },
   { id: "approvals", label: "Approvals", icon: ShieldCheck },
   { id: "apps", label: "Apps", icon: Blocks },
   { id: "mcp", label: "MCP servers", icon: Plug },
   { id: "phone", label: "Phone", icon: Smartphone },
+  { id: "status", label: "Status", icon: Activity },
   { id: "appearance", label: "Appearance", icon: Palette },
 ];
 const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
@@ -44,32 +47,7 @@ const classes: Record<ActionClass, string> = { read: "Reading", write: "Writing"
 const classNames = Object.keys(classes) as ActionClass[];
 const decisions: Decision[] = ["allow", "ask", "deny"];
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
-interface Preset { id: string; name: string; provider: ProviderKind; baseUrl?: string; hint?: string }
-/** Every OpenAI-compatible preset is the same provider at a different address, each with its own saved key. */
-const presets: Preset[] = [
-  { id: "anthropic", name: "Anthropic (Claude)", provider: "anthropic" },
-  { id: "codex", name: "Codex (your ChatGPT plan)", provider: "codex" },
-  { id: "openai", name: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1" },
-  { id: "openrouter", name: "OpenRouter", provider: "openai-compatible", baseUrl: "https://openrouter.ai/api/v1" },
-  { id: "gemini", name: "Google Gemini", provider: "openai-compatible", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" },
-  { id: "groq", name: "Groq", provider: "openai-compatible", baseUrl: "https://api.groq.com/openai/v1" },
-  { id: "deepseek", name: "DeepSeek", provider: "openai-compatible", baseUrl: "https://api.deepseek.com/v1" },
-  { id: "mistral", name: "Mistral", provider: "openai-compatible", baseUrl: "https://api.mistral.ai/v1" },
-  { id: "xai", name: "xAI (Grok)", provider: "openai-compatible", baseUrl: "https://api.x.ai/v1" },
-  { id: "together", name: "Together AI", provider: "openai-compatible", baseUrl: "https://api.together.xyz/v1" },
-  { id: "fireworks", name: "Fireworks", provider: "openai-compatible", baseUrl: "https://api.fireworks.ai/inference/v1" },
-  { id: "cerebras", name: "Cerebras", provider: "openai-compatible", baseUrl: "https://api.cerebras.ai/v1" },
-  { id: "ollama", name: "Ollama (on this computer)", provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", hint: "Runs locally. No key needed." },
-  { id: "lmstudio", name: "LM Studio (on this computer)", provider: "openai-compatible", baseUrl: "http://localhost:1234/v1", hint: "Runs locally. No key needed." },
-  { id: "custom", name: "Other OpenAI-compatible server", provider: "openai-compatible" },
-];
-const trim = (url: string | undefined) => url?.replace(/\/+$/, "");
-/** The preset that matches saved settings; an unknown address is a custom server. */
-function presetOf(settings: Settings): Preset {
-  if (settings.provider !== "openai-compatible") return presets.find((preset) => preset.provider === settings.provider)!;
-  const url = trim(settings.baseUrl) ?? "https://api.openai.com/v1";
-  return presets.find((preset) => preset.baseUrl && trim(preset.baseUrl) === url) ?? presets.at(-1)!;
-}
+const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -86,6 +64,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
   // Typing an id by hand instead of picking one, for a model the provider does not list.
   const [typing, setTyping] = useState(false);
   const [codex, setCodex] = useState<CodexStatus>();
+  const [codexChecks, recheckCodex] = useState(0);
+  const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [tab, setTab] = useState<Tab>("model");
   const saves = tab === "model" || tab === "approvals";
 
@@ -103,24 +83,26 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
   // Before settings load (or when the host cannot start) the Anthropic key stays reachable, so a broken key can be replaced.
   const provider = settings?.provider ?? "anthropic";
   const baseUrl = settings?.baseUrl;
+  // Without an address, a custom server's key would be looked up, saved and sent for OpenAI's.
+  const unaddressed = custom && !webAddress(baseUrl);
   useEffect(() => {
     let current = true;
     setCredential(undefined);
-    if (provider === "codex") return;
+    if (provider === "codex" || unaddressed) return;
     void api.credential(provider, baseUrl).then((value) => {
       if (current) setCredential(value);
     }).catch((error: unknown) => {
       if (current) setFeedback({ text: error instanceof Error ? error.message : "Could not read credential status.", error: true });
     });
     return () => { current = false; };
-  }, [api, provider, baseUrl]);
+  }, [api, provider, baseUrl, unaddressed]);
 
   // The models the provider offers (for Codex, the ones your plan offers), so the model can be picked from a list.
   const keyState = credential?.source;
   useEffect(() => {
     let current = true;
-    setModels({ list: [], loading: true });
-    if (!settings) return;
+    setModels({ list: [], loading: !unaddressed });
+    if (!settings || unaddressed) return;
     const timer = setTimeout(() => {
       void api.models(provider, baseUrl).then((list) => {
         if (current) setModels({ list });
@@ -129,7 +111,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
       });
     }, 400);
     return () => { current = false; clearTimeout(timer); };
-  }, [api, provider, baseUrl, keyState, Boolean(settings)]);
+  }, [api, provider, baseUrl, keyState, Boolean(settings), unaddressed]);
 
   useEffect(() => {
     let current = true;
@@ -137,7 +119,19 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     if (provider !== "codex") return;
     void api.codexStatus().then((value) => { if (current) setCodex(value); }).catch(() => { if (current) setCodex({ found: false, signedIn: null }); });
     return () => { current = false; };
-  }, [api, provider]);
+  }, [api, provider, codexChecks]);
+  /** Bumped when the tested choice changes, so a late result is ignored. */
+  const tests = useRef(0);
+  useEffect(() => { tests.current += 1; setCheck(undefined); }, [provider, baseUrl, settings?.model, keyState]);
+
+  async function testConnection() {
+    if (!settings) return;
+    const tested = ++tests.current;
+    setCheck({ ok: false, text: "Testing…", testing: true });
+    const outcome = await api.models(settings.provider, settings.baseUrl).then((models) => ({ models }),
+      (error: unknown) => ({ error: errorText(error, "Could not reach the provider.") }));
+    if (tested === tests.current) setCheck(checkConnection(settings, outcome));
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -145,11 +139,12 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     setBusy(true);
     setFeedback(undefined);
     try {
-      const { fastModel: input, embeddings: memory, ...rest } = settings;
+      const { fastModel: input, embeddings: memory, owner: you, ...rest } = settings;
+      const owner = you?.name.trim() ? { ...you, name: you.name.trim() } : undefined;
       const fastModel = settings.provider === "codex" ? undefined : input?.trim();
       // An empty embeddings model turns search by meaning off.
       const embeddings = memory?.model.trim() ? { ...memory, model: memory.model.trim() } : undefined;
-      const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }) });
+      const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
       setSettings(next);
       setSaved(next);
       setFeedback({ text: "Settings saved." });
@@ -181,8 +176,10 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     setBusy(true);
     setFeedback(undefined);
     try {
-      if (provider === "codex") return;
+      if (provider === "codex" || unaddressed) return;
       setCredential(await api.saveKey(provider, value, settings?.baseUrl));
+      tests.current += 1;
+      setCheck(undefined);
       setKey("");
       if (!settings) {
         const loaded = await api.settings();
@@ -225,8 +222,22 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
         </>}
         {tab === "mcp" && <McpSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} />}
+        {tab === "status" && <StatusSection api={api} />}
         {saves && (settings ? (
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>
+            {tab === "model" && <fieldset disabled={busy}>
+              <legend>About you</legend>
+              <p className="settings-note">OpenDual tells the model your name and time zone with every request.</p>
+              <div className="settings-grid">
+                <label>Your name<input maxLength={80} value={settings.owner?.name ?? ""}
+                  required={Boolean(settings.owner) && settings.owner?.timeZone !== (saved?.owner?.timeZone ?? localZone)}
+                  onChange={(event) => setSettings({ ...settings, owner: { timeZone: settings.owner?.timeZone ?? localZone, name: event.target.value } })} /></label>
+                <label>Time zone<select value={settings.owner?.timeZone ?? localZone}
+                  onChange={(event) => setSettings({ ...settings, owner: { name: settings.owner?.name ?? "", timeZone: event.target.value } })}>
+                  {zones(settings.owner?.timeZone ?? localZone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
+                </select></label>
+              </div>
+            </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Model and provider</legend>
               <div className="settings-grid">
@@ -234,6 +245,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                   const preset = presets.find((item) => item.id === event.target.value)!;
                   const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
                   setCustom(preset.id === "custom");
+                  setKey(""); // a key typed for one server is never saved for another
                   // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
                   const model = preset.provider === "codex" ? "default" : "";
                   if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
@@ -244,6 +256,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
                 {(custom || presetOf(settings).id === "custom") && <label>Server URL
                   <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
                     onChange={(event) => {
+                      setKey("");
                       const { baseUrl: _, ...rest } = settings;
                       setSettings(event.target.value ? { ...rest, baseUrl: event.target.value } : rest);
                     }} />
@@ -297,8 +310,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
               {presetOf(settings).hint && <p className="settings-note">{presetOf(settings).hint}</p>}
               {models.error && <p className="settings-note">Could not load the model list: {models.error}</p>}
               {settings.provider === "codex" && <div className="settings-note">
-                <p>{!codex ? "Looking for Codex…" : !codex.found ? "Codex was not found. Install the Codex app, or the codex CLI, and sign in with ChatGPT."
-                  : codex.signedIn ? `Codex is ready: ${codex.signedIn}.` : "Codex is installed but not signed in. Open Codex and sign in with ChatGPT."}</p>
+                <p>{!codex ? "Looking for Codex…" : codexNextStep(codex) ?? `Codex is ready: ${codex.signedIn}.`}
+                  {codex && codexNextStep(codex) && <> <button type="button" className="quiet-button" onClick={() => recheckCodex((count) => count + 1)}>Check again</button></>}</p>
                 <p>Runs use your own Codex and its sign-in; OpenDual never sees it. Codex uses its own tools inside its sandbox, so your
                   approval rules do not apply to a Codex run. Reminders are delivered as plain messages, and follow-up drafts need an API-key provider.</p>
                 <p>Real-time turns require an API model provider.</p>
@@ -364,6 +377,10 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
             {credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
           </fieldset>
         )}
+        {tab === "model" && settings && settings.provider !== "codex" && <div className="test-row">
+          <button type="button" className="button button-line" disabled={check?.testing || !settings.model || unaddressed} onClick={() => void testConnection()}>Test connection</button>
+          {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
+        </div>}
       </div>
       </div>
       {saves && <footer className="settings-footer">

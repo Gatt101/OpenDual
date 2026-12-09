@@ -57,6 +57,9 @@ export interface McpServerInfo {
 }
 export interface McpServerInput { name: string; url?: string; token?: string; command?: string }
 
+/** The local host as the desktop sees it, for the Status screen. */
+export interface HostStatus { version: string; running: boolean; error?: string; dataFolder: string }
+
 export type FeedState = "connecting" | "live" | "reconnecting";
 export interface FeedStatus { conversationId: string; state: FeedState }
 
@@ -95,6 +98,11 @@ export interface DesktopApi {
   pairPhone(): Promise<PairingView>;
   revokePhone(deviceId: string): Promise<PhoneState>;
   cancelPairing(deviceId: string): Promise<void>;
+  status(): Promise<HostStatus>;
+  restartHost(): Promise<HostStatus>;
+  openDataFolder(): Promise<void>;
+  /** Copies a redacted report for a bug report to the clipboard, and returns it to show. */
+  copyDiagnostics(): Promise<string>;
   onEvent(listener: (event: StreamEvent) => void): () => void;
   onStatus(listener: (status: FeedStatus) => void): () => void;
   ready(): void;
@@ -133,7 +141,11 @@ export const channels = {
   pairPhone: "opendual:pair-phone",
   revokePhone: "opendual:revoke-phone",
   cancelPairing: "opendual:cancel-pairing",
+  status: "opendual:status",
+  restartHost: "opendual:restart-host",
+  openDataFolder: "opendual:open-data-folder",
+  copyDiagnostics: "opendual:copy-diagnostics",
   event: "opendual:event",
-  status: "opendual:feed-status",
+  feedStatus: "opendual:feed-status",
   ready: "opendual:ready",
 } as const;

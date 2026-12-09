@@ -42,6 +42,12 @@
 
 ## Quick start
 
+### Download for Windows
+
+Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and run it. On first run, OpenDual asks for your name and time zone and helps you connect a model. It then walks you through a first task that shows how approvals work. You won't need a terminal. [Install OpenDual on Windows](docs/install.md) covers updates, uninstalling, where your data lives and how to report a problem. The first beta installer is not published yet. Until it is, run OpenDual from source.
+
+### From source
+
 You need [Node.js](https://nodejs.org) 24 or later and [pnpm](https://pnpm.io).
 
 ```sh
@@ -50,17 +56,17 @@ cd OpenDual
 pnpm install --frozen-lockfile
 ```
 
-### Desktop app (Windows)
+#### Desktop app (Windows)
 
 ```sh
 pnpm desktop
 ```
 
-Open **Settings**, pick a provider and model, and save its API key, or choose **Codex** to use your ChatGPT plan. Then ask "What time is it?" or "Save a note to follow up tomorrow" and approve the write.
+First-run setup asks who you are and which model to use. It looks for Codex if you have a ChatGPT plan, and it tests an API key or a local model before you continue. Then try saving a note and approve the write. If something goes wrong later, open **Settings → Status**.
 
 To build an installer, run `pnpm desktop:package`. It writes `apps/desktop/dist/installer/OpenDual-Setup-<version>-x64.exe`.
 
-### Terminal
+#### Terminal
 
 Set `ANTHROPIC_API_KEY` (or see [Choose your model](#choose-your-model)), start the host, and chat from a second terminal:
 
@@ -71,7 +77,7 @@ pnpm chat     # terminal 2: the chat client
 
 For a single terminal, run `pnpm chat --direct`. Conversations, notes and run logs stay in `.opendual/`.
 
-### Phone
+#### Phone
 
 In the desktop app, open **Settings → Phone**, turn phone access on and choose **Pair a phone**. Run `pnpm mobile` to start the Android app with Expo, then scan the code. The phone and the computer must be on the same network.
 

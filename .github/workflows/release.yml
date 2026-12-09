@@ -1,0 +1,76 @@
+name: Release
+
+# A pushed v* tag builds the Windows installer into a draft release. An owner reviews the draft and publishes it.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  # The checks run without the signing secrets or write access.
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - name: Check the tag matches the app version and has notes
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+          if ($env:TAG -ne "v$version") { throw "Tag $env:TAG does not match apps/desktop/package.json version $version." }
+          if (-not (Test-Path "docs/releases/$env:TAG.md")) { throw "Write docs/releases/$env:TAG.md first." }
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+
+  windows:
+    needs: verify
+    runs-on: windows-latest
+    # Keep the signing certificate in this environment's secrets, with required reviewers and a v* tag rule.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - name: Build the installer
+        shell: pwsh
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          pnpm --filter @opendual/desktop build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Signing needs electron-builder to edit the executable, which it skips by default for unsigned local builds.
+          $sign = if ($env:CSC_LINK) { "-c.win.signAndEditExecutable=true" } else { "-c.win.signAndEditExecutable=false" }
+          pnpm --filter @opendual/desktop exec electron-builder --win nsis --publish never $sign
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $installer = Get-ChildItem apps/desktop/dist/installer/OpenDual-Setup-*.exe | Select-Object -First 1
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($installer.Name)" | Out-File -Encoding ascii "$($installer.FullName).sha256"
+          Copy-Item "docs/releases/$env:TAG.md" notes.md
+          Add-Content notes.md "`n**SHA-256** ``$($installer.Name)``: ``$hash``"
+          gh release create $env:TAG --draft --verify-tag --title "OpenDual $env:TAG" --notes-file notes.md $installer.FullName "$($installer.FullName).sha256"
