@@ -111,7 +111,7 @@ export function App({ api }: { api: DesktopApi }) {
     });
     observer.observe(box);
     return () => observer.disconnect();
-  }, []);
+  }, [setup]); // setup replaces the transcript, so a new one is observed after it
 
   const current = thread.id === selected ? thread : emptyThread(selected);
   const selectedTitle = conversations.find(({ id }) => id === selected)?.title;
@@ -202,6 +202,7 @@ export function App({ api }: { api: DesktopApi }) {
   if (setup) {
     return <Setup api={api} initial={setup} finish={(saved, draft) => {
       setSetup(undefined);
+      retry((count) => count + 1); // the provider may have changed, and the Codex workspace bar with it
       if (!draft) return;
       select(null);
       setDrafts((items) => ({ ...items, new: draft }));
