@@ -178,6 +178,8 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     try {
       if (provider === "codex" || unaddressed) return;
       setCredential(await api.saveKey(provider, value, settings?.baseUrl));
+      tests.current += 1;
+      setCheck(undefined);
       setKey("");
       if (!settings) {
         const loaded = await api.settings();
