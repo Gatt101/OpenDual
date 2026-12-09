@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +19,15 @@ import { Supervisor } from "./supervisor.ts";
 
 const smoke = process.argv.includes("--smoke-test");
 // --fresh opens a throwaway data folder, to see first-run setup without touching the real one.
-const smokeDir = smoke || process.argv.includes("--fresh") ? mkdtempSync(join(tmpdir(), "opendual-desktop-temp-")) : undefined;
+const temporary = smoke || process.argv.includes("--fresh");
+// Windows can keep files locked past quit, so folders a day old from earlier runs are removed here instead.
+if (temporary) {
+  for (const name of readdirSync(tmpdir()).filter((entry) => entry.startsWith("opendual-desktop-temp-"))) {
+    const path = join(tmpdir(), name);
+    try { if (Date.now() - statSync(path).mtimeMs > 86_400_000) rmSync(path, { recursive: true, force: true }); } catch { /* still in use */ }
+  }
+}
+const smokeDir = temporary ? mkdtempSync(join(tmpdir(), "opendual-desktop-temp-")) : undefined;
 if (smokeDir) app.setPath("userData", smokeDir);
 app.setAppUserModelId("si.opendual.desktop");
 const mainFile = join(__dirname, "../renderer/index.html");
@@ -180,6 +188,6 @@ if (smoke || app.requestSingleInstanceLock()) {
 }
 if (smokeDir) {
   app.on("quit", () => {
-    try { rmSync(smokeDir, { recursive: true, force: true }); } catch { /* Chromium may still be releasing temporary files. */ }
+    try { rmSync(smokeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch { /* Chromium may still be releasing temporary files. */ }
   });
 }
