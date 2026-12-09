@@ -18,7 +18,8 @@ import { desktopSmoke } from "./smoke.ts";
 import { Supervisor } from "./supervisor.ts";
 
 const smoke = process.argv.includes("--smoke-test");
-const smokeDir = smoke ? mkdtempSync(join(tmpdir(), "opendual-desktop-smoke-")) : undefined;
+// --fresh opens a throwaway data folder, to see first-run setup without touching the real one.
+const smokeDir = smoke || process.argv.includes("--fresh") ? mkdtempSync(join(tmpdir(), "opendual-desktop-temp-")) : undefined;
 if (smokeDir) app.setPath("userData", smokeDir);
 app.setAppUserModelId("si.opendual.desktop");
 const mainFile = join(__dirname, "../renderer/index.html");
