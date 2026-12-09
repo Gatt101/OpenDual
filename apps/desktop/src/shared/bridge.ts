@@ -1,9 +1,12 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
-import type { AppConnection, AppInfo } from "@opendual/tools/apps";
+import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
 export type { ConversationState } from "@opendual/protocol/companion";
-export type { AppConnection, AppInfo } from "@opendual/tools/apps";
+export type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
+
+/** An app tool with the class it runs under: the owner's when `chosen`, else the one Composio suggests. */
+export interface AppToolSetting extends AppTool { class: AppToolClass; chosen: boolean }
 
 export interface CredentialState {
   source: "stored" | "environment" | "missing";
@@ -82,6 +85,8 @@ export interface DesktopApi {
   searchApps(query: string): Promise<AppInfo[]>;
   connectApp(slug: string): Promise<void>;
   disconnectApp(id: string): Promise<AppsState>;
+  appTools(app: string): Promise<AppToolSetting[]>;
+  setAppToolClass(slug: string, toolClass: AppToolClass | null): Promise<void>;
   mcpServers(): Promise<McpServerInfo[]>;
   addMcpServer(input: McpServerInput): Promise<{ servers: McpServerInfo[]; tools: number }>;
   removeMcpServer(name: string): Promise<McpServerInfo[]>;
@@ -118,6 +123,8 @@ export const channels = {
   searchApps: "opendual:search-apps",
   connectApp: "opendual:connect-app",
   disconnectApp: "opendual:disconnect-app",
+  appTools: "opendual:app-tools",
+  setAppToolClass: "opendual:set-app-tool-class",
   mcpServers: "opendual:mcp-servers",
   addMcpServer: "opendual:add-mcp-server",
   removeMcpServer: "opendual:remove-mcp-server",

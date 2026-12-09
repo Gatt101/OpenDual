@@ -5,12 +5,12 @@ import {
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
-import { connectApp, disconnectApp, listConnections, searchApps } from "@opendual/tools/apps";
+import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
-import type { AppsState } from "../shared/bridge.ts";
+import type { AppsState, AppToolSetting } from "../shared/bridge.ts";
 import { webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
-import { addServer, listServers, removeServer } from "./tools-config.ts";
+import { addServer, appToolClasses, listServers, removeServer, setAppToolClass } from "./tools-config.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
@@ -111,6 +111,18 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     async disconnectApp(id: unknown) {
       await disconnectApp(await composioKey(), z.string().parse(id));
       return apps();
+    },
+    /** One connected app's tools, each with the class it runs under. */
+    async appTools(app: unknown): Promise<AppToolSetting[]> {
+      const key = await composioKey();
+      const [tools, chosen] = await Promise.all([listAppTools(key, z.string().parse(app)), appToolClasses(supervisor.dataDirectory)]);
+      return tools.map((tool) => Object.hasOwn(chosen, tool.slug)
+        ? { ...tool, class: chosen[tool.slug]!, chosen: true }
+        : { ...tool, class: tool.readOnly ? "read" : "external", chosen: false });
+    },
+    /** Sets (or clears, with null) the owner's class for an app tool. The host restarts to use it. */
+    async setAppToolClass(slug: unknown, toolClass: unknown) {
+      await updateHost(() => setAppToolClass(supervisor.dataDirectory, slug, toolClass));
     },
     /** Saves or removes the Composio key. The host restarts so the Dual gets (or loses) the apps tools. */
     async saveAppsKey(input: unknown) {

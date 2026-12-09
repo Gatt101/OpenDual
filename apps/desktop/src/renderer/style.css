@@ -323,6 +323,12 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .app-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .app-card { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 10px 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .app-card-on { border-color: color-mix(in srgb, var(--live) 35%, transparent); }
+.app-card-open { flex-wrap: wrap; grid-column: 1 / -1; }
+.app-actions { display: flex; gap: 4px; margin-left: auto; }
+.app-tools { display: grid; gap: 8px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line); }
+.app-tool-list { display: grid; gap: 6px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.app-tool-list li { display: flex; align-items: center; gap: 12px; }
+.app-tool-list select { flex: none; max-width: 45%; }
 .app-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--raised); color: var(--text-2); }
 .app-icon svg { width: 16px; height: 16px; stroke-width: 1.5; }
 .app-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }

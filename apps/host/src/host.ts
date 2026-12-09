@@ -10,6 +10,7 @@ import { DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
+import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   settingsSchema, workspaceAccessSchema,
@@ -26,6 +27,7 @@ import { runManager } from "./run-manager.ts";
 import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
+import { WATCH_EVERY_MS, watchApps, type RunAppTool } from "./watching.ts";
 
 export interface HostOptions {
   dataDir: string;
@@ -39,6 +41,8 @@ export interface HostOptions {
   mcpToken?: McpTokenResolver;
   initialSettings?: SettingsInput;
   scheduleClock?: SchedulerClock;
+  /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
+  runAppTool?: RunAppTool;
   /** Replaces finding the owner's Codex, and the folder a writing Codex run may change (tests). */
   codex?: { command?: CodexCommand; workspace?: string; env?: NodeJS.ProcessEnv };
 }
@@ -404,6 +408,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         const updated = await readJson(request, settingsSchema);
         store.saveSettings(updated);
         indexer.kick();
+        void watches.check();
         return respond(response, 200, updated);
       }
     }
@@ -434,6 +439,13 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
   });
 
+  const composioKey = process.env.COMPOSIO_API_KEY || undefined;
+  const watches = watchApps({
+    store, settings, submit: (trigger) => manager.submit(trigger),
+    runTool: options.runAppTool ?? (composioKey ? (slug, args) => runAppTool(composioKey, slug, args) : undefined),
+    now: () => options.scheduleClock.now(), redact: options.redactProviderError ?? secretRedactor(process.env),
+  });
+  let watchTimer: ReturnType<typeof setInterval> | undefined;
   let stopScheduler: () => void;
   try {
     const listening = once(server, "listening");
@@ -445,6 +457,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     manager.start();
     indexer.kick();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued));
+    watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
+    watchTimer.unref();
+    void watches.check();
   } catch (error) {
     server.close();
     server.closeAllConnections();
@@ -458,13 +473,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     url: `http://${LOOPBACK}:${port}`,
     close: () => closing ??= (async () => {
       stopScheduler();
+      clearInterval(watchTimer);
       indexer.close();
       const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
       for (const client of wsServer.clients) client.terminate();
       server.closeAllConnections();
       wsServer.close();
       try {
-        await Promise.all([stopped, manager.close()]);
+        await Promise.all([stopped, manager.close(), watches.stop()]);
       } finally {
         await release();
       }

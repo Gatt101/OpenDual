@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Tool } from "@opendual/core/tools";
 import { actionClassSchema } from "@opendual/protocol";
 import { z } from "zod";
-import { APP_TOOL_CLASSES, appsServer } from "./apps.ts";
+import { APP_RUNNER, APP_TOOL_CLASSES, appToolClassifier, appToolClassSchema, appsServer } from "./apps.ts";
 import { httpTransport, McpClient, mcpTools, stdioTransport, type McpTransport } from "./mcp.ts";
 import { shellTool } from "./shell.ts";
 import { webFetchTool } from "./web.ts";
@@ -50,6 +50,8 @@ export const toolsConfigSchema = z.strictObject({
   servers: z.record(z.string(), serverSchema)
     .refine((servers) => Object.keys(servers).every((name) => SERVER_NAME.test(name)), "Server names use letters, digits and -, at most 32.")
     .default({}),
+  /** Connected apps: the owner's class for an app tool, by its Composio slug, over the one Composio suggests. */
+  apps: z.strictObject({ tools: z.record(z.string().regex(/^[A-Z0-9_]{1,128}$/), appToolClassSchema).default({}) }).optional(),
 });
 
 export type ToolsConfig = z.infer<typeof toolsConfigSchema>;
@@ -128,7 +130,7 @@ export async function loadTools(dataDir: string, options: {
   const problems: string[] = [];
   const signal = AbortSignal.timeout(options.connectTimeoutMs ?? 15_000);
 
-  const sources: [string, () => Promise<McpTransport>, Pick<z.infer<typeof serverSchema>, "class" | "tools">][] =
+  const sources: [string, () => Promise<McpTransport>, Pick<z.infer<typeof serverSchema>, "class" | "tools">, ((tool: Tool) => void)?][] =
     Object.entries(config.servers).map(([name, settings]) => {
       const { url, encryptedToken } = settings;
       return [name, async () => configuredMcpTransport(dataDir, settings,
@@ -136,16 +138,20 @@ export async function loadTools(dataDir: string, options: {
     });
   const composioKey = options.composioKey;
   if (composioKey && !Object.hasOwn(config.servers, "apps")) {
-    sources.push(["apps", async () => httpTransport(await appsServer(composioKey)), { tools: APP_TOOL_CLASSES }]);
+    const classify = appToolClassifier(composioKey, config.apps?.tools ?? {});
+    sources.push(["apps", async () => httpTransport(await appsServer(composioKey)), { tools: APP_TOOL_CLASSES }, (tool) => {
+      if (tool.name === `apps__${APP_RUNNER}`) tool.classify = classify;
+    }]);
   }
 
-  const servers = await Promise.all(sources.map(async ([server, open, settings]) => {
+  const servers = await Promise.all(sources.map(async ([server, open, settings, adjust]) => {
     let client: McpClient | undefined;
     try {
       client = await McpClient.connect(await open(), signal);
       const found = await mcpTools(client, { server, actionClass: settings.class, toolClasses: settings.tools }, signal);
       clients.push(client);
       problems.push(...found.problems);
+      if (adjust) found.tools.forEach(adjust);
       return found.tools;
     } catch (error) {
       // A server that connected but could not list its tools is not used, so it should not keep running.

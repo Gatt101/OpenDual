@@ -283,17 +283,21 @@ export class Orchestrator {
         controller.abort();
       }
     };
-    const handedOff = run.origin.type === "hand_off";
+    // Work nobody asked for in this conversation (a hand-off, or an app event that carries someone else's text) asks
+    // the owner before anything beyond a read, so it needs a runner that can ask.
+    const unasked = run.origin.type === "hand_off" || run.origin.type === "connector";
     let settings: Settings;
     try {
       const chosen = this.options.settings();
-      settings = handedOff ? { ...chosen, policy: handOffPolicy(chosen.policy) } : chosen;
+      settings = unasked ? { ...chosen, policy: handOffPolicy(chosen.policy) } : chosen;
     } catch {
       this.finish(run, "host_error", "The host could not complete this run.");
       return;
     }
-    if (handedOff && settings.provider === "codex") {
-      this.finish(run, "provider_unavailable", "Handed-off work needs an API model provider, because it must ask before acting; Codex cannot ask.");
+    if (unasked && settings.provider === "codex") {
+      this.finish(run, "provider_unavailable", run.origin.type === "hand_off"
+        ? "Handed-off work needs an API model provider, because it must ask before acting; Codex cannot ask."
+        : "Work started by an app event needs an API model provider, because it must ask before acting; Codex cannot ask.");
       return;
     }
     let result: RunResult;

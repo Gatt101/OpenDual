@@ -13,6 +13,11 @@ export interface Tool<I = unknown> {
   input: z.ZodType<I>;
   /** The schema sent to the model, when it comes from elsewhere (an MCP server). `input` still validates every call. */
   inputSchema?: ToolSpec["input_schema"];
+  /**
+   * The class of one call, when it depends on the input: a tool that runs other tools (an app router, say) is a read
+   * for some calls and sends something for others. `actionClass` is used when this is absent or fails.
+   */
+  classify?(input: I, context: ToolContext): ActionClass | Promise<ActionClass>;
   /** Ask the owner before every call, whatever the policy says for the class. A `deny` still wins. */
   alwaysAsk?: boolean;
   run(input: I, context: ToolContext): Promise<string> | string;
