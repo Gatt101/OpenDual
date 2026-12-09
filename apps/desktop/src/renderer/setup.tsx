@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { BellRing, NotebookPen } from "lucide-react";
 import type { CodexStatus, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
-import { checkConnection, codexNextStep, isLocal, presetOf, presets, type Check } from "./model-setup.ts";
+import { checkConnection, codexNextStep, isLocal, presetOf, presets, type Check } from "../shared/model-setup.ts";
 
 type Step = "profile" | "model" | "first";
 const STEP_KEY = "opendual.setup";

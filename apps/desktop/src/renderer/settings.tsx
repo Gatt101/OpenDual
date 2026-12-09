@@ -1,21 +1,23 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Blocks, Cpu, Monitor, Moon, Palette, Plug, ShieldCheck, Smartphone, Sun, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, Monitor, Moon, Palette, Plug, ShieldCheck, Smartphone, Sun, X, type LucideIcon } from "lucide-react";
 import type { ActionClass, CodexStatus, Decision, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
 import { words } from "./approval.tsx";
 import { McpSection } from "./mcp.tsx";
-import { checkConnection, codexNextStep, presetOf, presets, type Check } from "./model-setup.ts";
+import { checkConnection, codexNextStep, presetOf, presets, type Check } from "../shared/model-setup.ts";
 import { PhoneSection } from "./phone.tsx";
+import { StatusSection } from "./status.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-type Tab = "model" | "approvals" | "apps" | "mcp" | "phone" | "appearance";
+type Tab = "model" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
 const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "model", label: "Model", icon: Cpu },
   { id: "approvals", label: "Approvals", icon: ShieldCheck },
   { id: "apps", label: "Apps", icon: Blocks },
   { id: "mcp", label: "MCP servers", icon: Plug },
   { id: "phone", label: "Phone", icon: Smartphone },
+  { id: "status", label: "Status", icon: Activity },
   { id: "appearance", label: "Appearance", icon: Palette },
 ];
 const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
@@ -210,6 +212,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
         </>}
         {tab === "mcp" && <McpSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} />}
+        {tab === "status" && <StatusSection api={api} />}
         {saves && (settings ? (
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>
             {tab === "model" && <fieldset disabled={busy}>

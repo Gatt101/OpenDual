@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { checkConnection, codexNextStep, presetOf } from "../src/renderer/model-setup.ts";
+import { checkConnection, codexNextStep, presetOf } from "../src/shared/model-setup.ts";
 
 const ollama = { provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "llama3.2" } as const;
 

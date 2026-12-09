@@ -384,3 +384,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .setup-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; }
 .first-tip { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text-2); font-size: 13px; }
 .first-tip p { margin: 6px 0; flex: 1; line-height: 1.5; }
+
+.status-actions { display: flex; align-items: center; gap: 12px; margin: 12px 0 8px; }
+.status-list { list-style: none; padding: 0; margin: 8px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.status-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 12px; font-size: 13px; }
+.status-list li + li { border-top: 1px solid var(--line); }
+.status-report { max-height: 200px; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; }

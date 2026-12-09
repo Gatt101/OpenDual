@@ -64,7 +64,7 @@ export class Feed {
 
   private status(selection: Selection, state: FeedState): void {
     if (this.current === selection && !this.destination.isDestroyed()) {
-      this.destination.send(channels.status, { conversationId: selection.id, state });
+      this.destination.send(channels.feedStatus, { conversationId: selection.id, state });
     }
   }
 }

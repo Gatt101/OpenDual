@@ -1,15 +1,16 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
 import { deviceIdSchema } from "@opendual/secure-channel";
 import { z } from "zod";
-import { channels } from "../shared/bridge.ts";
+import { channels, type HostStatus } from "../shared/bridge.ts";
 import { webLink } from "../shared/web-link.ts";
 import { Credentials } from "./credentials.ts";
+import { diagnosticsReport } from "./diagnostics.ts";
 import { Feed } from "./feed.ts";
 import { PhoneAccess } from "./phone.ts";
 import { hostService } from "./service.ts";
@@ -50,6 +51,30 @@ async function start() {
   const phone = new PhoneAccess(join(data, "phone-access.json"), join(__dirname, "companion.cjs"), join(data, "companion-data"), host, smoke);
   const feed = new Feed(host, window.webContents);
   const service = hostService(host, credentials, (url) => shell.openExternal(url));
+  const status = async (): Promise<HostStatus> => {
+    const base = { version: app.getVersion(), dataFolder: data };
+    try {
+      await host.client();
+      return { ...base, running: true };
+    } catch (error) {
+      return { ...base, running: false, error: error instanceof Error ? error.message : "The local host could not start." };
+    }
+  };
+  const diagnostics = async () => {
+    const current = await status();
+    const settings = current.running ? await service.settings().catch(() => undefined) : undefined;
+    const [credential, apps, phoneState] = await Promise.all([
+      settings && settings.provider !== "codex" ? service.credential(settings.provider, settings.baseUrl).catch(() => undefined) : undefined,
+      service.apps().catch(() => undefined),
+      phone.state().catch(() => undefined),
+    ]);
+    const report = diagnosticsReport({
+      version: current.version, versions: process.versions, os: `${process.platform} ${release()} ${process.arch}`, home: homedir(),
+      host: current, settings, credential, apps, phone: phoneState,
+    });
+    clipboard.writeText(report);
+    return report;
+  };
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) =>
     !window.isDestroyed() && event.sender === window.webContents
     && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === mainUrl;
@@ -81,6 +106,10 @@ async function start() {
     [channels.pairPhone]: () => phone.pair(),
     [channels.revokePhone]: (deviceId) => phone.revoke(deviceIdSchema.parse(deviceId)),
     [channels.cancelPairing]: (deviceId) => phone.cancelPairing(deviceIdSchema.parse(deviceId)),
+    [channels.status]: status,
+    [channels.restartHost]: async () => { await host.restart().catch(() => {}); return status(); },
+    [channels.openDataFolder]: async () => { if (await shell.openPath(data)) throw new Error("The data folder could not be opened."); },
+    [channels.copyDiagnostics]: diagnostics,
   };
   for (const [channel, handle] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
