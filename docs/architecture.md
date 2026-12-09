@@ -104,9 +104,10 @@ flowchart TB
 ### Where the current design falls short of the target
 
 - **Two lanes, no preemption.** Each conversation has a normal lane and a real-time lane, one run at a time in each. Owner speech takes the real-time lane, so a live reply never waits behind a long run. A live reply is not yet cut off when someone speaks.
-- **Runs start from three sources:** an owner message or speech, a scheduled routine, and a hand-off from a live turn. Meeting, connector and watcher triggers arrive with the work that needs them.
+- **Runs start from four sources:** an owner message or speech, a scheduled routine, a hand-off from a live turn, and a new email from the Gmail watch. Meeting and proactive watcher triggers arrive with the work that needs them.
+- **App events are polled, not pushed.** Composio delivers app events only to a public webhook, and the host listens on loopback, so the host checks Gmail and Google Calendar every five minutes. Only those two apps are watched, and all calendar meetings share one conversation, so its prep cache holds the next meeting only.
 - **Meeting events are not handled yet.** The [presence API](presence-api.md) defines them. The real-time lane and the approval gate on hand-offs exist, but meeting turns reach them only with the Claude Meet integration.
-- **Meetings are prepared only when the owner schedules them.** A meeting the owner (or the assistant, with approval) schedules is prepared 15 minutes before it starts, and live turns in its conversation read that cache. Calendar events will schedule prep once connectors exist, and meeting transcripts and documents are not indexed yet.
+- **Meetings are prepared only when the owner schedules them.** A meeting the owner (or the assistant, with approval) schedules is prepared 15 minutes before it starts, and live turns in its conversation read that cache. With the calendar watch on, meetings on Google Calendar are prepared the same way. Meeting transcripts and documents are not indexed yet.
 
 ---
 
@@ -236,6 +237,8 @@ Any trigger can start a run: a presence event, a schedule, a hand-off, and later
 - **Official MCP servers** are preferred where an app publishes its own, because there is no middleman.
 - **Self-hosted option:** if keeping app sign-ins and tokens on the owner's machine becomes important, Nango (open source, self-hostable) is the candidate.
 - **Trade-off:** Composio is a hosted service, so data from connected apps passes through it. That is acceptable for breadth now, and is revisited when privacy is the priority.
+- **Classes per app tool:** one Composio tool runs every app tool, so each call is classed by the app tools it runs: the owner's class from Settings, else read for a tool Composio marks read-only, else external. Reading mail runs without asking; sending, creating and deleting ask first.
+- **Watches:** the host checks connected apps itself, outside any model run. A new email starts a run whose request frames the senders' words as data. Like a hand-off, that run asks before anything beyond a read and is refused under Codex. An upcoming meeting gets meeting prep.
 
 ### Proactive engine (to be designed)
 
