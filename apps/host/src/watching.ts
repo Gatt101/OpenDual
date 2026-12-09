@@ -15,6 +15,13 @@ const DAY_MS = 86_400_000;
 const SEEN_LIMIT = 500;
 /** New emails put in front of one run; the rest wait for the next check. */
 const EMAILS_PER_RUN = 10;
+/** Runs new email may start in a day, since any sender can make the host spend model calls and raise approvals. */
+export const EMAIL_RUNS_PER_DAY = 20;
+/**
+ * Emails one check reads, newest first. ponytail: more new mail than this between two checks is never seen; page
+ * through Gmail's history instead if that happens.
+ */
+const EMAILS_PER_CHECK = 50;
 
 export type RunAppTool = (slug: string, args: Record<string, unknown>) => Promise<unknown>;
 
@@ -86,8 +93,8 @@ export function newEmailRequest(emails: readonly Email[]): string {
 
 type WatchKind = "email" | "calendar";
 
-/** The email watch's state: when it was turned on, and the emails it already put in front of a run. */
-interface EmailState { since: number; seen: string[] }
+/** The email watch's state: when it was turned on, the emails it already put in front of a run, and its runs. */
+interface EmailState { since: number; seen: string[]; lastRun?: string; runs?: number[] }
 /** The calendar watch's state: its conversation, and the routine prepared for each meeting. */
 interface CalendarState { conversationId: string; meetings: Record<string, { routineId: string; startsAt: number }> }
 
@@ -139,8 +146,14 @@ export function watchApps(options: WatchOptions) {
     const state = store.watches.get("email");
     // Only mail that arrives after the watch is turned on counts, so turning it on does not flood the owner.
     if (!state) return store.watches.save("email", { since: at, seen: [] });
+    // One run at a time, and a few a day: new mail waits while the last run is still going or asking.
+    const last = state.lastRun === undefined ? undefined : store.getRun(state.lastRun);
+    const runs = (state.runs ?? []).filter((time) => time > at - DAY_MS);
+    if ((last && last.status !== "finished") || runs.length >= EMAIL_RUNS_PER_DAY) return;
     const after = Math.floor(Math.max(state.since, at - 2 * DAY_MS) / 1000);
-    const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", { query: `in:inbox after:${after}`, max_results: 25, verbose: false }));
+    const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", {
+      query: `in:inbox category:primary after:${after}`, max_results: EMAILS_PER_CHECK, verbose: false,
+    }));
     if (!emails) throw new Error("Gmail answered in a shape OpenDual does not know.");
     const known = new Set(state.seen);
     const fresh = emails.filter(({ id }) => !known.has(id)).slice(0, EMAILS_PER_RUN);
@@ -150,7 +163,11 @@ export function watchApps(options: WatchOptions) {
     store.createConversation({ id: conversationId, title: "New email", createdAt: at });
     // Remembered only once a run is queued, so emails a full queue turned away are offered again next time.
     const run = options.submit({ conversationId, origin: { type: "connector", app: "gmail", event: "new_email" }, text: newEmailRequest(fresh) });
-    if (run) store.watches.save("email", { ...state, seen: [...fresh.map(({ id }) => id), ...state.seen].slice(0, SEEN_LIMIT) });
+    if (run) {
+      store.watches.save("email", {
+        since: state.since, seen: [...fresh.map(({ id }) => id), ...state.seen].slice(0, SEEN_LIMIT), lastRun: run.id, runs: [...runs, at],
+      });
+    }
   }
 
   async function checkCalendar(runTool: RunAppTool): Promise<void> {
