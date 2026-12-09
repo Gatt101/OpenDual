@@ -109,6 +109,11 @@ export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
 const baseUrlSchema = z.url({ protocol: /^https?$/ }).max(2048)
   .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.");
 
+/** An IANA time zone this runtime knows, such as Europe/Ljubljana. */
+export const timeZoneSchema = z.string().trim().min(1).max(100).refine((zone) => {
+  try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; }
+}, "Unknown time zone.");
+
 export const settingsSchema = z.strictObject({
   // Settings saved before providers could be chosen have no provider: they keep Claude.
   provider: z.enum(providerKinds).default("anthropic"),
@@ -136,6 +141,10 @@ export const settingsSchema = z.strictObject({
    * calendar in the next day gets meeting prep. Off unless turned on.
    */
   watches: z.strictObject({ email: z.boolean().optional(), calendar: z.boolean().optional() }).optional(),
+  /** Who the assistant works for, told to the model with every run. */
+  owner: z.strictObject({ name: z.string().trim().min(1).max(80).regex(/^\P{Cc}+$/u, "Use one line."), timeZone: timeZoneSchema }).optional(),
+  /** False while first-run setup is unfinished. Settings saved before setup existed count as set up. */
+  setupDone: z.boolean().optional(),
 });
 
 export const conversationsSchema = z.array(conversationSchema);

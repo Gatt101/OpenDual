@@ -21,7 +21,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { DEMO_SYSTEM, demoTools } from "./demo.ts";
-import { memoryIndexer, memoryTools, withOwnerProfile, type Embedder } from "./memory.ts";
+import { memoryIndexer, memoryTools, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
 import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
@@ -173,7 +173,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const auth = Buffer.from(`Bearer ${token}`);
   // Read only when nothing is saved, so a bad environment cannot stop a host that has saved settings.
   let defaults = options.initialSettings;
-  const settings = () => settingsSchema.parse(store.getSettings() ?? (defaults ??= environmentSettings()));
+  // Settings saved before first-run setup existed belong to an owner who is already set up.
+  const settings = () => {
+    const saved = store.getSettings();
+    return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: false });
+  };
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
@@ -181,7 +185,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const codexCommand = async () => (codexFound ??= await findCodex());
   const manager = runManager({
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
-    store, settings, system: () => withOwnerProfile(options.system ?? DEMO_SYSTEM, options.dataDir), tools: options.tools,
+    store, settings, system: () => withOwnerProfile(withOwner(options.system ?? DEMO_SYSTEM, settings().owner), options.dataDir), tools: options.tools,
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {

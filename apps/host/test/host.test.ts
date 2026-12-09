@@ -597,6 +597,25 @@ it("skips cron occurrences while the routine's last run is still unfinished", as
   await stream.until(finished(first!.id));
 });
 
+it("asks a new owner for setup, tells the model who they are, and treats older saved settings as set up", async () => {
+  const provider = scriptedProvider([say("Hi.")]);
+  const app = await fixture({ provider, system: "Base prompt" });
+  const fresh = await app.json("/v1/settings", settingsSchema);
+  expect(fresh.setupDone).toBe(false);
+  const bad = await app.raw("/v1/settings", "PUT", { ...fresh, owner: { name: "Ana", timeZone: "Mars/Olympus" } });
+  expect(bad.status).toBe(400);
+  await app.json("/v1/settings", settingsSchema, "PUT", { ...fresh, owner: { name: "Ana", timeZone: "Europe/Ljubljana" } });
+  expect(await app.json("/v1/settings", settingsSchema)).toMatchObject({ setupDone: false, owner: { name: "Ana" } });
+  const conversation = await app.create();
+  const run = await app.send(conversation.id, "Hello");
+  await app.stream(conversation.id).until(finished(run.id));
+  expect(provider.requests[0]?.system).toBe("Base prompt\n\nThe owner is Ana. Their time zone is Europe/Ljubljana.");
+
+  const { setupDone: _, ...older } = fresh;
+  await app.json("/v1/settings", settingsSchema, "PUT", older);
+  expect((await app.json("/v1/settings", settingsSchema)).setupDone).toBe(true);
+});
+
 it("keeps Settings readable when the environment's provider settings are invalid", async () => {
   vi.stubEnv("OPENDUAL_PROVIDER", "openai-compatible");
   vi.stubEnv("OPENDUAL_MODEL", "");

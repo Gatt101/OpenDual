@@ -5,7 +5,7 @@ import { untilAborted } from "@opendual/core/guards";
 import { defineTool } from "@opendual/core/tools";
 import type { HistoryRequest } from "@opendual/core/loop";
 import { ProviderError, type CompactionBlock, type MessageParam, type Provider, type TurnRequest } from "@opendual/core/types";
-import { meetingSchema, type Meeting } from "@opendual/protocol";
+import { meetingSchema, type Meeting, type Settings } from "@opendual/protocol";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
 
@@ -387,6 +387,11 @@ export function memoryTools(store: MemoryStore, embedder?: () => Embedder | unde
       },
     }),
   ];
+}
+
+/** The owner's name and time zone from Settings, ahead of the profile. */
+export function withOwner(system: string, owner: Settings["owner"]): string {
+  return owner ? `${system}\n\nThe owner is ${owner.name}. Their time zone is ${owner.timeZone}.` : system;
 }
 
 /** Read only the owner's regular profile file, including when an editor replaces it while the host runs. */
