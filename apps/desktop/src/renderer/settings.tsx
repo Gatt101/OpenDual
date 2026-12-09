@@ -5,7 +5,7 @@ import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
 import { words } from "./approval.tsx";
 import { McpSection } from "./mcp.tsx";
-import { checkConnection, codexNextStep, presetOf, presets, type Check } from "../shared/model-setup.ts";
+import { checkConnection, codexNextStep, errorText, presetOf, presets, zones, type Check } from "../shared/model-setup.ts";
 import { PhoneSection } from "./phone.tsx";
 import { StatusSection } from "./status.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
@@ -47,6 +47,8 @@ const classes: Record<ActionClass, string> = { read: "Reading", write: "Writing"
 const classNames = Object.keys(classes) as ActionClass[];
 const decisions: Decision[] = ["allow", "ask", "deny"];
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
+const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fastModels = useId();
@@ -116,14 +118,17 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     void api.codexStatus().then((value) => { if (current) setCodex(value); }).catch(() => { if (current) setCodex({ found: false, signedIn: null }); });
     return () => { current = false; };
   }, [api, provider, codexChecks]);
-  useEffect(() => setCheck(undefined), [provider, baseUrl, settings?.model, keyState]);
+  /** Bumped when the tested choice changes, so a late result is ignored. */
+  const tests = useRef(0);
+  useEffect(() => { tests.current += 1; setCheck(undefined); }, [provider, baseUrl, settings?.model, keyState]);
 
   async function testConnection() {
     if (!settings) return;
+    const tested = ++tests.current;
     setCheck({ ok: false, text: "Testing…", testing: true });
     const outcome = await api.models(settings.provider, settings.baseUrl).then((models) => ({ models }),
-      (error: unknown) => ({ error: error instanceof Error ? error.message : "Could not reach the provider." }));
-    setCheck(checkConnection(settings, outcome));
+      (error: unknown) => ({ error: errorText(error, "Could not reach the provider.") }));
+    if (tested === tests.current) setCheck(checkConnection(settings, outcome));
   }
 
   async function submit(event: FormEvent) {
@@ -132,11 +137,12 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     setBusy(true);
     setFeedback(undefined);
     try {
-      const { fastModel: input, embeddings: memory, ...rest } = settings;
+      const { fastModel: input, embeddings: memory, owner: you, ...rest } = settings;
+      const owner = you?.name.trim() ? { ...you, name: you.name.trim() } : undefined;
       const fastModel = settings.provider === "codex" ? undefined : input?.trim();
       // An empty embeddings model turns search by meaning off.
       const embeddings = memory?.model.trim() ? { ...memory, model: memory.model.trim() } : undefined;
-      const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }) });
+      const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
       setSettings(next);
       setSaved(next);
       setFeedback({ text: "Settings saved." });
@@ -215,6 +221,18 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
         {tab === "status" && <StatusSection api={api} />}
         {saves && (settings ? (
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>
+            {tab === "model" && <fieldset disabled={busy}>
+              <legend>About you</legend>
+              <p className="settings-note">OpenDual tells the model your name and time zone with every request.</p>
+              <div className="settings-grid">
+                <label>Your name<input maxLength={80} value={settings.owner?.name ?? ""}
+                  onChange={(event) => setSettings({ ...settings, owner: { timeZone: settings.owner?.timeZone ?? localZone, name: event.target.value } })} /></label>
+                <label>Time zone<select value={settings.owner?.timeZone ?? localZone}
+                  onChange={(event) => setSettings({ ...settings, owner: { name: settings.owner?.name ?? "", timeZone: event.target.value } })}>
+                  {zones(settings.owner?.timeZone ?? localZone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
+                </select></label>
+              </div>
+            </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Model and provider</legend>
               <div className="settings-grid">
