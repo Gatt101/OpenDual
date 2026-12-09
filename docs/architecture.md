@@ -237,8 +237,8 @@ Any trigger can start a run: a presence event, a schedule, a hand-off, and later
 - **Official MCP servers** are preferred where an app publishes its own, because there is no middleman.
 - **Self-hosted option:** if keeping app sign-ins and tokens on the owner's machine becomes important, Nango (open source, self-hostable) is the candidate.
 - **Trade-off:** Composio is a hosted service, so data from connected apps passes through it. That is acceptable for breadth now, and is revisited when privacy is the priority.
-- **Classes per app tool:** one Composio tool runs every app tool, so each call is classed by the app tools it runs: the owner's class from Settings, else read for a tool Composio marks read-only, else external. Reading mail runs without asking; sending, creating and deleting ask first.
-- **Watches:** the host checks connected apps itself, outside any model run. A new email starts a run whose request frames the senders' words as data. Like a hand-off, that run asks before anything beyond a read and is refused under Codex. An upcoming meeting gets meeting prep.
+- **Classes per app tool:** one Composio tool runs every app tool, so each call is classed by the app tools it runs: the owner's class from Settings, else read for a tool Composio marks read-only that does not reach the open world, in an app the owner connected, else external. Reading mail runs without asking; sending, creating and deleting ask first.
+- **Watches:** the host checks connected apps itself, outside any model run. New email in the Primary inbox, since the watch was turned on, starts a run in a conversation of its own, with the senders' words framed as data. Like a hand-off, that run asks before anything beyond a read; the watch starts one at a time, at most 20 a day, and none under Codex. An upcoming meeting the owner accepted gets meeting prep, kept in step as the meeting is edited, moved or cancelled.
 
 ### Proactive engine (to be designed)
 
