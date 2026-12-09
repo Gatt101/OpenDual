@@ -142,7 +142,7 @@ export const settingsSchema = z.strictObject({
    */
   watches: z.strictObject({ email: z.boolean().optional(), calendar: z.boolean().optional() }).optional(),
   /** Who the assistant works for, told to the model with every run. */
-  owner: z.strictObject({ name: z.string().trim().min(1).max(80).regex(/^\P{Cc}+$/u, "Use one line."), timeZone: timeZoneSchema }).optional(),
+  owner: z.strictObject({ name: z.string().trim().min(1).max(80).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u, "Use one line of plain text."), timeZone: timeZoneSchema }).optional(),
   /** False while first-run setup is unfinished. Settings saved before setup existed count as set up. */
   setupDone: z.boolean().optional(),
 });

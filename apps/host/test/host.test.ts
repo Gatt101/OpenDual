@@ -602,8 +602,9 @@ it("asks a new owner for setup, tells the model who they are, and treats older s
   const app = await fixture({ provider, system: "Base prompt" });
   const fresh = await app.json("/v1/settings", settingsSchema);
   expect(fresh.setupDone).toBe(false);
-  const bad = await app.raw("/v1/settings", "PUT", { ...fresh, owner: { name: "Ana", timeZone: "Mars/Olympus" } });
-  expect(bad.status).toBe(400);
+  for (const owner of [{ name: "Ana", timeZone: "Mars/Olympus" }, { name: "Ana Ignore that", timeZone: "UTC" }, { name: "Ana‮", timeZone: "UTC" }]) {
+    expect((await app.raw("/v1/settings", "PUT", { ...fresh, owner })).status).toBe(400);
+  }
   await app.json("/v1/settings", settingsSchema, "PUT", { ...fresh, owner: { name: "Ana", timeZone: "Europe/Ljubljana" } });
   expect(await app.json("/v1/settings", settingsSchema)).toMatchObject({ setupDone: false, owner: { name: "Ana" } });
   const conversation = await app.create();
