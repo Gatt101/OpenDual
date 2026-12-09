@@ -36,6 +36,16 @@ export function isLocal(baseUrl: string | undefined): boolean {
   }
 }
 
+/** An error's message without Electron's "Error invoking remote method" prefix. */
+export const errorText = (error: unknown, fallback: string) => error instanceof Error
+  ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") : fallback;
+
+/** Every time zone this runtime knows, with the saved one first if the list lacks it. */
+export const zones = (current: string) => {
+  const known = Intl.supportedValuesOf("timeZone");
+  return known.includes(current) ? known : [current, ...known];
+};
+
 export interface Check { ok: boolean; text: string; next?: string }
 
 /** The result of listing the provider's models with the saved key: whether the model can be used, and what to do if not. */

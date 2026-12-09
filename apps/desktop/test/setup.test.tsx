@@ -19,3 +19,9 @@ it("starts with the owner's profile and resumes at the model once it is saved", 
   expect(resumed).toContain("Choose a model");
   expect(resumed).toContain("Test connection");
 });
+
+it("keeps a custom server's address field", () => {
+  const custom = render({ ...settings, owner: { name: "Ana", timeZone: "UTC" }, provider: "openai-compatible", baseUrl: "https://llm.example/v1", model: "qwen3" });
+  expect(custom).toContain("Server URL");
+  expect(custom).toContain("https://llm.example/v1");
+});

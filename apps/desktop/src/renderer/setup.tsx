@@ -1,13 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BellRing, NotebookPen } from "lucide-react";
 import type { CodexStatus, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
-import { checkConnection, codexNextStep, isLocal, presetOf, presets, type Check } from "../shared/model-setup.ts";
+import { checkConnection, codexNextStep, errorText, isLocal, presetOf, presets, zones, type Check } from "../shared/model-setup.ts";
 
 type Step = "profile" | "model" | "first";
 const STEP_KEY = "opendual.setup";
-const message = (error: unknown, fallback: string) => error instanceof Error
-  ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") : fallback;
 
 /** Where to pick up: the profile is saved in Settings, the model step is remembered on this computer. */
 function resumeAt(settings: Settings): Step {
@@ -39,7 +37,7 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
       if (next) { remember(next); setStep(next); }
       return saved;
     } catch (error) {
-      setProblem(message(error, "Could not save."));
+      setProblem(errorText(error, "Could not save."));
       return undefined;
     } finally {
       setBusy(false);
@@ -91,7 +89,6 @@ function Profile({ settings, busy, save }: { settings: Settings; busy: boolean; 
   const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [name, setName] = useState(settings.owner?.name ?? "");
   const [timeZone, setTimeZone] = useState(settings.owner?.timeZone ?? local);
-  const zones = Intl.supportedValuesOf("timeZone");
   return <form aria-labelledby="setup-title" onSubmit={(event) => { event.preventDefault(); save({ name: name.trim(), timeZone }); }}>
     <h1 id="setup-title">Welcome to OpenDual</h1>
     <p>Your assistant runs on this computer. Tell it who it works for.</p>
@@ -99,7 +96,7 @@ function Profile({ settings, busy, save }: { settings: Settings; busy: boolean; 
       <div className="settings-grid">
         <label>Your name<input required autoFocus maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>Time zone<select value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
-          {(zones.includes(timeZone) ? zones : [timeZone, ...zones]).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
+          {zones(timeZone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
         </select></label>
       </div>
     </fieldset>
@@ -118,7 +115,9 @@ function Model({ api, settings, busy, back, save }: {
   save: (change: Partial<Settings>) => void;
 }) {
   const [choice, setChoice] = useState(() => ({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model }));
-  const preset = presetOf(choice);
+  // "Other server" with no address yet would read as OpenAI, so it is remembered apart from the address.
+  const [custom, setCustom] = useState(() => presetOf(settings).id === "custom");
+  const preset = custom ? presets.at(-1)! : presetOf(choice);
   const [codex, setCodex] = useState<CodexStatus>();
   const [codexChecks, recheck] = useState(0);
   const [credential, setCredential] = useState<CredentialState>();
@@ -126,6 +125,8 @@ function Model({ api, settings, busy, back, save }: {
   const [models, setModels] = useState<ModelOption[]>([]);
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [saving, setSaving] = useState(false);
+  /** Bumped on every change, so a test that finishes after the choice changed is ignored. */
+  const tests = useRef(0);
 
   // Codex is looked for first: someone with a ChatGPT plan needs no key.
   useEffect(() => {
@@ -137,11 +138,14 @@ function Model({ api, settings, busy, back, save }: {
   useEffect(() => {
     let current = true;
     setCredential(undefined);
-    setCheck(undefined);
     if (choice.provider === "codex") return;
     void api.credential(choice.provider, choice.baseUrl).then((value) => { if (current) setCredential(value); }, () => {});
     return () => { current = false; };
   }, [api, choice.provider, choice.baseUrl]);
+  useEffect(() => {
+    tests.current += 1;
+    setCheck(undefined);
+  }, [choice.provider, choice.baseUrl, choice.model, credential?.source]);
   useEffect(() => {
     let current = true;
     setModels([]);
@@ -153,8 +157,8 @@ function Model({ api, settings, busy, back, save }: {
 
   function pick(id: string) {
     const next = presets.find((item) => item.id === id)!;
+    setCustom(next.id === "custom");
     setChoice({ provider: next.provider, baseUrl: next.baseUrl, model: next.provider === "codex" ? "default" : "" });
-    setCheck(undefined);
   }
 
   async function saveKey(event: FormEvent) {
@@ -165,28 +169,34 @@ function Model({ api, settings, busy, back, save }: {
       setCredential(await api.saveKey(choice.provider, key, choice.baseUrl));
       setKey("");
     } catch (error) {
-      setCheck({ ok: false, text: message(error, "Could not save the key.") });
+      setCheck({ ok: false, text: errorText(error, "Could not save the key.") });
     } finally {
       setSaving(false);
     }
   }
 
   async function test() {
+    const tested = ++tests.current;
     setCheck({ ok: false, text: "Testing…", testing: true });
     const outcome = await api.models(choice.provider, choice.baseUrl).then((list) => ({ models: list }),
-      (error: unknown) => ({ error: message(error, "Could not reach the provider.") }));
+      (error: unknown) => ({ error: errorText(error, "Could not reach the provider.") }));
+    if (tested !== tests.current) return;
     if ("models" in outcome) setModels(outcome.models);
     setCheck(checkConnection(choice, outcome));
   }
 
   const codexStep = codex && codexNextStep(codex);
   const needsKey = choice.provider !== "codex" && !isLocal(choice.baseUrl) && preset.id !== "custom";
-  const ready = choice.provider === "codex" ? Boolean(codex && !codexStep) : Boolean(check?.ok);
+  // Some providers list models without a key, so a listed model alone does not prove the key works.
+  // ponytail: a missing key is caught here, a wrong one only on the first run; a one-token request would catch both.
+  const ready = choice.provider === "codex" ? Boolean(codex && !codexStep)
+    : Boolean(check?.ok) && (!needsKey || (credential?.source ?? "missing") !== "missing");
   return <section aria-labelledby="setup-title">
     <h1 id="setup-title">Choose a model</h1>
     <p>OpenDual thinks with a model you choose. Use your ChatGPT plan through Codex, an API key, or a model on this computer.</p>
     <p className="key-state">{!codex ? "Looking for Codex…" : codexStep ? "Codex is not ready on this computer." : `Codex is ready: ${codex.signedIn}.`}
-      {codex && !codexStep && choice.provider !== "codex" && <> <button type="button" className="quiet-button" onClick={() => pick("codex")}>Use Codex</button></>}</p>
+      {codex && !codexStep && choice.provider !== "codex" && <> <button type="button" className="quiet-button" onClick={() => pick("codex")}>Use Codex</button></>}
+      {codexStep && choice.provider !== "codex" && <> <button type="button" className="quiet-button" onClick={() => recheck((count) => count + 1)}>Check again</button></>}</p>
     <fieldset disabled={busy || saving}>
       <div className="settings-grid">
         <label>Provider<select value={preset.id} onChange={(event) => pick(event.target.value)}>
@@ -196,7 +206,7 @@ function Model({ api, settings, busy, back, save }: {
           value={choice.baseUrl ?? ""} onChange={(event) => setChoice({ ...choice, baseUrl: event.target.value || undefined })} /></label>
           : choice.provider !== "codex" && <label>Model{models.length
             ? <select required value={choice.model} onChange={(event) => setChoice({ ...choice, model: event.target.value })}>
-              {!choice.model && <option value="" disabled>Choose a model</option>}
+              {!models.some((model) => model.id === choice.model) && <option value={choice.model} disabled>Choose a model</option>}
               {models.map((model) => <option key={model.id} value={model.id}>{model.name ?? model.id}{model.isDefault ? " (default)" : ""}</option>)}
             </select>
             : <input required maxLength={160} placeholder={needsKey && credential?.source === "missing" ? "Save the key first" : "Model ID"}

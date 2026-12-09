@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CodexStatus, Settings } from "@opendual/protocol";
 import type { AppsState, DesktopApi, HostStatus, PhoneState } from "../shared/bridge.ts";
-import { checkConnection, codexNextStep, presetOf, type Check } from "../shared/model-setup.ts";
+import { checkConnection, codexNextStep, errorText, presetOf, type Check } from "../shared/model-setup.ts";
 
-const message = (error: unknown, fallback: string) => error instanceof Error
-  ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") : fallback;
 
 /** How the host, the model, connected apps and the phone are doing, with a way to retry each. */
 export function StatusSection({ api }: { api: DesktopApi }) {
@@ -41,7 +39,7 @@ export function StatusSection({ api }: { api: DesktopApi }) {
     try {
       await action();
     } catch (error) {
-      setProblem(message(error, "That did not work."));
+      setProblem(errorText(error, "That did not work."));
     } finally {
       setBusy("");
     }
@@ -50,7 +48,7 @@ export function StatusSection({ api }: { api: DesktopApi }) {
   async function test(current: Settings) {
     setCheck({ ok: false, text: "Testing…", testing: true });
     const outcome = await api.models(current.provider, current.baseUrl).then((models) => ({ models }),
-      (error: unknown) => ({ error: message(error, "Could not reach the provider.") }));
+      (error: unknown) => ({ error: errorText(error, "Could not reach the provider.") }));
     setCheck(checkConnection(current, outcome));
   }
 
