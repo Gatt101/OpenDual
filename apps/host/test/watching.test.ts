@@ -51,10 +51,14 @@ it("reads Gmail and Calendar answers by known field names, and refuses a shape i
     { id: "e2", summary: "Holiday", start: { date: "2026-12-10" } },
     { id: "e3", summary: "Cancelled", status: "cancelled", start: { dateTime: "2026-12-09T11:00:00Z" } },
     { id: "e4", start: { dateTime: "2026-12-09T12:00:00Z" } },
+    { id: "invite", start: { dateTime: "2026-12-09T13:00:00Z" }, attendees: [{ self: true, responseStatus: "needsAction" }] },
+    { id: "declined", start: { dateTime: "2026-12-09T13:00:00Z" }, attendees: [{ self: true, responseStatus: "declined" }] },
+    { id: "mine", start: { dateTime: "2026-12-09T14:00:00Z" }, organizer: { self: true }, attendees: [{ self: true, responseStatus: "needsAction" }] },
   ];
   expect(meetingsIn({ items })).toEqual([
     { id: "e1", meeting: { title: "Weekly sync", startsAt: Date.parse("2026-12-09T10:00:00Z"), participants: ["Sam", "ana@example.com"] } },
     { id: "e4", meeting: { title: "Untitled meeting", startsAt: Date.parse("2026-12-09T12:00:00Z"), participants: [] } },
+    { id: "mine", meeting: { title: "Untitled meeting", startsAt: Date.parse("2026-12-09T14:00:00Z"), participants: [] } },
   ]);
   expect(meetingsIn({ calendars: [] })).toBeUndefined();
 });
@@ -133,7 +137,7 @@ it("forgets the email watch when it is turned off or the provider is Codex, so i
   expect(runTool).not.toHaveBeenCalled();
 });
 
-it("schedules prep for upcoming calendar meetings, once each, and again at a moved meeting's new time", async () => {
+it("schedules prep for upcoming meetings, follows edits and moves, and cancels prep for a meeting that is gone", async () => {
   let items = [
     { id: "e1", summary: "Weekly sync", start: { dateTime: "2026-12-09T12:00:00Z" }, attendees: [{ displayName: "Sam" }] },
     { id: "soon", summary: "Standup", start: { dateTime: "2026-12-09T09:05:00Z" } },
@@ -149,10 +153,16 @@ it("schedules prep for upcoming calendar meetings, once each, and again at a mov
   await app.watcher.check();
   expect(app.store.schedule.list(conversationId)).toHaveLength(2);
 
-  items = [{ ...items[0]!, start: { dateTime: "2026-12-09T14:00:00Z" } }];
+  // Moved and renamed; the standup was cancelled.
+  items = [{ ...items[0]!, summary: "Weekly sync (moved)", start: { dateTime: "2026-12-09T14:00:00Z" } }];
   await app.watcher.check();
-  const moved = app.store.schedule.list(conversationId).find((routine) => routine.kind === "meeting" && routine.meeting.title === "Weekly sync")!;
-  expect(moved).toMatchObject({ id: routines[1]!.id, dueAt: Date.parse("2026-12-09T13:45:00Z") });
+  expect(app.store.schedule.list(conversationId)).toMatchObject([
+    { id: routines[1]!.id, dueAt: Date.parse("2026-12-09T13:45:00Z"), meeting: { title: "Weekly sync (moved)" } },
+  ]);
+  // The standup comes back and is prepared afresh.
+  items.push({ id: "soon", summary: "Standup", start: { dateTime: "2026-12-09T09:05:00Z" }, attendees: [] });
+  await app.watcher.check();
+  expect(app.store.schedule.list(conversationId)).toHaveLength(2);
   expect(app.triggers).toEqual([]);
 });
 

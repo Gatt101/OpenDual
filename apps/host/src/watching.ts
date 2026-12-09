@@ -76,6 +76,9 @@ export function meetingsIn(data: unknown): Array<{ id: string; meeting: Meeting 
     // All-day events have no start time to prepare before, and cancelled ones will not happen.
     if (!id || !Number.isFinite(startsAt) || event?.status === "cancelled") return [];
     const attendees = Array.isArray(event?.attendees) ? event.attendees.map(record) : [];
+    // Anyone can put an invite on the owner's calendar, so one they have not accepted gets no prep until they do.
+    const answer = attendees.find((attendee) => attendee?.self === true)?.responseStatus;
+    if (answer === "declined" || (answer === "needsAction" && record(event?.organizer)?.self !== true)) return [];
     const participants = attendees.filter((attendee) => attendee && attendee.self !== true)
       .map((attendee) => text(attendee!.displayName, 120) || text(attendee!.email, 120)).filter(Boolean).slice(0, 20);
     return [{ id, meeting: { title: text(event?.summary, 200).trim() || "Untitled meeting", startsAt, participants } }];
@@ -95,8 +98,8 @@ type WatchKind = "email" | "calendar";
 
 /** The email watch's state: when it was turned on, the emails it already put in front of a run, and its runs. */
 interface EmailState { since: number; seen: string[]; lastRun?: string; runs?: number[] }
-/** The calendar watch's state: its conversation, and the routine prepared for each meeting. */
-interface CalendarState { conversationId: string; meetings: Record<string, { routineId: string; startsAt: number }> }
+/** The calendar watch's state: its conversation, and the routine prepared for each meeting, as last seen. */
+interface CalendarState { conversationId: string; meetings: Record<string, { routineId: string; startsAt: number; seen: string }> }
 
 /** What each watch has seen. */
 export class WatchStore {
@@ -174,7 +177,8 @@ export function watchApps(options: WatchOptions) {
     const at = now();
     const meetings = meetingsIn(await runTool("GOOGLECALENDAR_EVENTS_LIST", {
       calendarId: "primary", timeMin: new Date(at).toISOString(), timeMax: new Date(at + DAY_MS).toISOString(),
-      singleEvents: true, orderBy: "startTime", maxResults: 50,
+      // ponytail: a day with more meetings than this loses the last ones, and their prep is cancelled.
+      singleEvents: true, orderBy: "startTime", maxResults: 250,
     }));
     if (!meetings) throw new Error("Google Calendar answered in a shape OpenDual does not know.");
     let state = store.watches.get("calendar");
@@ -185,18 +189,36 @@ export function watchApps(options: WatchOptions) {
     }
     const { conversationId, meetings: seen } = state;
     // ponytail: every calendar meeting shares one conversation, so its prep cache holds the next meeting only; give
-    // each meeting its own conversation when meetings get a presence (Claude Meet). A cancelled meeting keeps its prep.
+    // each meeting its own conversation when meetings get a presence (Claude Meet).
+    const pending = new Set(store.schedule.list(conversationId).map((routine) => routine.id));
+    const listed = new Set<string>();
     for (const { id, meeting } of meetings) {
+      listed.add(id);
       const prior = seen[id];
-      if (meeting.startsAt <= at || prior?.startsAt === meeting.startsAt) continue;
-      if (!prior && store.schedule.count(conversationId, "meeting") >= MAX_PENDING_REMINDERS) continue;
-      // A moved meeting keeps its routine, so it is prepared once, at its new time.
+      const current = JSON.stringify(meeting);
+      if (meeting.startsAt <= at || prior?.seen === current) continue;
+      const waiting = prior !== undefined && pending.has(prior.routineId);
+      // A meeting edited after its prep ran is prepared again only if it moved.
+      if (prior && !waiting && prior.startsAt === meeting.startsAt) {
+        seen[id] = { ...prior, seen: current };
+        continue;
+      }
+      if (!waiting && pending.size >= MAX_PENDING_REMINDERS) continue;
+      // A changed meeting keeps its routine, which now prepares for the meeting as it is.
       const routineId = prior?.routineId ?? randomUUID();
       store.schedule.save({
         id: routineId, conversationId, kind: "meeting", dueAt: Math.max(at, meeting.startsAt - MEETING_PREP_LEAD_MS), meeting,
         prompt: `Prepare memory for the meeting ${JSON.stringify(meeting.title)}.`,
       });
-      seen[id] = { routineId, startsAt: meeting.startsAt };
+      pending.add(routineId);
+      seen[id] = { routineId, startsAt: meeting.startsAt, seen: current };
+    }
+    // A meeting gone from the next day was cancelled, declined or moved away: its prep is cancelled, and a meeting
+    // that comes back is prepared afresh.
+    for (const [id, entry] of Object.entries(seen)) {
+      if (listed.has(id) || entry.startsAt <= at) continue;
+      store.schedule.cancel(entry.routineId);
+      delete seen[id];
     }
     const kept = Object.entries(seen).filter(([, entry]) => entry.startsAt > at - DAY_MS).slice(-SEEN_LIMIT);
     store.watches.save("calendar", { conversationId, meetings: Object.fromEntries(kept) });
