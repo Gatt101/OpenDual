@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BellRing, NotebookPen } from "lucide-react";
 import type { CodexStatus, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
-import { checkConnection, codexNextStep, errorText, isLocal, presetOf, presets, zones, type Check } from "../shared/model-setup.ts";
+import { checkConnection, codexNextStep, errorText, isLocal, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 
 type Step = "profile" | "model" | "first";
 const STEP_KEY = "opendual.setup";
@@ -138,10 +138,11 @@ function Model({ api, settings, busy, back, save }: {
   useEffect(() => {
     let current = true;
     setCredential(undefined);
-    if (choice.provider === "codex") return;
+    // Without an address, a custom server's key would be looked up (and saved) for OpenAI.
+    if (choice.provider === "codex" || (custom && !webAddress(choice.baseUrl))) return;
     void api.credential(choice.provider, choice.baseUrl).then((value) => { if (current) setCredential(value); }, () => {});
     return () => { current = false; };
-  }, [api, choice.provider, choice.baseUrl]);
+  }, [api, choice.provider, choice.baseUrl, custom]);
   useEffect(() => {
     tests.current += 1;
     setCheck(undefined);
@@ -187,10 +188,11 @@ function Model({ api, settings, busy, back, save }: {
 
   const codexStep = codex && codexNextStep(codex);
   const needsKey = choice.provider !== "codex" && !isLocal(choice.baseUrl) && preset.id !== "custom";
+  const addressed = !custom || webAddress(choice.baseUrl);
   // Some providers list models without a key, so a listed model alone does not prove the key works.
   // ponytail: a missing key is caught here, a wrong one only on the first run; a one-token request would catch both.
   const ready = choice.provider === "codex" ? Boolean(codex && !codexStep)
-    : Boolean(check?.ok) && (!needsKey || (credential?.source ?? "missing") !== "missing");
+    : addressed && Boolean(check?.ok) && (!needsKey || (credential?.source ?? "missing") !== "missing");
   return <section aria-labelledby="setup-title">
     <h1 id="setup-title">Choose a model</h1>
     <p>OpenDual thinks with a model you choose. Use your ChatGPT plan through Codex, an API key, or a model on this computer.</p>
@@ -225,12 +227,12 @@ function Model({ api, settings, busy, back, save }: {
         <input type="password" aria-label="API key" autoComplete="off" maxLength={4096} disabled={!credential?.available || saving}
           placeholder={credential?.source === "stored" ? "Key saved. Paste a new one to replace it" : credential?.source === "environment" ? "Using a key from the environment" : "Paste your API key"}
           value={key} onChange={(event) => setKey(event.target.value)} />
-        <button type="submit" className="button button-line" disabled={!key.trim() || saving}>{saving ? "Saving" : "Save key"}</button>
+        <button type="submit" className="button button-line" disabled={!key.trim() || saving || !addressed}>{saving ? "Saving" : "Save key"}</button>
       </form>}
       {preset.keys && credential?.source === "missing" && <p className="settings-note">Create a key at {preset.keys}. It is encrypted on this computer and sent only to {preset.name}.</p>}
       {credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
       <div className="test-row">
-        <button type="button" className="button button-line" disabled={!choice.model.trim() || check?.testing || saving} onClick={() => void test()}>Test connection</button>
+        <button type="button" className="button button-line" disabled={!choice.model.trim() || check?.testing || saving || !addressed} onClick={() => void test()}>Test connection</button>
         {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
       </div>
     </>}

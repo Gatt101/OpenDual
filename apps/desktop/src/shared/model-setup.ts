@@ -27,6 +27,15 @@ export function presetOf(settings: Pick<Settings, "provider" | "baseUrl">): Pres
   return presets.find((preset) => preset.baseUrl && trim(preset.baseUrl) === url) ?? presets.at(-1)!;
 }
 
+/** An http(s) address a key can be saved for. */
+export function webAddress(url: string | undefined): boolean {
+  try {
+    return /^https?:$/.test(new URL(url ?? "").protocol);
+  } catch {
+    return false;
+  }
+}
+
 /** A server on this computer, which needs no key. */
 export function isLocal(baseUrl: string | undefined): boolean {
   try {
