@@ -5,7 +5,7 @@ import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
 import { words } from "./approval.tsx";
 import { McpSection } from "./mcp.tsx";
-import { checkConnection, codexNextStep, errorText, presetOf, presets, zones, type Check } from "../shared/model-setup.ts";
+import { checkConnection, codexNextStep, errorText, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { PhoneSection } from "./phone.tsx";
 import { StatusSection } from "./status.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
@@ -83,24 +83,26 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
   // Before settings load (or when the host cannot start) the Anthropic key stays reachable, so a broken key can be replaced.
   const provider = settings?.provider ?? "anthropic";
   const baseUrl = settings?.baseUrl;
+  // Without an address, a custom server's key would be looked up, saved and sent for OpenAI's.
+  const unaddressed = custom && !webAddress(baseUrl);
   useEffect(() => {
     let current = true;
     setCredential(undefined);
-    if (provider === "codex") return;
+    if (provider === "codex" || unaddressed) return;
     void api.credential(provider, baseUrl).then((value) => {
       if (current) setCredential(value);
     }).catch((error: unknown) => {
       if (current) setFeedback({ text: error instanceof Error ? error.message : "Could not read credential status.", error: true });
     });
     return () => { current = false; };
-  }, [api, provider, baseUrl]);
+  }, [api, provider, baseUrl, unaddressed]);
 
   // The models the provider offers (for Codex, the ones your plan offers), so the model can be picked from a list.
   const keyState = credential?.source;
   useEffect(() => {
     let current = true;
-    setModels({ list: [], loading: true });
-    if (!settings) return;
+    setModels({ list: [], loading: !unaddressed });
+    if (!settings || unaddressed) return;
     const timer = setTimeout(() => {
       void api.models(provider, baseUrl).then((list) => {
         if (current) setModels({ list });
@@ -109,7 +111,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
       });
     }, 400);
     return () => { current = false; clearTimeout(timer); };
-  }, [api, provider, baseUrl, keyState, Boolean(settings)]);
+  }, [api, provider, baseUrl, keyState, Boolean(settings), unaddressed]);
 
   useEffect(() => {
     let current = true;
@@ -174,7 +176,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
     setBusy(true);
     setFeedback(undefined);
     try {
-      if (provider === "codex") return;
+      if (provider === "codex" || unaddressed) return;
       setCredential(await api.saveKey(provider, value, settings?.baseUrl));
       setKey("");
       if (!settings) {
@@ -372,7 +374,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
           </fieldset>
         )}
         {tab === "model" && settings && settings.provider !== "codex" && <div className="test-row">
-          <button type="button" className="button button-line" disabled={check?.testing || !settings.model} onClick={() => void testConnection()}>Test connection</button>
+          <button type="button" className="button button-line" disabled={check?.testing || !settings.model || unaddressed} onClick={() => void testConnection()}>Test connection</button>
           {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
         </div>}
       </div>
