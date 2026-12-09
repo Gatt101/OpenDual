@@ -16,9 +16,9 @@ Setup asks for three things, and each is saved as you go. If you close the app p
 1. **You:** your name and time zone, and a summary of what stays on this computer.
 2. **A model:**
    - If you have a ChatGPT plan, OpenDual looks for Codex first. Sign in to Codex with ChatGPT, choose **Check again**, then **Use Codex**.
-   - Otherwise, pick a provider, paste its API key and choose **Test connection**.
+   - Otherwise, pick a provider, paste its API key, choose **Save key**, then **Test connection**. If you can't connect yet, choose **Set up the model later** and finish it in **Settings**.
    - Ollama and LM Studio run models on this computer and need no key.
-3. **A first task:** save a note or set a reminder. OpenDual asks before it saves anything; choose **Approve** on the card that appears. The timeline on the right shows each step it took.
+3. **A first task:** save a note or set a reminder. OpenDual asks before it saves anything; choose **Approve** on the card that appears. The timeline on the right shows each step it took. Codex runs its own tools in its own sandbox and doesn't ask, so with Codex the first tasks are a look at your workspace or a plan for the day.
 
 You can pair your phone and connect Gmail or Google Calendar any time from **Settings**.
 
