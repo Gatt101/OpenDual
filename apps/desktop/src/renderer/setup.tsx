@@ -159,12 +159,13 @@ function Model({ api, settings, busy, back, save }: {
   function pick(id: string) {
     const next = presets.find((item) => item.id === id)!;
     setCustom(next.id === "custom");
+    setKey(""); // a key typed for one server is never saved for another
     setChoice({ provider: next.provider, baseUrl: next.baseUrl, model: next.provider === "codex" ? "default" : "" });
   }
 
   async function saveKey(event: FormEvent) {
     event.preventDefault();
-    if (choice.provider === "codex") return;
+    if (choice.provider === "codex" || !addressed) return;
     setSaving(true);
     try {
       setCredential(await api.saveKey(choice.provider, key, choice.baseUrl));
@@ -205,7 +206,7 @@ function Model({ api, settings, busy, back, save }: {
           {presets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
         {preset.id === "custom" ? <label>Server URL<input type="url" required maxLength={2048} placeholder="https://example.com/v1"
-          value={choice.baseUrl ?? ""} onChange={(event) => setChoice({ ...choice, baseUrl: event.target.value || undefined })} /></label>
+          value={choice.baseUrl ?? ""} onChange={(event) => { setKey(""); setChoice({ ...choice, baseUrl: event.target.value || undefined }); }} /></label>
           : choice.provider !== "codex" && <label>Model{models.length
             ? <select required value={choice.model} onChange={(event) => setChoice({ ...choice, model: event.target.value })}>
               {!models.some((model) => model.id === choice.model) && <option value={choice.model} disabled>Choose a model</option>}
