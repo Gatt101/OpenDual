@@ -226,6 +226,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
               <p className="settings-note">OpenDual tells the model your name and time zone with every request.</p>
               <div className="settings-grid">
                 <label>Your name<input maxLength={80} value={settings.owner?.name ?? ""}
+                  required={Boolean(settings.owner) && settings.owner?.timeZone !== (saved?.owner?.timeZone ?? localZone)}
                   onChange={(event) => setSettings({ ...settings, owner: { timeZone: settings.owner?.timeZone ?? localZone, name: event.target.value } })} /></label>
                 <label>Time zone<select value={settings.owner?.timeZone ?? localZone}
                   onChange={(event) => setSettings({ ...settings, owner: { name: settings.owner?.name ?? "", timeZone: event.target.value } })}>
