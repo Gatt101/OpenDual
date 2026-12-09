@@ -1,7 +1,7 @@
 {
   "name": "@opendual/desktop",
   "productName": "OpenDual",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "OpenDual desktop",
   "author": "OpenDual contributors",
   "license": "Apache-2.0",
