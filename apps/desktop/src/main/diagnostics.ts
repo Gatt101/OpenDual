@@ -20,12 +20,29 @@ export interface DiagnosticsInput {
  */
 export function redact(text: string, home: string): string {
   let result = text;
-  if (home.length > 2) result = result.split(home).join("~").split(home.replaceAll("\\", "/")).join("~");
+  if (home.length > 2) {
+    // Windows paths arrive in any case and with either slash, sometimes doubled by JSON escaping.
+    const pattern = home.split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(String.raw`[\\/]+`);
+    result = result.replace(new RegExp(pattern, "gi"), "~");
+  }
   return result
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
-    .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, "$1")
+    .replace(/\bhttps?:\/\/[^\s/?#]+[^\s?#]*([?#]\S*)?/gi, "<server>")
+    .replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, "<ip>")
+    .replace(/\[[0-9a-f:]+\](:\d+)?/gi, "<ip>")
+    .replace(/\b(ENOTFOUND|EAI_AGAIN)\s+\S+/g, "$1 <host>")
     .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 <redacted>")
-    .replace(/[A-Za-z0-9_\-.+/=]{24,}/g, (token) => /^[a-z.]+$/i.test(token) ? token : "<redacted>");
+    .replace(/\b(api[_-]?key|x-api-key|token|secret|password|authorization)(["']?\s*[:=]\s*)\S+/gi, "$1$2<redacted>")
+    .replace(/\b(sk|ak|pk|rk|gsk|xai|ghp|gho|ghs)[-_][A-Za-z0-9_-]{6,}/g, "<redacted>")
+    .replace(/[A-Za-z0-9_\-.+/=]{20,}/g, (token) => /^[a-z]+(\.[a-z]+)+$/i.test(token) ? token : "<redacted>");
+}
+
+/** A model id without an account or organisation in it: fine-tunes and account-scoped models are reported by kind. */
+function modelName(id: string, settings: Settings): string {
+  if (presetOf(settings).id === "custom") return "custom model";
+  if (id.startsWith("ft:")) return "fine-tuned model";
+  // ponytail: a provider namespace such as owner/model stays, since most are public vendors; redact() would also eat long ids.
+  return id.replace(/\baccounts\/[^/]+\//, "accounts/<account>/");
 }
 
 /** Where the model runs: a preset's host, or only whether a custom server is on this computer. */
@@ -47,7 +64,8 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
   ];
   if (settings) {
     lines.push(
-      `Model: ${server(settings)} · ${settings.model}${settings.fastModel ? ` · fast ${settings.fastModel}` : ""} · effort ${settings.effort}`,
+      `Model: ${server(settings)} · ${modelName(settings.model, settings)}`
+        + `${settings.fastModel ? ` · fast ${modelName(settings.fastModel, settings)}` : ""} · effort ${settings.effort}`,
       `Setup: ${settings.setupDone ? "done" : "not finished"} · owner profile ${settings.owner ? "set" : "not set"}`,
       `Approvals: ${Object.entries(settings.policy.classes).map(([kind, decision]) => `${kind} ${decision}`).join(", ")}`,
       `Memory search: ${settings.embeddings ? "by meaning" : "keywords only"}`,
