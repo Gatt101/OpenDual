@@ -2,13 +2,16 @@
   "expo": {
     "name": "OpenDual",
     "slug": "opendual",
+    "owner": "gatt101-2",
     "scheme": "opendual",
     "version": "0.0.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
       "package": "si.opendual.app",
-      "permissions": ["android.permission.CAMERA"]
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "plugins": [
       [
@@ -29,6 +32,11 @@
           }
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "38eb5614-a454-4fb6-91bd-d5939ca18c50"
+      }
+    }
   }
 }
