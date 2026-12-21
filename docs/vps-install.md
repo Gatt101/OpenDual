@@ -17,7 +17,11 @@ Install uses the given full commit ID and the repository's frozen pnpm lockfile.
 
 To use your ChatGPT plan instead of an API key, choose `codex`. Setup installs a pinned Codex under `/opt/opendual/codex`, prints a page and a code to approve on any device, lists the models your plan offers, and asks for one. No API key is stored; the sign-in stays in a folder only the `opendual` account can read.
 
-Setup asks for your name, IANA time zone, OpenAI, Anthropic or OpenCode Console provider, model ID, project folder and API key. It makes one small model call and saves the configuration after the call succeeds. The key is entered with echo disabled and stored in a root-owned mode-0600 file. systemd makes a private runtime copy available to the host. Change the key by running setup again. The project folder must live under `/srv/opendual` and be writable by the dedicated account. The built-in shell and configured MCP servers are disabled in this server mode.
+Setup asks for your name, IANA time zone, OpenAI, Anthropic or OpenCode Console provider, model ID, project folder and API key. It makes one small model call and saves the configuration after the call succeeds. The key is entered with echo disabled and stored in a root-owned mode-0600 file. systemd makes a private runtime copy available to the host. The project folder must live under `/srv/opendual` and be writable by the dedicated account. The built-in shell is disabled in this server mode, and MCP servers can be added by web address only, never as commands.
+
+## Manage it from the desktop app
+
+Add the server in the desktop app under **Settings → Server** and switch to it. Settings then changes the server: its model and API keys, ChatGPT sign-in, apps, MCP servers, project folder and phones. It keeps its own of each, separate from your computer's. Keys and tokens saved this way are kept unencrypted in `/var/lib/opendual/host`, in files only the `opendual` account and root can read, and backups contain them. What you save in Settings stays until you change it or run setup again with different answers.
 
 ## Chat and schedules
 
@@ -45,6 +49,8 @@ sudo opendual revoke DEVICE_ID
 ```
 
 Scan the QR in the OpenDual phone app. In SSH mode, the companion binds to loopback. To pair in that mode, establish a local SSH forward on the phone from port 45433 to the VPS's `127.0.0.1:45433`, keep the tunnel active, then pair. Switch back with `sudo opendual phone-access ssh`. The administrative commands use a filesystem-protected Unix socket on the VPS.
+
+You can also turn phone access on or off and pair a phone from the desktop app. Turning it on there always uses the Tailscale address. `sudo opendual phone-access` replaces that choice.
 
 ## Update, back up and restore
 
