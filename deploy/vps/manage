@@ -219,6 +219,7 @@ case "$operation" in
         unset key
         systemctl enable "${units[@]}"
         stop_services
+        rm -f -- "$data/host/setup.json" # these answers replace what was set in the desktop app, even when they are the same as before
         start_services
         ;;
     chat)

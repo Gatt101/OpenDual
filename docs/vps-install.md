@@ -21,7 +21,7 @@ Setup asks for your name, IANA time zone, OpenAI, Anthropic or OpenCode Console 
 
 ## Manage it from the desktop app
 
-Add the server in the desktop app under **Settings → Server** and switch to it. Settings then changes the server: its model and API keys, ChatGPT sign-in, apps, MCP servers, project folder and phones. It keeps its own of each, separate from your computer's. Keys and tokens saved this way are kept unencrypted in `/var/lib/opendual/host`, in files only the `opendual` account and root can read, and backups contain them. What you save in Settings stays until you change it or run setup again with different answers.
+Add the server in the desktop app under **Settings → Server** and switch to it. Settings then changes the server: its model and API keys, ChatGPT sign-in, apps, MCP servers, project folder and phones. It keeps its own of each, separate from your computer's. Keys and tokens saved this way are kept unencrypted in `/var/lib/opendual/host`, in files only the `opendual` account and root can read, and backups contain them. What you save in Settings stays until you change it or run setup again. Setup replaces the model, its key and the project folder; the rest stays.
 
 ## Chat and schedules
 
