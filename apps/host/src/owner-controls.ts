@@ -1,7 +1,7 @@
 // The owner's controls over one computer's Dual: keys, apps, MCP servers, the project folder and phones. The desktop
 // app runs this for its own host, and a server's host runs the same for itself (POST /v1/control), each with its own data.
-import { mkdirSync, readdirSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
 import { keyKinds, settingsSchema, type KeyKind } from "@opendual/protocol";
 import type { AppsState, ControlMethod, ControlResult, CredentialState, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -91,10 +91,19 @@ export function ownerControls({ dataDir, vault, phone, serverRoot, busy, restart
     const wanted = resolve(root, path);
     const outside = `Choose a folder in ${serverRoot}.`;
     if (!isInside(root, wanted)) throw new Error(outside);
-    try {
-      mkdirSync(wanted, { recursive: true });
-    } catch {
-      throw new Error("That folder could not be made.");
+    if (!existsSync(wanted)) {
+      let parent: string;
+      try {
+        parent = realpathSync.native(dirname(wanted));
+      } catch {
+        throw new Error("That folder could not be made. Make the folder it goes in first.");
+      }
+      if (!isInside(root, parent)) throw new Error(outside); // a link that leads out
+      try {
+        mkdirSync(wanted);
+      } catch {
+        throw new Error("That folder could not be made.");
+      }
     }
     const folder = usableFolder(dataDir, wanted);
     if (!isInside(root, folder)) throw new Error(outside); // a link that leads out

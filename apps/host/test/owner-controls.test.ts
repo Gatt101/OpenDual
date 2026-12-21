@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -118,6 +118,10 @@ it("keeps a server's project folder inside its own project root", async () => {
   const { base, root, dataDir, ask } = await server();
   expect((await ask("folders")).value).toEqual([root, join(root, "site")]);
   for (const bad of ["..", "../state", join(base, "state"), tmpdir()]) await expect(ask("setFolder", bad)).rejects.toThrow("Choose a folder in");
+  // A link inside the root is no way out of it, and nothing is made on the other side.
+  symlinkSync(join(base, "state"), join(root, "link"), "junction");
+  for (const bad of ["link", "link/made"]) await expect(ask("setFolder", bad)).rejects.toThrow(/Choose a folder in|own data/);
+  expect(existsSync(join(base, "state", "made"))).toBe(false);
   await ask("setFolder", "new-project");
   expect(existsSync(join(root, "new-project"))).toBe(true);
   expect(JSON.parse(readFileSync(join(dataDir, "tools.json"), "utf8"))).toMatchObject({ workspace: join(root, "new-project") });
