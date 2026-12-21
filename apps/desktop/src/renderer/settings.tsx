@@ -114,6 +114,17 @@ function AppearanceSection() {
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/** Sections that are files and processes of this computer: a server has its own, not reachable from here yet. */
+function ServerOnly({ tab, server }: { tab: "folder" | "apps" | "mcp" | "phone"; server: string }) {
+  const [title, note] = {
+    folder: ["Project folder", "Its project folder is chosen on the server, with sudo opendual setup."],
+    apps: ["Apps", "Connecting apps to a server is not available yet. Your apps stay with this computer."],
+    mcp: ["MCP servers", "MCP servers on a server are not available yet. Yours stay with this computer."],
+    phone: ["Phone", "To pair a phone with it, run on the server: sudo opendual phone-access tailscale, then sudo opendual pair. A phone paired with this computer stays connected to this computer."],
+  }[tab] as [string, string];
+  return <fieldset><legend>{title}</legend><p className="settings-note">You are using {server}. {note}</p></fieldset>;
+}
+
 export function SettingsDialog({ api, dismiss, initial = "model" }: { api: DesktopApi; dismiss: () => void; initial?: SettingsTab }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fastModels = useId();
@@ -152,6 +163,15 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           : false
     ),
   );
+  /** The server being shown, null for this computer, undefined until known. */
+  const [server, setServer] = useState<string | null>();
+  useEffect(() => {
+    let current = true;
+    void api.remote().then(({ active, servers }) => { if (current) setServer(servers.find(({ id }) => id === active)?.name ?? null); },
+      () => { if (current) setServer(null); });
+    return () => { current = false; };
+  }, [api]);
+  const ownOnly = tab === "folder" || tab === "apps" || tab === "mcp" || tab === "phone";
   const [evals, setEvals] = useState(false);
   const found = matching(query, evals);
 
@@ -197,14 +217,14 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   useEffect(() => {
     let current = true;
     setCredential(undefined);
-    if (provider === "codex" || unaddressed) return;
+    if (provider === "codex" || unaddressed || server !== null) return; // a server's key is set on the server
     void api.credential(provider, baseUrl).then((value) => {
       if (current) setCredential(value);
     }).catch((error: unknown) => {
       if (current) setFeedback({ text: error instanceof Error ? error.message : "Could not read credential status.", error: true });
     });
     return () => { current = false; };
-  }, [api, provider, baseUrl, unaddressed]);
+  }, [api, provider, baseUrl, unaddressed, server]);
 
   // The models the provider offers (for Codex, the ones your plan offers), so the model can be picked from a list.
   const keyState = credential?.source;
@@ -353,7 +373,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           <input type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { const first = found[0]?.sections[0]; if (event.key === "Enter" && first) setTab(first.id); }} /></label>
         {found.map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.label}>
-          <h3>{group.label}</h3>
+          <h3>{server && group.label === "This computer" ? server : group.label}</h3>
           {group.sections.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
             <Icon aria-hidden="true" />{label}
           </button>)}
@@ -361,10 +381,11 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {!found.length && <p className="settings-note">No setting matches.</p>}
       </nav>
       <div className="settings-body">
+        {ownOnly && server && <ServerOnly tab={tab} server={server} />}
         {tab === "appearance" && <AppearanceSection />}
-        {tab === "folder" && <FolderSection api={api} />}
+        {tab === "folder" && server === null && <FolderSection api={api} />}
         {tab === "memory" && <MemorySection api={api} />}
-        {tab === "apps" && <>
+        {tab === "apps" && server === null && <>
           <AppsSection api={api} />
           {settings && <fieldset disabled={busy}>
             <legend>Watch apps</legend>
@@ -377,9 +398,9 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}
           </fieldset>}
         </>}
-        {tab === "mcp" && <McpSection api={api} />}
+        {tab === "mcp" && server === null && <McpSection api={api} />}
         {tab === "remote" && <RemoteSection api={api} />}
-        {tab === "phone" && <PhoneSection api={api} />}
+        {tab === "phone" && server === null && <PhoneSection api={api} />}
         {tab === "spending" && <SpendingSection api={api} />}
         {tab === "status" && <StatusSection api={api} />}
         {tab === "evals" && <EvalsSection api={api} />}

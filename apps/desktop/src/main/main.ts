@@ -13,6 +13,7 @@ import { diagnosticsReport } from "./diagnostics.ts";
 import { Feed } from "./feed.ts";
 import { RemoteHost } from "./remote.ts";
 import { PhoneAccess } from "./phone.ts";
+import { thisComputerOnly } from "./this-computer.ts";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
 import { Supervisor } from "./supervisor.ts";
@@ -154,7 +155,8 @@ async function start() {
     [channels.copyMessage]: (text: unknown) => { clipboard.writeText(z.string().max(2_000_000).parse(text)); },
     [channels.reportBadAnswer]: service.reportBadAnswer,
   };
-  for (const [channel, handle] of Object.entries(handlers)) {
+  for (const [channel, own] of Object.entries(handlers)) {
+    const handle = thisComputerOnly(channel, own, () => host.remote?.name);
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       if (!trusted(event)) throw new Error("OpenDual rejected an untrusted request.");
       return handle(...args);
@@ -205,8 +207,9 @@ async function start() {
     }
     return;
   }
-  void host.client().catch(() => {});
-  if (phone.enabled && !host.remote) void phone.start().catch(() => {}); // a failure shows in Settings
+  void host.local().catch(() => {});
+  if (host.remote) void host.client().catch(() => {});
+  if (phone.enabled) void phone.start().catch(() => {}); // a failure shows in Settings
   await window.loadFile(mainFile);
 }
 

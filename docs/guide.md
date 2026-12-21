@@ -55,7 +55,7 @@ There is an Android app. It is run from source for now.
 1. Open **Settings → Phone** and let a paired phone reach OpenDual.
 2. Choose **Pair a phone** and scan the code with the OpenDual app. The code works once, for a short time.
 
-The phone and this computer must be on the same network, and OpenDual must be open here.
+The phone and this computer must be on the same network, and OpenDual must be open here. While this computer is using a server, what you see is the server's: its chats, counterparts and memory. This computer's apps, MCP servers and phone stay with this computer, which keeps running.
 
 ## Tools, MCP servers and what runs on its own
 

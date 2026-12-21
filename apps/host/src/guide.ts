@@ -37,7 +37,7 @@ After you change it, counterparts have no file access until you turn it on again
 1. Open **Settings → Phone** and let a paired phone reach OpenDual.
 2. Choose **Pair a phone** and scan the code with the OpenDual app. The code works once, for a short time.
 
-The phone and this computer must be on the same network, and OpenDual must be open here.` },
+The phone and this computer must be on the same network, and OpenDual must be open here. While this computer is using a server, what you see is the server's: its chats, counterparts and memory. This computer's apps, MCP servers and phone stay with this computer, which keeps running.` },
   { id: "tools", title: "Tools, MCP servers and what runs on its own", text: `Tools a Dual has been given run without asking, including ones that send or change things. To limit a counterpart, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
 Add more tools in **Settings → MCP servers**. Adding one restarts the local host, which stops work in progress.` },
