@@ -234,6 +234,8 @@ export const modelsSchema = z.object({ models: z.array(modelOptionSchema) });
 /** `signedIn` is the ChatGPT account's email and plan. While `signingIn`, the owner is finishing on OpenAI's page. */
 export const codexStatusSchema = z.object({
   found: z.boolean(), signedIn: z.string().nullable(), signingIn: z.boolean(), problem: z.string().nullable(),
+  /** What to type on OpenAI's page, when the host runs on a computer whose browser the owner is not using. */
+  code: z.string().optional(),
 });
 export const codexSignInSchema = z.object({ url: z.url() });
 export const hostNonceSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);

@@ -252,7 +252,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   mkdirSync(codexEnv.CODEX_HOME, { recursive: true });
   const engine = codexEngine(codexCommand, codexEnv);
   const codex = codexModels(engine);
-  const signIn = chatGptSignIn(codexCommand, codexEnv, () => codex.renew());
+  const signIn = chatGptSignIn(codexCommand, codexEnv, () => codex.renew(), Boolean(options.serverWorkspace));
   const closeCodex = () => {
     signIn.cancel();
     codex.close();

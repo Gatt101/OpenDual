@@ -46,6 +46,7 @@ it("shows each step of connecting ChatGPT", () => {
   expect(show({}, "It failed.")).toMatch(/Connect ChatGPT.*It failed\./);
   expect(show({}, "", true)).toMatch(/disabled=""[^>]*>Opening…/);
   expect(show({ signingIn: true })).toContain("Finish in your browser");
+  expect(show({ signingIn: true, code: "ABCD-1234" })).toContain("ABCD-1234");
   expect(show({ signedIn: "ana@example.com · Plus plan" })).toMatch(/Connected: ana@example.com · Plus plan.*Use another account.*Disconnect/);
 });
 

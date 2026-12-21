@@ -211,6 +211,15 @@ it("connects ChatGPT through OpenAI's page, can be cancelled, and says why it fa
   expect(await settled()).toEqual(connected);
 }, 20_000);
 
+it("signs a server in with a code to type, since its browser is not the owner's", async () => {
+  const app = await codexHost({ serverWorkspace: tmpdir() });
+  writeFileSync(`${app.log}.account`, "null");
+  expect(await app.json(`${ENGINE}/sign-in`, codexSignInSchema, "POST")).toEqual({ url: "https://auth.openai.com/codex/device" });
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual({ ...connected, signedIn: null, signingIn: true, code: "ABCD-1234" });
+  writeFileSync(`${app.log}.sign-in`, "");
+  await vi.waitFor(async () => expect(await app.json(ENGINE, codexStatusSchema)).toEqual(connected), 10_000);
+}, 20_000);
+
 it("disconnects ChatGPT", async () => {
   const app = await codexHost();
   expect(await app.json(ENGINE, codexStatusSchema)).toEqual(connected);

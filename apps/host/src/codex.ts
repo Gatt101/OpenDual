@@ -122,10 +122,12 @@ const SIGN_IN_MS = 10 * 60_000;
 
 /**
  * The owner's ChatGPT sign-in, done by their own Codex: it makes OpenAI's sign-in page, receives the answer and keeps
- * the sign-in in OpenDual's own folder. OpenDual only opens the page and learns whether it worked.
+ * the sign-in in OpenDual's own folder. OpenDual only opens the page and learns whether it worked. With `device`, the
+ * owner's browser is on another computer: OpenAI's page takes a code there instead of answering to this one.
  */
-export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env: NodeJS.ProcessEnv, changed: () => void) {
+export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env: NodeJS.ProcessEnv, changed: () => void, device = false) {
   let current: AbortController | undefined;
+  let code: string | undefined;
   let problem: string | null = null;
   /** Ends a sign-in still open. Codex may have just finished it unseen, so running processes are renewed all the same. */
   const stop = () => {
@@ -136,7 +138,7 @@ export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env
   };
   return {
     async status(): Promise<CodexStatus> {
-      if (current) return { found: true, signedIn: null, signingIn: true, problem: null };
+      if (current) return { found: true, signedIn: null, signingIn: true, problem: null, code };
       const command = await find();
       // Offline, Codex cannot say who is signed in. That is not the same as nobody.
       let failed: string | null = null;
@@ -151,6 +153,7 @@ export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env
       stop();
       const mine = current = new AbortController();
       problem = null;
+      code = undefined;
       const late = AbortSignal.timeout(SIGN_IN_MS);
       const end = (failure: string | null) => {
         if (current !== mine) return;
@@ -162,7 +165,10 @@ export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env
         const command = await find();
         if (!command) throw new Error("Codex was not found.");
         server = await appServer(command, env, AbortSignal.any([mine.signal, late]));
-        const { loginId, authUrl } = await server.request("account/login/start", { type: "chatgpt" }) as { loginId?: string; authUrl?: string };
+        const { loginId, userCode, ...page } = await server.request("account/login/start", { type: device ? "chatgptDeviceCode" : "chatgpt" }) as
+          { loginId?: string; authUrl?: string; verificationUrl?: string; userCode?: string };
+        const authUrl = device ? userCode && page.verificationUrl : page.authUrl;
+        if (current === mine) code = userCode;
         if (!authUrl) throw new Error("Codex did not open a sign-in page. Update Codex, then try again.");
         void server.notified("account/login/completed", (params) => params.loginId === loginId).then((result) => {
           if (result.success) changed();

@@ -31,7 +31,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     writeFileSync(`${log}.account`, "null");
     reply({});
   } else if (method === "account/login/start") {
-    reply({ type: params.type, loginId: "login-1", authUrl: "https://auth.openai.com/oauth/authorize?state=x" });
+    reply({ type: params.type, loginId: "login-1", ...(params.type === "chatgptDeviceCode"
+      ? { verificationUrl: "https://auth.openai.com/codex/device", userCode: "ABCD-1234" }
+      : { authUrl: "https://auth.openai.com/oauth/authorize?state=x" }) });
     emit({ method: "account/login/completed", params: { loginId: "an-older-login", success: true, error: null } });
     while (!existsSync(`${log}.sign-in`)) await delay(20);
     const error = readFileSync(`${log}.sign-in`, "utf8") || null;
