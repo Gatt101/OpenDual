@@ -1,3 +1,11 @@
+import type { KeyKind } from "@opendual/protocol";
+
+/** The environment variables that hold a key when none is saved. */
+export const environmentKeys: Record<KeyKind, string[]> = {
+  anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+  "openai-compatible": ["OPENAI_API_KEY"],
+};
+
 const blockedLaunch = new Set(["NODE_OPTIONS", "ELECTRON_RUN_AS_NODE"]);
 const blockedWithSavedKey: Record<keyof SavedKeys, string[]> = {
   composio: ["COMPOSIO_API_KEY"],
@@ -32,4 +40,4 @@ export function workerEnvironment(source: NodeJS.ProcessEnv, saved: SavedKeys = 
   return environment;
 }
 
-export { secretRedactor as credentialRedactor } from "@opendual/host/config";
+export { secretRedactor as credentialRedactor } from "./config.ts";

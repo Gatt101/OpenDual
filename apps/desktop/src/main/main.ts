@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
-import { deviceIdSchema } from "@opendual/secure-channel";
 import { z } from "zod";
 import { channels, type HostStatus } from "../shared/bridge.ts";
 import { webLink } from "../shared/web-link.ts";
@@ -13,7 +12,6 @@ import { diagnosticsReport } from "./diagnostics.ts";
 import { Feed } from "./feed.ts";
 import { RemoteHost } from "./remote.ts";
 import { PhoneAccess } from "./phone.ts";
-import { thisComputerOnly } from "./this-computer.ts";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
 import { Supervisor } from "./supervisor.ts";
@@ -75,7 +73,7 @@ async function start() {
     return { enabled, running, paired: devices.filter((device) => device.status === "paired").length };
   };
   const feed = new Feed(host, window.webContents);
-  const service = hostService(host, credentials, (url) => shell.openExternal(url));
+  const service = hostService(host, credentials, (url) => shell.openExternal(url), phone);
   const status = async (): Promise<HostStatus> => {
     const base = { version: app.getVersion(), dataFolder: data };
     try {
@@ -91,7 +89,7 @@ async function start() {
     const [credential, apps, phoneState] = await Promise.all([
       settings && settings.provider !== "codex" ? service.credential(settings.provider, settings.baseUrl).catch(() => undefined) : undefined,
       service.apps().catch(() => undefined),
-      phone.state().catch(() => undefined),
+      service.phone().catch(() => undefined),
     ]);
     const report = diagnosticsReport({
       version: current.version, versions: process.versions, os: `${process.platform} ${release()} ${process.arch}`, home: homedir(),
@@ -124,8 +122,10 @@ async function start() {
     [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.audit]: service.audit, [channels.prompt]: service.prompt, [channels.spending]: service.spending, [channels.evals]: service.evals,
     [channels.standingGrants]: service.standingGrants, [channels.allowFolder]: service.allowFolder, [channels.revokeGrant]: service.revokeGrant, [channels.setChatModel]: service.setChatModel,
     [channels.ownerProfile]: service.ownerProfile, [channels.saveOwnerProfile]: service.saveOwnerProfile, [channels.facts]: service.facts, [channels.changeFact]: service.changeFact,
-    // The path comes from the system window, never from the page.
-    [channels.chooseFolder]: async () => {
+    [channels.folders]: service.folders,
+    // On this computer the path comes from the system window, never from the page. A server takes only its own project folders.
+    [channels.chooseFolder]: async (path) => {
+      if (host.remote) return service.setFolder(path);
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose a project folder", properties: ["openDirectory", "createDirectory"] });
       return canceled || !filePaths[0] ? null : service.setFolder(filePaths[0]);
     },
@@ -142,11 +142,8 @@ async function start() {
     [channels.appTools]: service.appTools, [channels.setAppToolClass]: service.setAppToolClass,
     [channels.mcpServers]: service.mcpServers, [channels.addMcpServer]: service.addMcpServer, [channels.removeMcpServer]: service.removeMcpServer,
     [channels.watch]: (id) => feed.watch(id === null ? null : idSchema.parse(id)),
-    [channels.phone]: () => phone.state(),
-    [channels.setPhone]: (enabled) => phone.enable(z.boolean().parse(enabled)),
-    [channels.pairPhone]: () => phone.pair(),
-    [channels.revokePhone]: (deviceId) => phone.revoke(deviceIdSchema.parse(deviceId)),
-    [channels.cancelPairing]: (deviceId) => phone.cancelPairing(deviceIdSchema.parse(deviceId)),
+    [channels.phone]: service.phone, [channels.setPhone]: service.setPhone, [channels.pairPhone]: service.pairPhone,
+    [channels.revokePhone]: service.revokePhone, [channels.cancelPairing]: service.cancelPairing,
     [channels.remote]: service.remote, [channels.connectRemote]: switched(service.connectRemote), [channels.switchComputer]: switched(service.switchComputer), [channels.removeRemote]: switched(service.removeRemote),
     [channels.status]: status,
     [channels.restartHost]: async () => { await host.restart().catch(() => {}); return status(); },
@@ -155,8 +152,7 @@ async function start() {
     [channels.copyMessage]: (text: unknown) => { clipboard.writeText(z.string().max(2_000_000).parse(text)); },
     [channels.reportBadAnswer]: service.reportBadAnswer,
   };
-  for (const [channel, own] of Object.entries(handlers)) {
-    const handle = thisComputerOnly(channel, own, () => host.remote?.name);
+  for (const [channel, handle] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       if (!trusted(event)) throw new Error("OpenDual rejected an untrusted request.");
       return handle(...args);

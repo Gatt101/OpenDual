@@ -59,7 +59,7 @@ export function RemoteSection({ api }: { api: DesktopApi }) {
         </label>
         <div className="mcp-actions"><button type="submit" className="button button-green">{busy ? "Connecting" : "Connect"}</button></div>
       </form>
-      <p className="settings-note">Chats, routines, memory and models live on the server; keys, apps, MCP servers and the project folder are set there with <code>sudo opendual setup</code>.
+      <p className="settings-note">A server is separate from this computer: it has its own chats, memory, keys, apps, MCP servers, project folder and phones. While you use it, Settings shows and changes the server's.
         Sign in with an SSH key (ssh-agent or your SSH config), and connect once in a terminal first so the server's host key is trusted.</p>
       {problem && <p className="inline-error" role="alert">{problem}</p>}
     </fieldset>

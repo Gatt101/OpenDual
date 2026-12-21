@@ -22,7 +22,7 @@ export function QrCode({ qr }: { qr: PairingView["qr"] }) {
   );
 }
 
-export function PhoneSection({ api }: { api: DesktopApi }) {
+export function PhoneSection({ api, server }: { api: DesktopApi; server?: string }) {
   const [state, setState] = useState<PhoneState>();
   const [offer, setOffer] = useState<PairingView>();
   const [now, setNow] = useState(Date.now);
@@ -86,10 +86,11 @@ export function PhoneSection({ api }: { api: DesktopApi }) {
             setState(await api.setPhone(enabled));
           }, "Could not change phone access.");
         }} />
-        Let a paired phone reach OpenDual on this network
+        Let a paired phone reach OpenDual on {server ?? "this network"}
       </label>
-      <p className="settings-note">Your phone talks to this computer directly, encrypted with a key from the pairing code.
-        Windows may ask whether OpenDual can use your network: allow private networks only.</p>
+      <p className="settings-note">{server
+        ? `Your phone talks to ${server} over Tailscale, encrypted with a key from the pairing code. Install Tailscale on the server and on your phone first, with the same account. Phones paired with this computer stay with this computer.`
+        : "Your phone talks to this computer directly, encrypted with a key from the pairing code. Windows may ask whether OpenDual can use your network: allow private networks only."}</p>
       {state?.error && <p className="inline-error">{state.error}</p>}
       {state?.running && <>
         <p className="key-state">Reachable at {state.urls.length ? state.urls.map((url) => url.replace("http://", "")).join(", ") : "no network address yet"}</p>
@@ -110,7 +111,8 @@ export function PhoneSection({ api }: { api: DesktopApi }) {
           }, "Could not create a pairing code.")}>Pair a phone</button>
         )}
         {paired && <p className="key-state" role="status">Paired with {paired}.</p>}
-        {devices.length > 0 && <ul className="device-list">
+      </>}
+      {devices.length > 0 && <ul className="device-list">
           {devices.map((device) => <li key={device.id}>
             <span>{device.name}<small>Paired {device.pairedAt ? dateFormat.format(device.pairedAt) : ""}</small></span>
             <button type="button" className="quiet-button" onClick={() => void act(async () => {
@@ -118,7 +120,6 @@ export function PhoneSection({ api }: { api: DesktopApi }) {
             }, "Could not remove the device.")}>Remove</button>
           </li>)}
         </ul>}
-      </>}
       {problem && <p className="inline-error" role="alert">{problem}</p>}
     </fieldset>
   );

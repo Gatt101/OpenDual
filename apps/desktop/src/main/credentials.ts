@@ -4,13 +4,9 @@ import { dirname } from "node:path";
 import { safeStorage } from "electron";
 import { keyKinds, type KeyKind } from "@opendual/protocol";
 import { z } from "zod";
+import type { KeyVault } from "@opendual/host/owner-controls";
+import { environmentKeys, workerEnvironment, type SavedKeys } from "@opendual/host/saved-keys";
 import type { CredentialState } from "../shared/bridge.ts";
-import { workerEnvironment, type SavedKeys } from "./worker-environment.ts";
-
-const environmentKeys: Record<KeyKind, string[]> = {
-  anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
-  "openai-compatible": ["OPENAI_API_KEY"],
-};
 
 const mcpTokenSchema = z.object({ name: z.string(), url: z.string(), token: z.string().min(1) });
 
@@ -18,7 +14,7 @@ const mcpTokenSchema = z.object({ name: z.string(), url: z.string(), token: z.st
  * One encrypted file per provider. The Anthropic file holds one key; the OpenAI-compatible file holds a key per
  * server origin, so OpenRouter, Groq and the others each keep their own and each goes only to its own server.
  */
-export class Credentials {
+export class Credentials implements KeyVault {
   private readonly paths: Record<KeyKind | "composio", string>;
   constructor(paths: Record<KeyKind | "composio", string>) {
     this.paths = paths;

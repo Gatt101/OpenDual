@@ -11,7 +11,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Credentials } from "../src/main/credentials.ts";
 import { hostService } from "../src/main/service.ts";
 import type { Supervisor } from "../src/main/supervisor.ts";
-import { addServer, appToolClasses, listServers, loadMcpCredentials, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "../src/main/tools-config.ts";
+import { addServer, appToolClasses, listServers, loadMcpCredentials, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "@opendual/host/tools-config";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -173,14 +173,14 @@ it("keeps the Apps controls available when the saved key cannot be opened", asyn
   const file = join(dir, "composio.bin");
   writeFileSync(file, "corrupt");
   vi.stubEnv("COMPOSIO_API_KEY", "");
-  const supervisor = { restart: vi.fn(async () => {}) } as unknown as Supervisor;
+  const supervisor = { dataDirectory: dir, restartLocal: vi.fn(async () => {}) } as unknown as Supervisor;
   const service = hostService(supervisor, credentials(dir), async () => {});
   try {
     await expect(service.apps()).resolves.toMatchObject({
       key: { source: "stored", available: true }, connections: [], error: expect.stringContaining("Replace it or remove it"),
     });
     await expect(service.saveAppsKey(null)).resolves.toMatchObject({ key: { source: "missing" } });
-    expect(supervisor.restart).toHaveBeenCalledOnce();
+    expect(supervisor.restartLocal).toHaveBeenCalledOnce();
   } finally {
     vi.unstubAllEnvs();
   }
@@ -233,15 +233,15 @@ it("moves to another folder, stands in for a missing one, and changes nothing wh
   const start = () => startHost({ dataDir: directory, port: 0, provider });
   let host = await start();
   const client = async () => hostClient(Number(new URL(host.url).port), readToken(directory));
-  const supervisor = { dataDirectory: directory, client, restart: async () => { await host.close(); host = await start(); return client(); } };
+  const supervisor = { dataDirectory: directory, client, local: client, restartLocal: async () => { await host.close(); host = await start(); return client(); } };
   const service = hostService(supervisor as unknown as Supervisor, credentials(directory), async () => {});
   try {
     expect(await service.setFolder(project)).toMatchObject({ own: false, unavailable: null });
     renameSync(project, join(base, "away"));
-    await supervisor.restart();
+    await supervisor.restartLocal();
     expect(await service.workspace()).toMatchObject({ own: true, unavailable: expect.any(String) });
     renameSync(join(base, "away"), project);
-    await supervisor.restart();
+    await supervisor.restartLocal();
     expect(await service.workspace()).toMatchObject({ own: false, unavailable: null });
 
     const chat = await service.create("Waiting");

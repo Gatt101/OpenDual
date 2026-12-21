@@ -20,7 +20,7 @@ const presets: Preset[] = [
     tokenUrl: "https://huggingface.co/settings/tokens", icon: Globe },
 ];
 
-export function McpSection({ api }: { api: DesktopApi }) {
+export function McpSection({ api, server: remote }: { api: DesktopApi; server?: string }) {
   const [servers, setServers] = useState<McpServerInfo[]>();
   const [kind, setKind] = useState<"url" | "command">("url");
   const [form, setForm] = useState({ name: "", url: "", token: "", command: "" });
@@ -73,7 +73,8 @@ export function McpSection({ api }: { api: DesktopApi }) {
     <div>
       <fieldset disabled={Boolean(busy)}>
         <legend>MCP servers</legend>
-        <p className="settings-note">Give OpenDual tools from any server that speaks MCP. Adding one checks that it answers, then restarts the local host.</p>
+        <p className="settings-note">Give OpenDual tools from any server that speaks MCP. Adding one checks that it answers, then restarts OpenDual.
+          {remote && ` These are ${remote}'s own, separate from this computer's.`}</p>
         {servers && servers.length > 0 && <ul className="device-list">
           {servers.map((server) => <li key={server.name} className="connected">
             <span><span className="server-name">{server.name}</span><small className="mono-meta">{server.target}{server.signedIn ? " · token saved" : ""}</small></span>
@@ -104,7 +105,7 @@ export function McpSection({ api }: { api: DesktopApi }) {
 
         <h4 className="apps-heading">{tokenFor ? `Add ${tokenFor.title}` : "Add your own"}</h4>
         <form className="mcp-form" onSubmit={submit}>
-          {!tokenFor && <div className="segmented" role="radiogroup" aria-label="Server type">
+          {!tokenFor && !remote && <div className="segmented" role="radiogroup" aria-label="Server type">
             <label><input type="radio" name="mcp-kind" checked={kind === "url"} onChange={() => setKind("url")} /><Server aria-hidden="true" />Web address</label>
             <label><input type="radio" name="mcp-kind" checked={kind === "command"} onChange={() => setKind("command")} /><Terminal aria-hidden="true" />Command on this computer</label>
           </div>}
@@ -127,7 +128,8 @@ export function McpSection({ api }: { api: DesktopApi }) {
           </div>
         </form>
         {kind === "command" && <p className="settings-note">Put a part that contains spaces in double quotes.</p>}
-        <p className="settings-note">Server settings are saved in tools.json. Tokens entered here are encrypted for this device.</p>
+        <p className="settings-note">{remote ? `Tokens entered here are saved on ${remote}, where only OpenDual can read them. A server takes web addresses only, not commands.`
+          : "Server settings are saved in tools.json. Tokens entered here are encrypted for this device."}</p>
       </fieldset>
     </div>
   );

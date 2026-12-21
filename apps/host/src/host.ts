@@ -24,9 +24,10 @@ import {
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
+import { controlRequestSchema, type ControlMethod } from "@opendual/protocol/controls";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
-import type { ZodType } from "zod";
+import { ZodError, type ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { chatSearchTools } from "./chat-search.ts";
@@ -41,6 +42,7 @@ import { chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexComma
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 import { MAX_GRANTS } from "./grants.ts";
+import { ownerControls, type KeyVault, type PhoneControl } from "./owner-controls.ts";
 import { checkDrafts, draftBlock } from "./app-routines.ts";
 import { WATCH_EVERY_MS, watchApps, type RunAppTool } from "./watching.ts";
 
@@ -58,8 +60,13 @@ export interface HostOptions {
   standIns?: readonly Tool[];
   /** Unlocks tokens saved through desktop Settings. */
   mcpToken?: McpTokenResolver;
+  /** Settings for a host with none saved yet. */
   initialSettings?: SettingsInput;
+  /** The model and owner from a server setup that was just run. They replace the saved ones, once. */
+  setup?: Settings;
   serverWorkspace?: string;
+  /** Lets the owner manage this host's keys, apps, MCP servers, folder and phones over /v1/control (a server's host). */
+  manage?: { vault: KeyVault; phone?: PhoneControl; serverRoot?: string; restart(): void };
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
@@ -175,6 +182,15 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
   try {
     const token = loadToken(options.dataDir);
     store = new SqliteStore(join(options.dataDir, "host.sqlite"));
+    if (options.setup) {
+      const { provider, baseUrl, model, owner } = options.setup;
+      const saved = store.getSettings();
+      const same = saved?.provider === provider && saved.baseUrl === baseUrl;
+      // Setup asks only for the model and the owner, so approvals and the rest stay as the owner chose them.
+      store.saveSettings(settingsSchema.parse({
+        ...options.setup, ...saved, provider, baseUrl, model, owner, fastModel: same ? saved.fastModel : undefined, setupDone: true,
+      }));
+    }
     const scheduleClock = options.scheduleClock ?? systemClock;
     let tools = options.tools;
     if (!tools) {
@@ -216,7 +232,6 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Settings saved before first-run setup existed, or conversations without saved settings, mean an owner already set up.
   const settings = () => {
     const saved = store.getSettings();
-    if (options.serverWorkspace && options.initialSettings) return settingsSchema.parse({ ...saved, ...options.initialSettings, setupDone: true });
     return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.listConversations().length > 0 });
   };
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
@@ -432,6 +447,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (!typed) throw new RequestError(409, "This counterpart supports typed requests only.");
   }
 
+  /** The answer goes out first. A caller that left early still gets its change put to use. */
+  function restartAfter(response: ServerResponse): void {
+    if (response.destroyed) options.manage?.restart();
+    else response.once("close", () => options.manage?.restart());
+  }
+
   const counterpartOf = (conversationId: string) => store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID;
 
   /** New work is refused while the owner has the counterpart paused or it used up its day; its chats and settings stay usable. */
@@ -442,6 +463,18 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (reason === "paused") throw new RequestError(409, `${name} is paused. Resume it to send a message.`, "counterpart-paused");
     if (reason === "daily-limit") throw new RequestError(409, `${name} reached its daily token limit. Raise the limit in its profile, or try again later.`, "daily-limit");
   }
+
+  /** Names this run of the host, so whoever asked for a restart can tell when the next one answers. */
+  const started = randomUUID();
+  const { manage } = options;
+  /** A change was made that the next run of the host puts to use. Reads after it do not ask for another. */
+  let restarting = false;
+  const restartingControls = new Set<ControlMethod>(["saveKey", "saveAppsKey", "setAppToolClass", "addMcpServer", "removeMcpServer", "setFolder"]);
+  const controls = manage && ownerControls({
+    dataDir: options.dataDir, vault: manage.vault, phone: manage.phone, serverRoot: manage.serverRoot,
+    busy: async () => activity().length > 0,
+    restart: async () => { restarting = true; },
+  });
 
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = checkedUrl(request);
@@ -483,6 +516,26 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "meeting.question":
           // ponytail: accepted by the contract only; handled once Claude Meet (X2) is integrated.
           throw new RequestError(501, "Meeting events are not handled yet.");
+      }
+    }
+    if (manage && controls && url.pathname === "/v1/control" && request.method === "POST") {
+      const { method, args } = await readJson(request, controlRequestSchema);
+      try {
+        const value = await controls[method](...args);
+        return respond(response, 200, { value, started, restarting: restarting && restartingControls.has(method) });
+      } catch (error) {
+        if (error instanceof ZodError) throw new RequestError(400, "Check what you entered, then try again.");
+        const redact = options.redactProviderError ?? secretRedactor(process.env);
+        throw new RequestError(409, redact(error instanceof Error ? error.message : "That did not work.").slice(0, 500));
+      } finally {
+        if (restarting && restartingControls.has(method)) restartAfter(response);
+      }
+    }
+    if (manage && url.pathname === "/v1/restart") {
+      if (request.method === "GET") return respond(response, 200, { started });
+      if (request.method === "POST") {
+        restartAfter(response);
+        return respond(response, 202, { started });
       }
     }
     if (url.pathname === "/v1/workspace" && request.method === "GET") {

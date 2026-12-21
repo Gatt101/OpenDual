@@ -32,7 +32,7 @@ const popular: App[] = [
 ];
 
 /** Apps the Dual can use: pick one, sign in through the browser, done. */
-export function AppsSection({ api }: { api: DesktopApi }) {
+export function AppsSection({ api, server }: { api: DesktopApi; server?: string }) {
   const [state, setState] = useState<AppsState>();
   const [key, setKey] = useState("");
   const [query, setQuery] = useState("");
@@ -125,6 +125,7 @@ export function AppsSection({ api }: { api: DesktopApi }) {
     <div className="apps">
       <fieldset>
         <legend>Apps</legend>
+        {server && <p className="settings-note">These are {server}'s own apps, separate from this computer's.</p>}
         <p className="settings-note">Sign in once, then enable the app for a counterpart. Enabled actions, including sending and deleting, run automatically.</p>
 
         {state && !hasKey && <div className={`setup-card ${askedFor ? "setup-card-asked" : ""}`}>
@@ -163,8 +164,8 @@ export function AppsSection({ api }: { api: DesktopApi }) {
 
         {state && hasKey && <details className="apps-advanced">
           <summary>Composio key</summary>
-          <p className="key-state">{state.key.source === "stored" ? "Encrypted on this device." : "Using COMPOSIO_API_KEY from the environment."}</p>
-          <p className="settings-note">Saving or removing the key restarts the local host and stops active runs.</p>
+          <p className="key-state">{state.key.source === "stored" ? (server ? `Saved on ${server}, where only OpenDual can read it.` : "Encrypted on this device.") : "Using COMPOSIO_API_KEY from the environment."}</p>
+          <p className="settings-note">Saving or removing the key restarts OpenDual{server ? ` on ${server}` : ""} and stops active runs.</p>
           <div className="key-row">
             <input type="password" aria-label="New Composio API key" autoComplete="off" placeholder="Replace with a new key" value={key}
               maxLength={4096} disabled={!state.key.available} onChange={(event) => setKey(event.target.value)} />

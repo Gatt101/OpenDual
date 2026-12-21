@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { credentialRedactor, workerEnvironment } from "../src/main/worker-environment.ts";
+import { credentialRedactor, workerEnvironment } from "@opendual/host/saved-keys";
 
 const supplied = {
   ANTHROPIC_API_KEY: "environment-fixture",

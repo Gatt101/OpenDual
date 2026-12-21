@@ -130,6 +130,7 @@ export interface LoadedTools {
  * With a Composio key, the owner's connected apps come as one more server, "apps".
  */
 export async function loadTools(dataDir: string, options: {
+  /** A server: no shell, and MCP servers by web address only. `workspace` is used until the owner chooses a folder. */
   restrictedServer?: boolean;
   workspace?: string;
   connectTimeoutMs?: number;
@@ -137,8 +138,14 @@ export async function loadTools(dataDir: string, options: {
   composioKey?: string;
   mcpToken?: McpTokenResolver;
 } = {}): Promise<LoadedTools> {
-  const config = options.restrictedServer ? toolsConfigSchema.parse({ workspace: options.workspace }) : await readToolsConfig(dataDir);
+  const saved = await readToolsConfig(dataDir);
   const problems: string[] = [];
+  const allowed = Object.entries(saved.servers).filter(([name, { command }]) => {
+    if (!options.restrictedServer || command === undefined) return true;
+    problems.push(`${name}: left out, because a server runs no commands.`);
+    return false;
+  });
+  const config = options.restrictedServer ? { ...saved, workspace: saved.workspace ?? options.workspace, servers: Object.fromEntries(allowed) } : saved;
   let workspace = resolve(dataDir, config.workspace ?? "workspace");
   let unavailable: string | undefined;
   // A folder chosen elsewhere is never made here: one that was moved, or is on an unplugged drive, must not come back empty.

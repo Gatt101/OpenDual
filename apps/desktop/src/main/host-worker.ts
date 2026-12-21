@@ -1,8 +1,8 @@
 import { startHost } from "@opendual/host";
 import type { PhoneFacts } from "@opendual/host/self";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
-import type { McpCredential } from "./tools-config.ts";
-import { credentialRedactor } from "./worker-environment.ts";
+import { credentialRedactor } from "@opendual/host/saved-keys";
+import type { McpCredential } from "@opendual/host/tools-config";
 
 /** How long the app may take to say how phone access is. */
 const PHONE_MS = 5_000;

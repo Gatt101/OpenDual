@@ -17,12 +17,13 @@ export class HostError extends Error {
   }
 }
 
-async function jsonRequest(url: URL, agent: Agent, { token, body: value, method = "GET", maxBytes = 4 * 1024 * 1024, headers = {} }: {
+async function jsonRequest(url: URL, agent: Agent, { token, body: value, method = "GET", maxBytes = 4 * 1024 * 1024, timeoutMs = 10_000, headers = {} }: {
   token?: string;
   headers?: Record<string, string>;
   body?: object;
   method?: "GET" | "POST" | "PUT" | "DELETE";
   maxBytes?: number;
+  timeoutMs?: number;
 }) {
   const body = value === undefined ? undefined : JSON.stringify(value);
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
@@ -34,7 +35,7 @@ async function jsonRequest(url: URL, agent: Agent, { token, body: value, method 
         ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
         ...(body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }),
       },
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(timeoutMs),
     }, resolve);
     outbound.once("error", reject);
     outbound.end(body);
@@ -92,10 +93,10 @@ export function hostClient(port: number, token: string, verifyError = "Could not
   const headers: Record<string, string> = hostPort === port ? {} : { Host: `${LOOPBACK}:${hostPort}` };
   const connect = () => authenticateHost(base, hostPort, token, headers).catch((cause: unknown) => { throw new Error(verifyError, { cause }); });
   const client = {
-    async request<T>(path: string, schema: ZodType<T>, body?: object, method: "GET" | "POST" | "PUT" | "DELETE" = body === undefined ? "GET" : "POST"): Promise<T> {
+    async request<T>(path: string, schema: ZodType<T>, body?: object, method: "GET" | "POST" | "PUT" | "DELETE" = body === undefined ? "GET" : "POST", timeoutMs?: number): Promise<T> {
       const agent = await connect();
       try {
-        const { status, value } = await jsonRequest(new URL(path, base), agent, { token, body, method, headers });
+        const { status, value } = await jsonRequest(new URL(path, base), agent, { token, body, method, headers, timeoutMs });
         if (status < 200 || status >= 300) {
           const error = errorSchema.safeParse(value);
           throw new HostError(status, error.success ? error.data.error : "OpenDual host request failed.", error.data?.code);

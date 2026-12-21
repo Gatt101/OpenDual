@@ -1,19 +1,77 @@
-import { localConfig } from "./config.ts";
-import { keyEnvironment, readServerConfig } from "./server-config.ts";
-import { startHost } from "./host.ts";
+import { serverPhone } from "./admin-socket.ts";
+import { localConfig, secretRedactor } from "./config.ts";
+import { startHost, type OpenDualHost } from "./host.ts";
+import { KeyFile } from "./key-file.ts";
+import { prepareDataDirectory } from "./private-data.ts";
+import { workerEnvironment } from "./saved-keys.ts";
+import { applySetup, readServerConfig } from "./server-config.ts";
+import { headerSecrets } from "./tools-config.ts";
+
+/** Where `opendual setup` keeps project folders: besides its own data, the only place the service may write (deploy/vps). */
+const SERVER_PROJECTS = "/srv/opendual";
+const PHONE_SOCKET = "/run/opendual-phone/admin.sock";
+
+/** What the process was started with, before any saved key. */
+const environment = { ...process.env };
+let host: OpenDualHost | undefined;
+let stopping = false;
+let restarting = Promise.resolve();
+
+async function start(): Promise<OpenDualHost> {
+  const config = localConfig();
+  const vps = environment.OPENDUAL_VPS === "1";
+  prepareDataDirectory(config.dataDir);
+  const keys = new KeyFile(config.dataDir);
+  const setup = vps ? readServerConfig(environment.CREDENTIALS_DIRECTORY ?? "/etc/opendual") : undefined;
+  const used = setup && await applySetup(config.dataDir, keys, setup);
+  const next = workerEnvironment(environment, keys.saved());
+  for (const name of Object.keys(process.env)) if (!(name in next)) delete process.env[name];
+  Object.assign(process.env, next);
+  const phone = vps ? serverPhone(PHONE_SOCKET) : undefined;
+  const started = await startHost({
+    ...config,
+    redactProviderError: secretRedactor(process.env, await headerSecrets(config.dataDir)),
+    ...(setup && { serverWorkspace: setup.workspace, initialSettings: setup.settings }),
+    ...(used && { setup: setup.settings }),
+    ...(phone && { phone: async () => {
+      const { enabled, running, devices } = await phone.state();
+      return { enabled, running, paired: devices.filter(({ status }) => status === "paired").length };
+    } }),
+    manage: { vault: keys, phone, ...(vps && { serverRoot: SERVER_PROJECTS }), restart },
+  });
+  used?.();
+  console.log(`OpenDual host is listening at ${started.url}`);
+  return started;
+}
+
+/** Starts again in this process, so systemd sees no crash and the phone service keeps running. */
+function restart(): void {
+  if (stopping) return;
+  // After any restart already under way, which may have read the files before this change.
+  restarting = restarting.then(async () => {
+    if (stopping) return;
+    await host?.close();
+    if (!stopping) host = await start();
+  }).catch(fail);
+}
+
+function fail(error: unknown): void {
+  console.error(error instanceof Error ? error.message : "Could not start the OpenDual host.");
+  process.exit(1);
+}
+
+function shutdown(): void {
+  stopping = true;
+  void (async () => {
+    await restarting;
+    await host?.close();
+  })().catch(() => { process.exitCode = 1; });
+}
 
 try {
-  const directory = process.env.CREDENTIALS_DIRECTORY;
-  const server = process.env.OPENDUAL_VPS === "1" ? readServerConfig(directory ?? "/etc/opendual") : undefined;
-  if (server) Object.assign(process.env, keyEnvironment(server.settings, server.key));
-  const host = await startHost({
-    ...localConfig(), ...(server && { initialSettings: server.settings, serverWorkspace: server.workspace }),
-  });
-  console.log(`OpenDual host is listening at ${host.url}`);
-  const shutdown = () => { void host.close().catch(() => { process.exitCode = 1; }); };
+  host = await start();
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
 } catch (error) {
-  console.error(error instanceof Error ? error.message : "Could not start the OpenDual host.");
-  process.exitCode = 1;
+  fail(error);
 }

@@ -1,9 +1,13 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { settingsSchema } from "@opendual/protocol";
 import { OPENCODE_BASE_URL } from "@opendual/core/providers/openai";
 import type { Provider } from "@opendual/core/types";
 import { defaultSettings } from "./host.ts";
+import type { KeyFile } from "./key-file.ts";
+import { keyOrigin } from "./owner-controls.ts";
+import { setWorkspaceFolder } from "./tools-config.ts";
 
 export function serverSettings(name: string, timeZone: string, provider: string, model: string) {
   if (provider !== "anthropic" && provider !== "openai" && provider !== "opencode" && provider !== "codex") throw new Error("Choose anthropic, openai, opencode or codex.");
@@ -31,7 +35,23 @@ export function readServerConfig(directory: string) {
       typeof model !== "string" || typeof workspace !== "string" || typeof key !== "string" || (!key && provider !== "codex")) {
     throw new Error("Invalid server configuration.");
   }
-  return { settings: serverSettings(name, timeZone, provider, model), workspace, key };
+  const stamp = createHash("sha256").update(JSON.stringify([name, timeZone, provider, model, workspace, key])).digest("hex");
+  return { settings: serverSettings(name, timeZone, provider, model), workspace, key, stamp };
+}
+
+/**
+ * Puts a finished `opendual setup` to use, once: its key and project folder are saved where Settings changes them, so
+ * what the owner sets later stays. Returns undefined when this setup was used before, else a function to call once the
+ * host has started with its settings.
+ */
+export async function applySetup(dataDir: string, keys: KeyFile, setup: ReturnType<typeof readServerConfig>): Promise<(() => void) | undefined> {
+  const file = join(dataDir, "setup.json");
+  try {
+    if ((JSON.parse(readFileSync(file, "utf8")) as { applied?: unknown } | null)?.applied === setup.stamp) return undefined;
+  } catch { /* none used yet, or the note is damaged: use this setup */ }
+  if (setup.key && setup.settings.provider !== "codex") await keys.save(setup.settings.provider, setup.key, keyOrigin(setup.settings.baseUrl));
+  setWorkspaceFolder(dataDir, setup.workspace);
+  return () => writeFileSync(file, JSON.stringify({ applied: setup.stamp }), { mode: 0o600 });
 }
 
 export async function testServerModel(provider: Provider): Promise<void> {

@@ -1,61 +1,13 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
-import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
+import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
+import type { AppInfo, AppToolClass } from "@opendual/tools/apps";
 
 export type { ConversationState } from "@opendual/protocol/companion";
+export type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
 export type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
-/** An app tool with the class it runs under: the owner's when `chosen`, else the one Composio suggests. */
-export interface AppToolSetting extends AppTool { class: AppToolClass; chosen: boolean }
-
-export interface CredentialState {
-  source: "stored" | "environment" | "missing";
-  available: boolean;
-  /** For a stored OpenAI-compatible key: the only server origin it is sent to. */
-  origin?: string;
-}
-
-export interface PhoneDevice {
-  id: string;
-  name: string | null;
-  status: "pending" | "paired";
-  pairedAt: number | null;
-  expiresAt: number | null;
-  lastSeenAt: number | null;
-}
-
-export interface PhoneState {
-  enabled: boolean;
-  running: boolean;
-  urls: string[];
-  devices: PhoneDevice[];
-  error: string | null;
-}
-
-/** A pairing code to show. The QR modules carry the device key, so this never leaves the desktop. */
-export interface PairingView {
-  deviceId: string;
-  urls: string[];
-  expiresAt: number;
-  qr: { size: number; dark: boolean[] };
-}
-
-export interface AppsState {
-  key: CredentialState;
-  connections: AppConnection[];
-  /** Composio could not be reached, or did not accept the key. */
-  error?: string;
-}
-
-export interface McpServerInfo {
-  name: string;
-  /** The web address, or the command line. */
-  target: string;
-  kind: "url" | "command";
-  /** A token is saved for it. */
-  signedIn: boolean;
-}
 export interface McpServerInput { name: string; url?: string; token?: string; command?: string }
 
 export interface ComputerEntry { id: string; name: string; target: string }
@@ -94,8 +46,10 @@ export interface DesktopApi {
   /** Saves a reported reply as a redacted, replayed eval case on this computer. */
   reportBadAnswer(runId: string): Promise<EvalCase>;
   workspace(): Promise<FolderStatus>;
-  /** Asks the owner for a folder in a system window. Null when they close it. */
-  chooseFolder(): Promise<FolderStatus | null>;
+  /** On this computer, asks the owner for a folder in a system window. Null when they close it. On a server, uses `path`, one of its own folders. */
+  chooseFolder(path?: string): Promise<FolderStatus | null>;
+  /** The folders a server offers for its project folder. */
+  folders(): Promise<string[]>;
   counterparts(): Promise<CounterpartProfile[]>;
   templates(): Promise<CounterpartTemplate[]>;
   createCounterpart(input: CreateCounterpart): Promise<CounterpartProfile>;
@@ -175,6 +129,7 @@ export const channels = {
   openLink: "opendual:open-link",
   workspace: "opendual:workspace",
   chooseFolder: "opendual:choose-folder",
+  folders: "opendual:folders",
   counterparts: "opendual:counterparts",
   templates: "opendual:templates",
   inbox: "opendual:inbox",

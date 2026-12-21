@@ -1,13 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { prepareDataDirectory } from "@opendual/host/private-data";
+import type { McpServerInfo } from "@opendual/protocol/controls";
 import { configuredMcpTransport, parseToolsConfig, readToolsConfig, TOOLS_CONFIG_FILE, toolsConfigSchema, type McpServerConfig, type ToolsConfig } from "@opendual/tools";
 import { appToolClassSchema, type AppToolClass } from "@opendual/tools/apps";
 import { McpClient, mcpTools } from "@opendual/tools/mcp";
 import { z } from "zod";
-import type { McpServerInfo } from "../shared/bridge.ts";
-import type { Credentials } from "./credentials.ts";
+import type { KeyVault } from "./owner-controls.ts";
+import { prepareDataDirectory } from "./private-data.ts";
+
+/** A desktop's secure storage, which keeps MCP tokens encrypted in tools.json. */
+interface TokenStore {
+  sealMcpToken(name: string, url: string, token: string): Promise<string>;
+  openMcpToken(name: string, url: string, encrypted: string): Promise<string | undefined>;
+}
 
 const inputSchema = z.object({
   name: z.string().trim().regex(/^[A-Za-z0-9-]{1,32}$/, "Use letters, digits and - for the name, at most 32.").refine((name) => name !== "apps", "The name apps is taken by your connected apps."),
@@ -35,7 +41,7 @@ export async function listServers(dataDir: string): Promise<McpServerInfo[]> {
 }
 
 /** Checks that the server answers and lists its tools, then saves it. Returns how many tools it offers. */
-export async function addServer(dataDir: string, input: unknown, credentials: Pick<Credentials, "sealMcpToken">): Promise<number> {
+export async function addServer(dataDir: string, input: unknown, vault: Pick<KeyVault, "sealMcpToken">): Promise<number> {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Check the server details.");
   const { name, url, token, command } = parsed.data;
@@ -49,7 +55,10 @@ export async function addServer(dataDir: string, input: unknown, credentials: Pi
   const server: McpServerConfig = url ? { grantId, url } : { grantId, command: program ?? "", args, cwd: "." };
   const next = toolsConfigSchema.safeParse({ servers: { [name]: server } });
   if (!next.success) throw new Error(next.error.issues.map((issue) => issue.message).join(" "));
-  if (url && token) server.encryptedToken = await credentials.sealMcpToken(name, url, token);
+  if (url && token) {
+    if (vault.sealMcpToken) server.encryptedToken = await vault.sealMcpToken(name, url, token);
+    else server.headers = { Authorization: `Bearer ${token}` };
+  }
 
   const signal = AbortSignal.timeout(15_000);
   let client: McpClient | undefined;
@@ -80,7 +89,7 @@ export function removeServer(dataDir: string, name: unknown): void {
 }
 
 /** Migrate existing bearer headers when the system store is available, then unlock tokens for this worker. */
-export async function loadMcpCredentials(dataDir: string, credentials: Pick<Credentials, "sealMcpToken" | "openMcpToken">): Promise<McpCredential[]> {
+export async function loadMcpCredentials(dataDir: string, credentials: TokenStore): Promise<McpCredential[]> {
   let config = await readToolsConfig(dataDir);
   const migrated = new Map<string, { url: string; header: string; value: string; encryptedToken: string }>();
   for (const [name, { url, headers, encryptedToken }] of Object.entries(config.servers)) {
@@ -112,6 +121,13 @@ export async function loadMcpCredentials(dataDir: string, credentials: Pick<Cred
     if (token) unlocked.push({ name, url, encryptedToken, token });
   }
   return unlocked;
+}
+
+/** Header values kept readable in tools.json, so they can be cut from anything a server sends back. */
+export async function headerSecrets(dataDir: string): Promise<string[]> {
+  const { servers } = await readToolsConfig(dataDir);
+  return Object.values(servers).flatMap(({ headers }) => Object.values(headers ?? {}))
+    .map((value) => value.replace(/^Bearer[ \t]+/i, "")).filter(Boolean);
 }
 
 /** Whether `path` is `folder` or somewhere under it. */

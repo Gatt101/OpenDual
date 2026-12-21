@@ -1,6 +1,8 @@
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { utilityProcess, type UtilityProcess } from "electron";
+import type { PhoneControl } from "@opendual/host/owner-controls";
+import { pairingViewSchema, phoneDevicesSchema } from "@opendual/protocol/controls";
 import { z } from "zod";
 import type { PairingView, PhoneState } from "../shared/bridge.ts";
 import type { Supervisor } from "./supervisor.ts";
@@ -11,17 +13,10 @@ const workerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("result"), id: z.string(), ok: z.boolean(), value: z.unknown().optional(), error: z.string().optional() }),
   z.object({ type: z.literal("host?"), id: z.string() }),
 ]);
-const deviceSchema = z.object({
-  id: z.string(), name: z.string().nullable(), status: z.enum(["pending", "paired"]),
-  pairedAt: z.number().nullable(), expiresAt: z.number().nullable(), lastSeenAt: z.number().nullable(),
-});
-const offerSchema = z.object({
-  deviceId: z.string(), link: z.string(), urls: z.array(z.string()), expiresAt: z.number(),
-  qr: z.object({ size: z.int().positive(), dark: z.array(z.boolean()) }),
-});
+const offerSchema = pairingViewSchema.extend({ link: z.string() });
 
 /** Phone access: whether it is on (remembered across launches), and the companion process while it is. */
-export class PhoneAccess {
+export class PhoneAccess implements PhoneControl {
   private readonly settingsPath: string;
   private readonly worker: string;
   private readonly companionDir: string;
@@ -52,7 +47,7 @@ export class PhoneAccess {
   }
 
   async state(): Promise<PhoneState> {
-    const devices = this.child && this.ready ? z.array(deviceSchema).parse(await this.command({ cmd: "devices" })) : [];
+    const devices = this.child && this.ready ? phoneDevicesSchema.parse(await this.command({ cmd: "devices" })) : [];
     return { enabled: this.enabled, running: Boolean(this.ready), urls: this.ready?.urls ?? [], devices, error: this.error };
   }
 

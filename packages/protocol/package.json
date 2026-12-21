@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./controls": "./src/controls.ts",
     "./companion": "./src/companion.ts",
     "./presence": "./src/presence.ts"
   },

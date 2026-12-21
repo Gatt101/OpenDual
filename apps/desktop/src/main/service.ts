@@ -4,59 +4,56 @@ import {
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
-  codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
+  codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
-import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
-import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
+import { controlResponseSchema, controlResults, type ControlMethod, type ControlResult } from "@opendual/protocol/controls";
+import { ownerControls, type PhoneControl } from "@opendual/host/owner-controls";
+import { isInside } from "@opendual/host/tools-config";
 import { z } from "zod";
 import { realpathSync } from "node:fs";
-import type { AppsState, AppToolSetting, FolderStatus } from "../shared/bridge.ts";
+import type { AppsState, FolderStatus } from "../shared/bridge.ts";
 import { isOpenAiPage, webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
-import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
 import { RemoteHost, remoteInputSchema } from "./remote.ts";
 import type { Supervisor } from "./supervisor.ts";
 
-const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
-const kindSchema = z.enum(keyKinds);
-/** The origin an OpenAI-compatible key belongs to: the server URL in Settings, or OpenAI's. */
-const originOf = (baseUrl: unknown) => new URL(settingsSchema.shape.baseUrl.parse(baseUrl ?? undefined) ?? DEFAULT_OPENAI_BASE_URL).origin;
+/** Checking an MCP server or an app can take a while; the host has its own, shorter limits. */
+const CONTROL_MS = 60_000;
 
 /** The desktop app is an owner presence: it shows replies and answers approvals. */
 export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
 
-export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>) {
-  let pendingUpdate: Promise<unknown> = Promise.resolve();
-  function updateHost<T>(change: () => T | Promise<T>): Promise<T> {
-    // These settings live in this computer's own host; a restart would not carry them to the server.
-    if (supervisor.remote) return Promise.reject(new Error(`This is set on ${supervisor.remote.name}, not here. On the server, run: sudo opendual setup`));
-    const update = pendingUpdate.then(async () => {
-      const result = await change();
-      await supervisor.restart();
-      return result;
+export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>, phone?: PhoneControl) {
+  /** This computer's keys, apps, MCP servers, folder and phones. They work without its host, so a broken key can be replaced. */
+  const own = ownerControls({
+    dataDir: supervisor.dataDirectory, vault: credentials, phone,
+    busy: async () => (await (await supervisor.local()).request("/v1/inbox", inboxSchema)).active.length > 0,
+    restart: () => supervisor.restartLocal(),
+  });
+  /** The same controls on the computer the window shows. A server runs them in its own host, on its own keys and data. */
+  async function control<M extends ControlMethod>(method: M, ...args: unknown[]): Promise<ControlResult<M>> {
+    const server = supervisor.remote;
+    if (!server) return own[method](...args);
+    const client = await supervisor.client();
+    const answer = await client.request("/v1/control", controlResponseSchema, { method, args }, "POST", CONTROL_MS).catch((error: unknown) => {
+      if ((error as { status?: unknown }).status !== 404) throw error;
+      throw new Error(`OpenDual on ${server.name} is older than this app, so this cannot be set from here yet. Update OpenDual on the server first.`);
     });
-    pendingUpdate = update.catch(() => {});
-    return update;
+    const value = controlResults[method].parse(answer.value) as ControlResult<M>;
+    if (answer.restarting) await supervisor.restarted(answer.started);
+    return value;
   }
-  const folderStatus = (status: WorkspaceStatus): FolderStatus =>
-    ({ ...status, own: status.path !== null && isInside(realpathSync.native(supervisor.dataDirectory), status.path) });
+  const folderStatus = (status: WorkspaceStatus): FolderStatus => ({
+    ...status, own: !supervisor.remote && status.path !== null && isInside(realpathSync.native(supervisor.dataDirectory), status.path),
+  });
   const workspace = async () => folderStatus(await (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema));
-  const composioKey = async () => {
-    const { key, error } = await credentials.composio();
-    if (!key) throw new Error(error ?? "Add your Composio key first.");
-    return key;
-  };
-  const apps = async (): Promise<AppsState> => {
-    const { state, key, error } = await credentials.composio();
-    if (!key) return { key: state, connections: [], error };
-    try {
-      return { key: state, connections: await listConnections(key) };
-    } catch (error) {
-      return { key: state, connections: [], error: error instanceof Error ? error.message : "Could not reach Composio." };
-    }
-  };
+  // The list of apps shows even when a server cannot say which are connected.
+  const apps = (): Promise<AppsState> => control("apps").catch((error: unknown) => {
+    if (!supervisor.remote) throw error;
+    return { key: { source: "missing", available: true }, connections: [], error: error instanceof Error ? error.message : "Could not read your apps." };
+  });
   return {
     remote: () => supervisor.servers,
     async connectRemote(input: unknown) {
@@ -206,21 +203,13 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     workspace,
     /** Makes `path` the project folder. The host restarts to use it, so nothing may be running. */
-    async setFolder(path: string) {
-      if ((await workspace()).path === path) return workspace();
-      await updateHost(async () => {
-        const client = await supervisor.client();
-        if ((await client.request("/v1/inbox", inboxSchema)).active.length) {
-          throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
-        }
-        const folder = usableFolder(supervisor.dataDirectory, path);
-        setWorkspaceFolder(supervisor.dataDirectory, folder);
-      });
+    async setFolder(path: unknown) {
+      if ((await workspace()).path !== path) await control("setFolder", path);
       return workspace();
     },
-    credential(kind: unknown, baseUrl?: unknown) {
-      return credentials.info(kindSchema.parse(kind), originOf(baseUrl));
-    },
+    /** The folders a server offers. On this computer the owner picks one in a system window instead. */
+    folders: () => control("folders"),
+    credential: (kind: unknown, baseUrl?: unknown) => control("credential", kind, baseUrl),
     async models(provider: unknown, baseUrl?: unknown) {
       const body = modelsRequestSchema.parse({ provider, baseUrl: baseUrl ?? undefined });
       return (await (await supervisor.client()).request("/v1/models", modelsSchema, body)).models;
@@ -251,61 +240,26 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       return (await supervisor.client()).request("/v1/settings", settingsSchema, value, "PUT");
     },
     apps,
-    async searchApps(query: unknown) {
-      return searchApps(await composioKey(), z.string().max(100).parse(query));
-    },
+    searchApps: (query: unknown) => control("searchApps", query),
     /** Opens the app's sign-in page in the owner's browser. */
     async connectApp(slug: unknown) {
-      const url = webLink(await connectApp(await composioKey(), z.string().parse(slug)));
+      const url = webLink(await control("connectApp", slug));
       if (!url?.startsWith("https://")) throw new Error("Composio returned an unexpected sign-in address.");
       await openExternal(url);
     },
-    async disconnectApp(id: unknown) {
-      await disconnectApp(await composioKey(), z.string().parse(id));
-      return apps();
-    },
-    /** One connected app's tools, each with the class it runs under. */
-    async appTools(app: unknown): Promise<AppToolSetting[]> {
-      const key = await composioKey();
-      const [tools, chosen] = await Promise.all([listAppTools(key, z.string().parse(app)), appToolClasses(supervisor.dataDirectory)]);
-      return tools.map((tool) => Object.hasOwn(chosen, tool.slug)
-        ? { ...tool, class: chosen[tool.slug]!, chosen: true }
-        : { ...tool, class: tool.readOnly ? "read" : "external", chosen: false });
-    },
-    /** Sets (or clears, with null) the owner's class for an app tool. The host restarts to use it. */
-    async setAppToolClass(slug: unknown, toolClass: unknown) {
-      await updateHost(() => setAppToolClass(supervisor.dataDirectory, slug, toolClass));
-    },
-    /** Saves or removes the Composio key. The host restarts so the Dual gets (or loses) the apps tools. */
-    async saveAppsKey(input: unknown) {
-      const result = secretSchema.safeParse(input);
-      if (!result.success) throw new Error("Use a nonempty key without spaces.");
-      if (result.data !== null) await listConnections(result.data); // fails with a clear message for a wrong key
-      await updateHost(() => credentials.saveComposio(result.data));
-      return apps();
-    },
-    mcpServers() {
-      return listServers(supervisor.dataDirectory);
-    },
-    /** Saves a server that answered, then restarts the host so the Dual gets its tools. */
-    async addMcpServer(input: unknown) {
-      const tools = await updateHost(() => addServer(supervisor.dataDirectory, input, credentials));
-      return { servers: await listServers(supervisor.dataDirectory), tools };
-    },
-    async removeMcpServer(name: unknown) {
-      await updateHost(() => removeServer(supervisor.dataDirectory, name));
-      return listServers(supervisor.dataDirectory);
-    },
-    async saveKey(kindInput: unknown, input: unknown, baseUrlInput?: unknown) {
-      const kind = kindSchema.parse(kindInput);
-      // An OpenAI-compatible key is saved for the server shown in Settings, and the host sends it nowhere else.
-      const origin = originOf(baseUrlInput);
-      // Zod errors for the password field are replaced with a fixed message before IPC sees them.
-      const result = secretSchema.safeParse(input);
-      if (!result.success) throw new Error("Use a nonempty API key without spaces.");
-      await updateHost(() => credentials.save(kind, result.data, origin));
-      return credentials.info(kind, origin);
-    },
+    disconnectApp: (id: unknown) => control("disconnectApp", id),
+    appTools: (app: unknown) => control("appTools", app),
+    async setAppToolClass(slug: unknown, toolClass: unknown) { await control("setAppToolClass", slug, toolClass); },
+    saveAppsKey: (key: unknown) => control("saveAppsKey", key),
+    mcpServers: () => control("mcpServers"),
+    addMcpServer: (input: unknown) => control("addMcpServer", input),
+    removeMcpServer: (name: unknown) => control("removeMcpServer", name),
+    saveKey: (kind: unknown, key: unknown, baseUrl?: unknown) => control("saveKey", kind, key, baseUrl),
+    phone: () => control("phone"),
+    setPhone: (enabled: unknown) => control("setPhone", enabled),
+    pairPhone: () => control("pairPhone"),
+    revokePhone: (id: unknown) => control("revokePhone", id),
+    async cancelPairing(id: unknown) { await control("cancelPairing", id); },
   };
 }
 

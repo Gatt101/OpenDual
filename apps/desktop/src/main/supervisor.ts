@@ -3,11 +3,12 @@ import { app, utilityProcess, type UtilityProcess } from "electron";
 import { readToken, LOOPBACK, DEFAULT_PORT } from "@opendual/host/config";
 import { hostClient, type HostClient } from "@opendual/host-client";
 import type { PhoneFacts } from "@opendual/host/self";
+import { loadMcpCredentials, type McpCredential } from "@opendual/host/tools-config";
 import { settingsSchema } from "@opendual/protocol";
+import { startedSchema } from "@opendual/protocol/controls";
 import { z } from "zod";
 import type { Credentials } from "./credentials.ts";
 import type { RemoteConfig, RemoteHost } from "./remote.ts";
-import { loadMcpCredentials, type McpCredential } from "./tools-config.ts";
 
 const workerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), url: z.url() }),
@@ -91,10 +92,35 @@ export class Supervisor {
     return this.directory;
   }
 
-  /** Restarts this computer's host, or with a server in use, connects to it again. */
-  restart(): Promise<HostClient> {
+  /** Restarts the host the window shows. */
+  async restart(): Promise<HostClient> {
+    if (!this.remoteHost.current()) return this.restartLocal();
+    try {
+      const client = await this.client();
+      const { started } = await client.request("/v1/restart", startedSchema, {}, "POST");
+      await this.restarted(started);
+      return client;
+    } catch {
+      // Not reachable, or from before it could restart itself: connecting again is what is left.
+      await this.disconnect();
+      return this.client();
+    }
+  }
+
+  /** Waits until the server's host answers as another run than `before`. */
+  async restarted(before: string): Promise<void> {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const now = await this.client().then((client) => client.request("/v1/restart", startedSchema)).catch(() => undefined);
+      if (now && now.started !== before) return;
+    }
+    throw new Error("The server's OpenDual did not come back after restarting. On the server, run: sudo opendual health");
+  }
+
+  /** Restarts this computer's host, whichever one the window shows. */
+  restartLocal(): Promise<HostClient> {
     if (this.closed) return Promise.reject(new Error("OpenDual is closing."));
-    if (this.remoteHost.current()) return this.disconnect().then(() => this.client());
     return this.restartInProgress ??= this.stopWorker().then(() => this.open()).finally(() => {
       this.restartInProgress = undefined;
     });
