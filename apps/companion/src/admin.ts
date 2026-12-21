@@ -1,11 +1,13 @@
 import { chmodSync } from "node:fs";
-import { createServer, request } from "node:http";
+import { createServer } from "node:http";
 import { once } from "node:events";
+import type { ServerAccess } from "./access.ts";
 import type { startCompanion } from "./companion.ts";
 import { terminalQr } from "./network.ts";
 
 type Companion = Awaited<ReturnType<typeof startCompanion>>;
 
+/** What the owner types in a terminal. */
 export function command(companion: Companion, verb?: string, id?: string): string {
   if (verb === "pair" && id === undefined) {
     const offer = companion.pair();
@@ -19,16 +21,31 @@ export function command(companion: Companion, verb?: string, id?: string): strin
   throw new Error("Use pair, devices, or revoke <id>.");
 }
 
-export async function listenAdmin(path: string, companion: Companion) {
+/** The same socket answers the host in JSON, for the desktop app, and the terminal in text. */
+async function answer(access: ServerAccess, verb?: string, id?: string): Promise<string> {
+  if (verb === "state") return JSON.stringify(access.state());
+  if (verb === "on" || verb === "off") return JSON.stringify(await access.set(verb === "on"));
+  const companion = access.current();
+  // Also what the service's health check reads: off is a choice, not a failure.
+  if (!companion && verb === "devices") return "Phone access is off.\n";
+  if (!companion) throw new Error("Phone access is off.");
+  if (verb === "offer") {
+    const { link: _link, ...view } = companion.pair();
+    return JSON.stringify(view);
+  }
+  if (verb === "remove" && id) return JSON.stringify(companion.revoke(id));
+  if (verb === "cancel" && id) return JSON.stringify(companion.cancelPairing(id));
+  return command(companion, verb, id);
+}
+
+export async function listenAdmin(path: string, access: ServerAccess) {
   const server = createServer({ requestTimeout: 5_000, headersTimeout: 5_000 }, (req, res) => {
-    try {
+    void (async () => {
       if (req.method !== "POST") throw new Error("Expected POST.");
       const [, verb, id, extra] = (req.url ?? "").split("/");
       if (extra !== undefined) throw new Error("Invalid command.");
-      res.end(command(companion, verb, id && decodeURIComponent(id)));
-    } catch {
-      res.writeHead(400).end("Command failed. Check the command and companion address.\n");
-    }
+      res.end(await answer(access, verb, id && decodeURIComponent(id)));
+    })().catch(() => { res.writeHead(400).end("Command failed. Check the command and companion address.\n"); });
   });
   server.listen(path);
   await once(server, "listening");
@@ -38,19 +55,4 @@ export async function listenAdmin(path: string, companion: Companion) {
     server.closeAllConnections();
     await stopped;
   };
-}
-
-export async function adminCommand(path: string, verb: string, id?: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const req = request({ socketPath: path, path: `/${encodeURIComponent(verb)}${id === undefined ? "" : "/" + encodeURIComponent(id)}`,
-      method: "POST", signal: AbortSignal.timeout(5_000) }, (res) => {
-      res.setEncoding("utf8");
-      let reply = "";
-      res.on("data", (part: string) => { reply += part; });
-      res.on("error", reject);
-      res.on("end", () => res.statusCode === 200 ? resolve(reply) : reject(new Error(reply.trim())));
-    });
-    req.on("error", reject);
-    req.end();
-  });
 }

@@ -5,9 +5,10 @@ import { stdin, stdout } from "node:process";
 import { localConfig, readToken } from "@opendual/host/config";
 import { hostClient } from "@opendual/host-client";
 import { startCompanion } from "./companion.ts";
-import { DEFAULT_COMPANION_PORT } from "./network.ts";
-
-import { adminCommand, command, listenAdmin } from "./admin.ts";
+import { adminCommand } from "@opendual/host/admin-socket";
+import { serverAccess } from "./access.ts";
+import { command, listenAdmin } from "./admin.ts";
+import { DEFAULT_COMPANION_PORT, tailscaleAddress } from "./network.ts";
 
 const host = localConfig();
 const socketPath = process.env.OPENDUAL_COMPANION_SOCKET;
@@ -24,26 +25,31 @@ if (verb) {
 }
 
 async function run(): Promise<void> {
-  const companion = await startCompanion({
-    ...(bind && { bind, urls: (port: number) => [`http://${bind}:${port}`] }),
-    dataDir: resolve(process.env.OPENDUAL_COMPANION_DIR ?? ".opendual-companion"),
+  const dataDir = resolve(process.env.OPENDUAL_COMPANION_DIR ?? ".opendual-companion");
+  const start = (address?: string) => startCompanion({
+    ...(address && { bind: address, urls: (port: number) => [`http://${address}:${port}`] }),
+    dataDir,
     port,
     host: async () => hostClient(host.port, readToken(host.dataDir), "Could not reach the local host. Start it with pnpm host."),
   });
-  console.log(`OpenDual companion is listening on port ${companion.port}.`);
-  console.log(companion.urls.length ? `Phones can reach it at ${companion.urls.join(", ")}` : "No local network or tailnet address found.");
   if (socketPath) {
+    if (!bind) throw new Error("Set OPENDUAL_COMPANION_BIND to the address the phone service listens on.");
+    const access = await serverAccess({ dataDir, bind, start, tailnet: tailscaleAddress });
+    console.log(`OpenDual phone access is ${access.current() ? `listening at ${access.current()!.urls.join(", ")}` : "off"}.`);
     try {
-      const closeAdmin = await listenAdmin(socketPath, companion);
-      const shutdown = () => { void closeAdmin().finally(() => companion.close()).catch(() => { process.exitCode = 1; }); };
+      const closeAdmin = await listenAdmin(socketPath, access);
+      const shutdown = () => { void closeAdmin().finally(() => access.close()).catch(() => { process.exitCode = 1; }); };
       process.once("SIGINT", shutdown);
       process.once("SIGTERM", shutdown);
     } catch (error) {
-      await companion.close();
+      await access.close();
       throw error;
     }
     return;
   }
+  const companion = await start(bind);
+  console.log(`OpenDual companion is listening on port ${companion.port}.`);
+  console.log(companion.urls.length ? `Phones can reach it at ${companion.urls.join(", ")}` : "No local network or tailnet address found.");
 
   console.log("Commands: pair, devices, revoke <id>, quit\n");
   const rl = createInterface({ input: stdin, output: stdout });

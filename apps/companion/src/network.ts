@@ -50,6 +50,11 @@ export function advertisedUrls(port: number): string[] {
   return [...new Set([...lan, ...tailnet])].slice(0, 4);
 }
 
+/** This machine's Tailscale address, from Tailscale's own interface on Linux. */
+export function tailscaleAddress(): string | undefined {
+  return networkInterfaces().tailscale0?.find(({ family, address }) => family === "IPv4" && kind(address) === "tailnet")?.address;
+}
+
 export interface QrMatrix {
   size: number;
   /** Row by row, true for a dark module. */

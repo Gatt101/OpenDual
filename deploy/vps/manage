@@ -235,6 +235,7 @@ case "$operation" in
     phone-access)
         [[ ${2:-} == ssh || ${2:-} == tailscale ]] || fail "Choose ssh or tailscale."
         printf '%s\n' "$2" > "$config/phone-mode"
+        rm -f -- "$data/phone/access.json" # what was chosen in the desktop app gives way to this
         systemctl restart opendual-phone.service
         ;;
     health)
