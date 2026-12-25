@@ -63,6 +63,10 @@ export class SignIn {
     return { code: code.replace(/(.{4})(?=.)/g, "$1-"), expiresAt };
   }
 
+  cancel(code: string): void {
+    if (this.offer && timingSafeEqual(this.offer.code, hash(typed(code)))) this.offer = undefined;
+  }
+
   /** Signs a browser in with the code, once. Returns what it holds from now on: half in its cookie, half in the page. */
   redeem(code: string, name: string): { token: string; browser: Browser } | undefined {
     const offer = this.offer;

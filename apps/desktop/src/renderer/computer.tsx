@@ -247,7 +247,7 @@ export function Computer({ api, profile, widen, paused, server, stops, disabled,
   if (!state) return <div className="panel-body">{offline ? <p role="alert" className="inline-error">{offline}</p> : <SkeletonRows rows={3} label="Loading its browser" />}</div>;
   return <div className="panel-body">
     {!state.available ? <div className="screen screen-empty"><MonitorOff aria-hidden="true" />
-      <p>{server ? "This server has no browser" : "Install Brave, Chrome or Edge to give your bots a browser"}</p></div>
+      <p>{api.onDesktop ? "Install Brave, Chrome or Edge on your computer to give your bots a browser" : server ? "This server has no browser" : "Install Brave, Chrome or Edge to give your bots a browser"}</p></div>
       : <section className="browser">
         {state.open && (owner || !blank) && <Toolbar state={state} act={act} />}
         {state.question && <Question key={state.question.message} name={state.question.site.replace(/^www\./, "")} question={state.question}

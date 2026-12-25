@@ -4,7 +4,7 @@ import { resolve, join } from "node:path";
 import { createRequire } from "node:module";
 
 const electron = createRequire(import.meta.url)("electron");
-const roots = ["src", "../../packages", "../host", "../companion"];
+const roots = ["src", "../../packages", "../host", "../companion", "../web"];
 const dist = resolve("dist");
 let app;
 let building = false;
@@ -65,7 +65,7 @@ async function swapContents(target, staged, backupTarget) {
 async function promote(stage) {
   const swapped = [];
   try {
-    for (const name of ["shell", "renderer"]) {
+    for (const name of ["shell", "renderer", "web"]) {
       mkdirSync(join(dist, name), { recursive: true });
       await swapContents(join(dist, name), join(stage, name), join(stage, "previous", name));
       swapped.push(name);

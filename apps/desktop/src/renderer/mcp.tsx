@@ -139,7 +139,7 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
         {wanted && !lists.length && !mine.length && <p className="key-state" role="status">No server matches “{wanted}”. If you know its address, add it below.</p>}
 
         {!tokenFor && addForm}
-        <p className="settings-note">{remote ? `Tokens entered here are saved on ${remote}, where only OpenDual can read them. A server takes web addresses only, not commands.`
+        <p className="settings-note">{remote ? `Tokens entered here are saved on ${remote}, where only OpenDual can read them. ${api.onDesktop ? "From a browser, you can add web addresses only." : "A server takes web addresses only, not commands."}`
           : "Tokens are encrypted on this device."} Logos belong to their owners.</p>
       </fieldset>
     </div>

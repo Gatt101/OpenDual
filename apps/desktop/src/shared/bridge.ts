@@ -24,6 +24,18 @@ export interface HostStatus { version?: string; running: boolean; error?: string
 /** The project folder, and whether it is still the empty one OpenDual made for itself. */
 export interface FolderStatus extends WorkspaceStatus { own: boolean }
 
+/** Browsers on other computers that show this computer's OpenDual. */
+export interface DevicesState {
+  enabled: boolean; running: boolean;
+  /** What to open on the other computer. Null until Tailscale carries it. */
+  address: string | null;
+  /** A page where the owner can settle what `error` says. */
+  next: { label: string; url: string } | null;
+  error: string | null;
+  browsers: { id: string; name: string; usedAt: number }[];
+}
+export interface DeviceCode { code: string; expiresAt: number }
+
 export type FeedState = "connecting" | "live" | "reconnecting";
 export interface FeedStatus { conversationId: string; state: FeedState }
 
@@ -137,6 +149,12 @@ export interface DesktopApi {
   pairPhone(): Promise<PairingView>;
   revokePhone(deviceId: string): Promise<PhoneState>;
   cancelPairing(deviceId: string): Promise<void>;
+  devices(): Promise<DevicesState>;
+  setDevices(enabled: boolean): Promise<DevicesState>;
+  /** A new code that signs one browser in, once. It ends any earlier one. */
+  deviceCode(): Promise<DeviceCode>;
+  cancelDeviceCode(code: string): Promise<void>;
+  signOutDevice(id: string): Promise<DevicesState>;
   remote(): Promise<RemoteState>;
   /** Uses the host on another computer, over SSH. Without a token, reads it from the server with passwordless sudo. */
   connectRemote(input: ServerInput): Promise<ConnectResult>;
@@ -171,6 +189,8 @@ export interface DesktopApi {
   ready(): void;
   /** Only when the screens run in a browser tab: signs this browser out, or every one. */
   signOut?(everywhere: boolean): Promise<void>;
+  /** Only in a browser tab: whether OpenDual runs in the desktop app there, rather than on a server. */
+  onDesktop?: boolean;
 }
 
 export const channels = {
@@ -242,6 +262,7 @@ export const channels = {
   pairPhone: "opendual:pair-phone",
   revokePhone: "opendual:revoke-phone",
   cancelPairing: "opendual:cancel-pairing",
+  devices: "opendual:devices", setDevices: "opendual:set-devices", deviceCode: "opendual:device-code", cancelDeviceCode: "opendual:cancel-device-code", signOutDevice: "opendual:sign-out-device",
   remote: "opendual:remote", connectRemote: "opendual:connect-remote", chooseSshKey: "opendual:choose-ssh-key", ownSshKey: "opendual:own-ssh-key", switchComputer: "opendual:switch-computer", removeRemote: "opendual:remove-remote",
   status: "opendual:status",
   restartHost: "opendual:restart-host",

@@ -61,7 +61,10 @@ export function ChatGptConnection({ api, chatGpt, server }: { api: DesktopApi; c
   const { status, busy, problem, recheck, connect, cancel, disconnect } = chatGpt;
   return <div className="chatgpt" role="status">
     {!status ? <p>Checking ChatGPT…</p>
-      : !status.found && server ? <>
+      : !status.found && api.onDesktop ? <>
+        <p>ChatGPT sign-in goes through OpenAI's Codex app, which isn't on {server} yet. Install it there, then connect ChatGPT in OpenDual on that computer.</p>
+        <button type="button" className="quiet-button" onClick={recheck}>Check again</button>
+      </> : !status.found && server ? <>
         <p>ChatGPT sign-in goes through OpenAI's Codex, which isn't on {server} yet. On the server, run <code>sudo opendual setup</code> and choose codex once.</p>
         <button type="button" className="quiet-button" onClick={recheck}>Check again</button>
       </> : !status.found ? <>

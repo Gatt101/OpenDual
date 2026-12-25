@@ -37,7 +37,7 @@ export function FolderPicker({ api, folder, changed, disabled }: {
   }
   const own = !folder?.path || folder.own;
   /** A browser has no window onto the server's disk either. */
-  const typed = folders.length > 0 || Boolean(api.signOut);
+  const typed = !api.onDesktop && (folders.length > 0 || Boolean(api.signOut));
   return <>
     <div className="folder-picker">
       <span className="app-icon"><FolderOpen aria-hidden="true" /></span>
@@ -45,7 +45,7 @@ export function FolderPicker({ api, folder, changed, disabled }: {
         <strong>{!folder ? "Loading…" : own ? "OpenDual's own folder" : nameOf(folder.path!)}</strong>
         <small title={folder?.path ?? undefined}>{!folder ? "" : own ? "Empty until something is saved there" : folder.path}</small>
       </span>
-      {!typed && <button type="button" className="button button-line" disabled={disabled || busy || !folder} onClick={() => void choose()}>
+      {!typed && !api.onDesktop && <button type="button" className="button button-line" disabled={disabled || busy || !folder} onClick={() => void choose()}>
         {busy ? "Opening…" : own ? "Choose a folder" : "Change"}</button>}
     </div>
     {typed && <div className="key-row">
@@ -59,6 +59,7 @@ export function FolderPicker({ api, folder, changed, disabled }: {
       <datalist id={list}>{folders.map((item) => <option key={item} value={item} />)}</datalist>
       <button type="button" className="button button-line" disabled={disabled || busy || !path.trim()} onClick={() => void choose(path.trim())}>{busy ? "Saving" : "Use folder"}</button>
     </div>}
+    {api.onDesktop && <p className="settings-note">To change it, open Settings in OpenDual on your computer.</p>}
     {folders.length > 0 && <p className="settings-note">Project folders on this server are kept in {folders[0]}.</p>}
     {folder?.unavailable && <p className="inline-error">{folder.unavailable} can't be opened, so OpenDual is using its own folder. Reconnect the drive and restart OpenDual, or choose another folder.</p>}
     {problem && <p className="inline-error" role="alert">{problem}</p>}

@@ -27,6 +27,7 @@
     "@opendual/protocol": "workspace:*",
     "@opendual/secure-channel": "workspace:*",
     "@opendual/tools": "workspace:*",
+    "@opendual/web": "workspace:*",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -52,6 +53,7 @@
     "files": [
       "dist/shell/**",
       "dist/renderer/**",
+      "dist/web/**",
       "package.json"
     ],
     "win": {
