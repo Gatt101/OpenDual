@@ -1,6 +1,6 @@
 // What a client knows about one conversation: a snapshot from the host, merged with the live event stream.
 // Shared by the desktop and the phone app, so both show runs, approvals and streamed text the same way.
-import { CONTINUE_TEXT, DAILY_LIMIT, DEFAULT_COUNTERPART_ID, type Approval, type Conversation, type Run, type RunOrigin, type StreamEvent } from "@opendual/protocol";
+import { CONTINUE_TEXT, DAILY_LIMIT, DEFAULT_COUNTERPART_ID, type Approval, type Conversation, type Run, type RunOrigin, type StreamEvent, type TranscriptMessage } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import { words } from "./text.ts";
 
@@ -85,6 +85,13 @@ export function chatsFor(counterpartId: string, existing: Conversation[], incomi
   return mergeConversations(existing.filter(mine), incoming.filter(mine));
 }
 
+/** What it wrote in one run, as one reply. It is saved in parts, one for each time it stopped to do something. */
+export function wholeReply(messages: readonly TranscriptMessage[], runId: string): TranscriptMessage | undefined {
+  const parts = messages.filter((message) => message.runId === runId && message.role === "assistant");
+  const last = parts.at(-1);
+  return last && { ...last, text: parts.map(({ text }) => text.trim()).filter(Boolean).join("\n\n") };
+}
+
 const rank = { queued: 0, running: 1, finished: 2 } as const;
 
 export function recordRun(thread: Thread, run: Run): Thread {
@@ -129,6 +136,11 @@ export function receiveEvent(thread: Thread, event: StreamEvent): Thread {
   next.events = [...thread.events, event];
   if (data.type === "run.updated") return recordRun(next, data.run);
   if (data.type === "approval.updated") return recordApproval(next, data.approval);
+  // What it writes after a step is a new paragraph, as in the saved reply.
+  const draft = next.drafts[event.runId];
+  if (data.type === "harness.event" && data.event.type === "tool.call" && draft && !draft.endsWith("\n\n")) {
+    return { ...next, drafts: { ...next.drafts, [event.runId]: `${draft}\n\n` } };
+  }
   // A held-back reply, or one cut off by a failure or a restart, is being written again, so what streamed of it goes.
   if (data.type === "harness.event" && (data.event.type === "run.started" || (data.event.type === "reply.checked" && data.event.corrected))) {
     const { [event.runId]: _held, ...drafts } = next.drafts;

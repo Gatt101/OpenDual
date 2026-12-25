@@ -1,6 +1,6 @@
 import { DEFAULT_COUNTERPART_ID, type Approval, type Run, type StreamEvent } from "@opendual/protocol";
 import { expect, it } from "vitest";
-import { automatedRequest, chatsFor, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval } from "../src/index.ts";
+import { automatedRequest, chatsFor, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, wholeReply } from "../src/index.ts";
 
 const running: Run = {
   id: "run", conversationId: "thread", lane: "normal", origin: { type: "message" }, createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
@@ -104,4 +104,19 @@ it("drops what streamed of a reply that was held back", () => {
   expect(receiveEvent(draft, checked(false)).drafts[running.id]).toBe("Saved.");
   const again = receiveEvent(receiveEvent(draft, checked(true)), event(3, { type: "text.delta", delta: "It is not saved." }));
   expect(again.drafts[running.id]).toBe("It is not saved.");
+});
+
+it("shows what a bot wrote between its steps as one reply", () => {
+  const said = (id: number, runId: string, role: "user" | "assistant", text: string) => ({ id, conversationId: "thread", runId, role, text, createdAt: id });
+  const messages = [said(1, "run", "user", "Help me"), said(2, "run", "assistant", "I'll check."), said(3, "run", "assistant", ""), said(4, "run", "assistant", "Here is the plan.\n"), said(5, "next", "assistant", "Other")];
+  expect(wholeReply(messages, "run")).toEqual({ ...messages[3], text: "I'll check.\n\nHere is the plan." });
+  expect(wholeReply(messages.slice(0, 1), "run")).toBeUndefined();
+
+  const written = [
+    event(1, { type: "text.delta", delta: "I'll check." }),
+    event(2, { type: "harness.event", event: { type: "tool.call", callId: "one", tool: "read_file", input: {} } } as StreamEvent["data"]),
+    event(3, { type: "harness.event", event: { type: "tool.call", callId: "two", tool: "read_file", input: {} } } as StreamEvent["data"]),
+    event(4, { type: "text.delta", delta: "Here is the plan." }),
+  ].reduce(receiveEvent, emptyThread("thread"));
+  expect(written.drafts.run).toBe("I'll check.\n\nHere is the plan.");
 });
