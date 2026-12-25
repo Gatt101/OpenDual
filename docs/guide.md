@@ -149,7 +149,7 @@ Only devices in your Tailscale network can open the address. Tailscale gets a se
 
 ## Use a server
 
-**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
+**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes three commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
 
 - **My SSH setup** uses the keys and names already set up for SSH on this computer.
 - **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.

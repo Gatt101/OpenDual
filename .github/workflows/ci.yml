@@ -37,6 +37,7 @@ jobs:
       - run: docker compose -f deploy/docker/compose.yaml exec -T host node -e 'import("/app/apps/host/evals/capture.ts")'
       - run: docker compose -f deploy/docker/compose.yaml exec -T host opendual setup --help
       # The bots' browser starts, with each page in its sandbox.
+      - run: sysctl kernel.apparmor_restrict_unprivileged_userns || true
       - run: |
           docker compose -f deploy/docker/compose.yaml exec -T host node --input-type=module -e '
             const { Browsers } = await import("/app/apps/host/src/browser.ts");

@@ -1,6 +1,6 @@
 # Run OpenDual on a server with Docker
 
-This puts OpenDual on your own Linux server (a VPS or a computer at home), so your bots and automations keep running when your own computer is off. You start it with two commands, then set it up from the desktop app, [in your browser](#use-it-in-your-browser) or with one command on the server.
+This puts OpenDual on your own Linux server (a VPS or a computer at home), so your bots and automations keep running when your own computer is off. You start it with three commands, then set it up from the desktop app, [in your browser](#use-it-in-your-browser) or with one command on the server.
 
 **The image is not published yet.** Until it is, [build it yourself](#build-the-image-yourself) in place of step 1.
 
