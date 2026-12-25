@@ -16,6 +16,8 @@ const show = (signed: boolean, code?: string, problem?: string) => root.render(<
   {signed ? <App api={window.openDual} /> : <SignInPage key={pages += 1} code={code} problem={problem} done={() => open(true)} />}
 </>);
 
+// The theme needs it at once. Where OpenDual runs is asked below.
+window.openDual = webApi(() => show(false));
 applyTheme(readTheme());
 
 // A link pasted into this tab only changes what is after the #, which does not load the page again.
