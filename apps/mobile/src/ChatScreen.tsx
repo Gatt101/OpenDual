@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, words, workSteps, type Thread,
+  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, wholeReply, words, workSteps, type Thread,
 } from "@opendual/conversation";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
@@ -464,10 +464,9 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
 }) {
   const { tokens } = useTheme();
   const messages = thread.messages.filter((message) => message.runId === run.id);
-  const saved = messages.filter(({ role }) => role === "assistant");
+  const saved = wholeReply(messages, run.id)?.text;
   const live = run.status !== "finished" ? thread.drafts[run.id] : undefined;
-  const answers = live ? [] : saved.map((message) => message.text);
-  const partial = live ?? (!saved.length ? thread.drafts[run.id] : undefined);
+  const reply = live ?? saved ?? thread.drafts[run.id];
   const approvals = thread.approvals.filter((approval) => approval.runId === run.id);
   const waiting = approvals.some((approval) => approval.status === "pending");
   const offers = offeredConnections(thread.events, run.id);
@@ -490,14 +489,14 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
       })}
       {askedTeam(thread.events, run.id) && team}
       {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={name} decide={decide} />)}
-      {[...answers, ...(partial ? [partial] : [])].map((text, index) => (
-        <View key={index} style={{ alignSelf: "flex-start", maxWidth: "92%", gap: 2 }}>
+      {reply ? (
+        <View style={{ alignSelf: "flex-start", maxWidth: "92%", gap: 2 }}>
           <View style={{ backgroundColor: tokens.surface, borderColor: tokens.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10 }}>
-            <Markdown text={text} />
+            <Markdown text={reply} />
           </View>
-          <CopyButton text={text} />
+          <CopyButton text={reply} />
         </View>
-      ))}
+      ) : null}
       {offers.length > 0 && (
         <View style={{ borderColor: tokens.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6, backgroundColor: tokens.surface }}>
           {offers.map((item) => {
@@ -511,7 +510,7 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
         </View>
       )}
       {run.status === "queued" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>Queued</Text>}
-      {run.status === "running" && !partial && !waiting && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{name} is working…</Text>}
+      {run.status === "running" && !reply && !waiting && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{name} is working…</Text>}
       {run.status === "finished" && run.outcome !== "done" && (
         <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{endingText(run.outcome)}{run.error ? ` · ${run.error}` : ""}</Text>
       )}

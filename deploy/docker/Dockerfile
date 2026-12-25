@@ -13,7 +13,8 @@ COPY . .
 RUN corepack pnpm --filter @opendual/desktop... install --frozen-lockfile --ignore-scripts && corepack pnpm --filter @opendual/desktop build:web
 
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*
+# Chromium is the bots' browser, with letters for most of the world's languages. Its sandbox comes from seccomp.json, so the one that needs root stays out.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git chromium chromium-sandbox- fonts-liberation fonts-noto-core fonts-noto-color-emoji && rm -rf /var/lib/apt/lists/*
 # Codex runs the owner's ChatGPT plan as the model. The same version as deploy/vps/manage.
 RUN npm install --prefix /opt/codex --no-audit --no-fund --ignore-scripts --no-save @openai/codex@0.179.0 && rm -rf /root/.npm
 # An account number no server login has, so only root can read the data folder on the server.

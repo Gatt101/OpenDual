@@ -27,7 +27,7 @@ import { TeamCard } from "./team-card.tsx";
 import { ComposerUsage } from "./usage.tsx";
 import { WorkSteps } from "./work-steps.tsx";
 import { ConnectCards } from "./connect-card.tsx";
-import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
+import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun, wholeReply } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";
@@ -543,11 +543,11 @@ export function App({ api }: { api: DesktopApi }) {
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
               const messages = current.messages.filter((message) => message.runId === run.id);
-              const saved = messages.filter(({ role }) => role === "assistant");
+              const saved = wholeReply(messages, run.id);
               // While a run is going its live stream is the full picture; once finished, the saved messages are.
               const live = run.status !== "finished" ? current.drafts[run.id] : undefined;
-              const answers = live ? [] : saved;
-              const partial = live ?? (!saved.length ? current.drafts[run.id] : undefined);
+              const answer = live ? undefined : saved;
+              const partial = live ?? (!saved ? current.drafts[run.id] : undefined);
               const approvals = current.approvals.filter(({ runId }) => runId === run.id);
               const waiting = approvals.some(({ status }) => status === "pending");
               return <section className="turn" key={run.id}>
@@ -558,13 +558,13 @@ export function App({ api }: { api: DesktopApi }) {
                 <Reply profile={me} name={name}>
                   {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} replay={() => setReplay(run.id)} />}
                   {askedTeam(current.events, run.id) && <TeamCard api={api} runId={run.id} live={run.status !== "finished"} profiles={profiles} open={openChat} />}
-                  {answers.map((message) => <div key={message.id}>
-                    <MessageMarkdown text={message.text} openLink={openLink} />
-                    {run.status === "finished" && <MessageActions api={api} message={message}
+                  {answer && <div>
+                    <MessageMarkdown text={answer.text} openLink={openLink} />
+                    {run.status === "finished" && <MessageActions key={answer.id} api={api} message={answer}
                       retry={run.id === chronicle.at(-1)?.id && run.origin.type === "message" && messages.some((item) => item.role === "user")
                         && !archived && !me?.paused ? () => void retryReply(messages.find((item) => item.role === "user")!.text) : undefined}
                       retryDisabled={sending || Boolean(active)} />}
-                  </div>)}
+                  </div>}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
                   <ConnectCards api={api} choices={offeredConnections(current.events, run.id)} bot={me} busy={Boolean(active)} paused={settingsOpen !== false} saved={changed} openSettings={setSettingsOpen}
                     reload={() => void api.counterparts().then(setProfiles).catch(() => {})} />

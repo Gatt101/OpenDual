@@ -74,7 +74,7 @@ Searches use the search built into your model's provider, so there is nothing to
 To compare many things, ask for a table: "find the head office, size and prices of these 20 companies". Your Dual sends out helpers that work side by side, up to 20 things at a time, and gives you one table with links to the pages it used. It takes a few minutes and a few searches for each thing.
 
 Only the question is sent for a search, not your chat.` },
-  { id: "browser", title: "Your bots' browser", text: `Your Dual has a private browser of its own for sites that need clicking, forms or a sign-in. It uses the Brave, Chrome or Edge already on this computer, in the background: your mouse, your tabs and your own sign-ins are not touched. On a server, the server needs one of those browsers.
+  { id: "browser", title: "Your bots' browser", text: `Your Dual has a private browser of its own for sites that need clicking, forms or a sign-in. It uses the Brave, Chrome or Edge already on this computer, in the background: your mouse, your tabs and your own sign-ins are not touched. A server set up with Docker comes with a browser. Any other server needs one of those, or Chromium.
 
 Open a bot's panel and choose **Computer** to watch it. There you can:
 
@@ -116,7 +116,7 @@ Some things stay on your computer: turning on files, apps, the web or the browse
 3. Choose **Add a computer**. On the other one, open the address shown and enter the code. The code works once, for up to 10 minutes, while the page with it is open.
 
 Only devices in your Tailscale network can open the address. Tailscale gets a security certificate for it, so this computer's Tailscale name appears in a public list. This computer must stay on with OpenDual open. A signed-in browser can do what you can, except choose the project folder, connect ChatGPT, add an MCP server that is a command, or open files on this computer. It is signed out after 30 days without use. **Sign out**, next to its name in the same place, ends it at once.` },
-  { id: "server", title: "Use a server", text: `**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
+  { id: "server", title: "Use a server", text: `**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes three commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
 
 - **My SSH setup** uses the keys and names already set up for SSH on this computer.
 - **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.

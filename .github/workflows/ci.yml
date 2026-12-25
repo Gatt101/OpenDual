@@ -36,6 +36,14 @@ jobs:
       # Loaded only when the owner reports a bad answer, so a file missing from the image would not stop the start.
       - run: docker compose -f deploy/docker/compose.yaml exec -T host node -e 'import("/app/apps/host/evals/capture.ts")'
       - run: docker compose -f deploy/docker/compose.yaml exec -T host opendual setup --help
+      # The bots' browser starts, with each page in its sandbox.
+      - run: sysctl kernel.apparmor_restrict_unprivileged_userns || true
+      - run: |
+          docker compose -f deploy/docker/compose.yaml exec -T host node --input-type=module -e '
+            const { Browsers } = await import("/app/apps/host/src/browser.ts");
+            const { page } = await new Browsers("/tmp/ci-browser").open("ci");
+            await page.setContent("<title>works</title>");
+            process.exit(await page.title() === "works" ? 0 : 1);'
       # The page is there, and a code from the terminal signs a browser in once.
       - run: |
           at=(-H 'Host: opendual.localhost:45434' -H 'Sec-Fetch-Site: same-origin' http://localhost:45434)
