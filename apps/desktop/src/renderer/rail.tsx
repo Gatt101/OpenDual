@@ -1,8 +1,9 @@
 import { Archive, CalendarClock, ChevronRight, Download, Gauge, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, Trash2, UserRoundCog } from "lucide-react";
 import { byArea, DEFAULT_COUNTERPART_ID, type DualState, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
-import type { FeedState, RemoteState } from "../shared/bridge.ts";
+import type { DesktopApi, FeedState, RemoteState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
+import { ChatSearch } from "./chat-search.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
@@ -11,7 +12,8 @@ export function unread(id: string, recent: InboxFeed["recent"], seenAt: number):
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, renameChat, exportChat, deleteChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
+export function Rail({ api, profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, renameChat, exportChat, deleteChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
+  api: DesktopApi;
   profiles: CounterpartProfile[];
   who: string;
   activity: Activity[];
@@ -86,6 +88,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       </button>
       <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>
       <button type="button" className="inbox-link" onClick={usage}><Gauge aria-hidden="true" /><span>Usage</span></button>
+      <ChatSearch api={api} profiles={profiles} open={openChat} />
 
       <div className="sidebar-scroll">
       <div className="sidebar-label sidebar-label-row">Your Dual

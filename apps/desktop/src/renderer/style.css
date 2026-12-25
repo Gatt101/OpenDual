@@ -213,6 +213,13 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 /* Bots and chats scroll as one list, so neither is squeezed on a short window. */
 .sidebar-scroll { flex: 1; min-height: 0; overflow: auto; margin-inline: -12px; padding: 0 4px 8px 12px; scrollbar-gutter: stable; display: flex; flex-direction: column; }
 .sidebar-scroll > * { flex: none; }
+/* Found chats take the place of the bots and chats, which stay as they were underneath. */
+.found-chats + .sidebar-scroll { display: none; }
+.chat-search { flex: none; margin: 8px 0 0; padding: 0 7px; }
+.chat-search > svg { flex: none; width: 16px; height: 16px; margin-inline: 6px 2px; stroke-width: 1.5; }
+.found-chats .inbox-row { align-items: flex-start; padding-block: 8px; }
+.found-chats .found-snippet { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; color: var(--text-2); }
+.found-snippet mark { background: none; color: var(--text); font-weight: 600; }
 .conversation-list { display: flex; flex-direction: column; gap: 2px; }
 .conversation-link { flex: none; min-width: 0; min-height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; text-align: left; border-radius: 8px; color: var(--text-2); font-size: 13px; line-height: 20px; }
 .conversation-link:hover { background: var(--rail-hover); color: var(--text); }
@@ -1003,8 +1010,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 
 /* Settings: grouped sections with a search box. */
 .settings-search { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--field); color: var(--text-3); }
-.settings .settings-search input { flex: 1; min-width: 0; min-height: 30px; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 13px; outline: none; box-shadow: none; }
-.settings .settings-search input:hover, .settings .settings-search input:focus-visible { border: 0; box-shadow: none; }
+:is(.settings, .sidebar) .settings-search input { flex: 1; min-width: 0; min-height: 30px; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 13px; outline: none; box-shadow: none; }
+:is(.settings, .sidebar) .settings-search input:is(:hover, :focus-visible) { border: 0; box-shadow: none; }
 .settings-search:focus-within { border-color: var(--live); box-shadow: 0 0 0 1px var(--live); }
 .settings-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
 .settings-group h3 { padding: 4px 8px; font-size: 12px; font-weight: 500; color: var(--text-3); }

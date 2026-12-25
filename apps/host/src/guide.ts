@@ -55,7 +55,9 @@ Or ask your Dual in a chat, for example "make me a bot that tracks my invoices".
 
 Give any bot a bigger task and it can share it out. For "book me a train to Pune within my budget", one bot can look up trains while your invoice bot checks what is left to spend, and the bot you asked goes on with both answers. A card in the chat shows who does what; choose a part to open the chat it is done in. Each bot uses only what you turned on for it, and hands back only its answer. In a part, reading and web lookups run without asking, while saving, sending, changing or paying asks you first, even if that bot does so on its own in your other chats. Choose **Allow all for this session** on such a question and everything in that chat runs without asking, also sending, deleting and paying through an app. It ends after 24 hours, or when you press **Stop** while the bot works there, change the bot, or restart OpenDual. Sign-ins, browser purchases and promises still ask. The chat a part is done in keeps asking when you write there too. Bots don't use their browser for a part. Stopping the first bot stops the rest.
 
-Open its panel to change its name, area and job, its **Abilities**, its model or its daily token limit, or to pause or archive it.` },
+Open its panel to change its name, area and job, its **Abilities**, its model or its daily token limit, or to pause or archive it.
+
+To find an earlier chat, type a word that was said in it, or its title, in **Search chats** in the sidebar, or press Ctrl+K (Cmd+K on a Mac). It looks through the chats of all your bots, archived ones too, on your computer but not yet on the phone.` },
   { id: "files", title: "Project folder", text: `Choose the one folder OpenDual's file tools work in under **Settings → Project folder**. Until you choose one, files go in OpenDual's own folder.
 
 After you change it, bots have no file access until you turn it on again in their **Abilities**. Nothing in the old folder is moved or deleted.

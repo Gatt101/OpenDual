@@ -36,6 +36,7 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     assert.ok(greeted && completed);
     const state = await service.conversation(conversation.id);
     assert.ok(state.messages.some((message) => message.role === "assistant" && message.text === "Note saved."));
+    assert.deepEqual((await service.searchChats("note sav")).map(({ conversationId, snippet }) => [conversationId, snippet]), [[conversation.id, ["", "Note", " ", "saved", "."]]]);
     const settings = await service.settings();
     assert.equal((await service.saveSettings({ ...settings, effort: "low" })).effort, "low");
     if (process.platform === "win32") {

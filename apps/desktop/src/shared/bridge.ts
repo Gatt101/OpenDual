@@ -1,5 +1,5 @@
 import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
-import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, KeyKind, ModelOption, ModelService, ProviderKind, Run, ServiceUsage, TeamPart, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, FoundChat, KeyKind, ModelOption, ModelService, ProviderKind, Run, ServiceUsage, TeamPart, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -32,6 +32,8 @@ export interface ChatPlace { counterpartId: string; conversationId: string }
 
 export interface DesktopApi {
   list(counterpartId?: string): Promise<Conversation[]>;
+  /** The chats of every bot in which this was said, or whose title has it. */
+  searchChats(query: string): Promise<FoundChat[]>;
   inbox(): Promise<Inbox>;
   routines(): Promise<RoutineOverview>;
   appRoutines(): Promise<AppRoutine[]>;
@@ -173,6 +175,7 @@ export interface DesktopApi {
 
 export const channels = {
   list: "opendual:list",
+  searchChats: "opendual:search-chats",
   create: "opendual:create",
   conversation: "opendual:conversation",
   send: "opendual:send",

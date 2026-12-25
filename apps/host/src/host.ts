@@ -30,7 +30,7 @@ import { nameConnection, runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, moveAppAccessSchema, nameAppAccountSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
-  settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema, browserActionSchema, computerOf,
+  chatSearchQuerySchema, settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema, browserActionSchema, computerOf,
   type Activity, type Conversation, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { controlRequestSchema, type ControlMethod } from "@opendual/protocol/controls";
@@ -670,6 +670,9 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
         ...(run.lane === "realtime" && { live: true }),
       }));
       return respond(response, 200, { active: activity(), recent });
+    }
+    if (collection === "search" && id === undefined && method === "GET") {
+      return respond(response, 200, store.chats.searchAll(validate(chatSearchQuerySchema, url.searchParams.get("q"))));
     }
     if (collection === "owner-profile" && id === undefined) {
       if (method === "GET") {

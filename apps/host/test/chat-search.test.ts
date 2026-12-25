@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { MessageParam } from "@opendual/core/types";
-import { DEFAULT_COUNTERPART_ID, type RunOrigin } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, FOUND_CHATS, type RunOrigin } from "@opendual/protocol";
 import { afterEach, expect, it } from "vitest";
 import { chatSearchMigration } from "../src/chat-search-migration.ts";
 import { chatSearchTools } from "../src/chat-search.ts";
@@ -175,4 +175,66 @@ it("indexes messages that existed before the migration", async () => {
   const hits = store.chats.search(DEFAULT_COUNTERPART_ID, "heron");
   expect(hits.map((hit) => hit.snippet).sort()).toEqual(["Noted the «heron» logo.", "We chose the «heron» logo"]);
   expect(hits.every((hit) => hit.chat === "Old chat" && hit.date === "2026-11-03")).toBe(true);
+});
+
+it("finds the owner's chats across every bot, one entry per chat, newest first", async () => {
+  const store = await openStore();
+  addOther(store);
+  const mine = chat(store, "Trip planning");
+  const theirs = chat(store, "Bills", OTHER);
+  const first = run(store, mine);
+  say(store, first, { role: "user", content: "Which hotel in Lisbon?" }, DAY);
+  say(store, first, { role: "assistant", content: "The Alfama hotel is close to the river." }, DAY + 1);
+  say(store, run(store, theirs), { role: "user", content: "Pay the hotel bill" }, DAY + 2);
+  expect(store.chats.searchAll("hot")).toEqual([
+    { counterpartId: OTHER, conversationId: theirs, title: "Bills", at: DAY + 2, snippet: ["Pay the ", "hotel", " bill"] },
+    { counterpartId: DEFAULT_COUNTERPART_ID, conversationId: mine, title: "Trip planning", at: DAY + 1, snippet: ["The Alfama ", "hotel", " is close to the river."] },
+  ]);
+  // A bot's own search still stops at its own chats.
+  expect(JSON.parse(call(store, OTHER, { query: "hotel" })).hits).toHaveLength(1);
+  expect(call(store, OTHER, { query: "alfama" })).toMatch(/Nothing in your earlier chats/);
+});
+
+it("finds a chat by its title, ahead of chats that only mention it", async () => {
+  const store = await openStore();
+  const titled = chat(store, "Café budget 2027");
+  say(store, run(store, titled), { role: "user", content: "Hello" });
+  const both = chat(store, "Budget");
+  say(store, run(store, both), { role: "user", content: "The budget is 40k" });
+  const said = chat(store, "Other");
+  say(store, run(store, said), { role: "user", content: "What about the budget?" });
+  const found = store.chats.searchAll("budget");
+  expect(found.map((entry) => entry.conversationId)).toEqual([both, titled, said]);
+  expect(found[0]!.snippet).toEqual(["The ", "budget", " is 40k"]);
+  expect(found[1]).toMatchObject({ at: DAY, snippet: [] });
+  expect(store.chats.searchAll("2027 cafe").map((entry) => entry.conversationId)).toEqual([titled]);
+});
+
+it("shows the owner no host notes, tool results or scheduled text either", async () => {
+  const store = await openStore();
+  const conversation = chat(store, "Mixed");
+  const typed = run(store, conversation);
+  say(store, typed, { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "secret okapi data" }] });
+  say(store, typed, { role: "user", content: "[Note from the OpenDual host, not typed by the owner] A lemur note." });
+  say(store, run(store, conversation, { type: "schedule", kind: "cron" }), { role: "user", content: "Daily narwhal digest" });
+  for (const word of ["okapi", "lemur", "narwhal"]) expect(store.chats.searchAll(word), word).toEqual([]);
+});
+
+it("caps what the owner's search finds, and what one snippet holds", async () => {
+  const store = await openStore();
+  for (let index = 0; index < FOUND_CHATS + 5; index++) say(store, run(store, chat(store, `Chat ${index}`)), { role: "user", content: `heron${"x".repeat(5_000)}` });
+  const found = store.chats.searchAll("heron");
+  expect(found).toHaveLength(FOUND_CHATS);
+  expect(found[0]!.title).toBe(`Chat ${FOUND_CHATS + 4}`);
+  expect(found[0]!.snippet[1]).toHaveLength(200);
+  expect(store.chats.searchAll("chat")).toHaveLength(FOUND_CHATS);
+});
+
+it("takes anything the owner types as plain words", async () => {
+  const store = await openStore();
+  const id = chat(store, "Syntax");
+  say(store, run(store, id), { role: "user", content: "plain words only" });
+  for (const query of ['"', "*", "-", "()", "🎉", "\u0301", "\ud83d", "\0", "!".repeat(200)]) expect(store.chats.searchAll(query), query).toEqual([]);
+  for (const query of ['"plain', "plain*", "-plain", "^plain", "plain 🎉", "(plain", "PLAIN\0words"]) expect(store.chats.searchAll(query), query).toHaveLength(1);
+  for (const query of ["plain AND words", "NOT plain", "NEAR(plain words)", "text:plain", "a".repeat(200), "a b ".repeat(50)]) expect(store.chats.searchAll(query), query).toEqual([]);
 });

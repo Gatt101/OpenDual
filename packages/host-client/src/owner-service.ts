@@ -1,7 +1,7 @@
 // Everything the owner's screens ask of a host, whatever carries the question: the desktop app's window or a browser tab.
 // Each input is checked here, because it comes from a page.
 import {
-  browserActionSchema, browserStateSchema, replayPictureSchema, replaySchema, browserViewSchema, approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
+  browserActionSchema, browserStateSchema, replayPictureSchema, replaySchema, browserViewSchema, approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, chatSearchQuerySchema, foundChatsSchema,
   auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
   createAppRoutineSchema, moveAppAccessSchema, movedAppAccessSchema, nameAppAccountSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
@@ -86,6 +86,11 @@ export function ownerService(host: ShownHost) {
     async list(counterpartId?: unknown) {
       const query = counterpartId === undefined ? "" : `?counterpartId=${idSchema.parse(counterpartId)}`;
       return (await host.client()).request(`/v1/conversations${query}`, conversationsSchema);
+    },
+    async searchChats(query: unknown) {
+      const found = await newer((await host.client()).request(`/v1/search?${new URLSearchParams({ q: chatSearchQuerySchema.parse(query) })}`, foundChatsSchema));
+      if (!found) throw new Error("Update OpenDual on the server to search your chats.");
+      return found;
     },
     async appRoutines() {
       return (await host.client()).request("/v1/app-routines", appRoutinesSchema);

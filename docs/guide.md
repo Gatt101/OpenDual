@@ -69,6 +69,8 @@ Give any bot a bigger task and it can share it out. For "book me a train to Pune
 
 Open its panel to change its name, area and job, its **Abilities**, its model or its daily token limit, or to pause or archive it.
 
+To find an earlier chat, type a word that was said in it, or its title, in **Search chats** in the sidebar, or press Ctrl+K (Cmd+K on a Mac). It looks through the chats of all your bots, archived ones too, on your computer but not yet on the phone.
+
 ## Project folder
 
 Choose the one folder OpenDual's file tools work in under **Settings → Project folder**. Until you choose one, files go in OpenDual's own folder.

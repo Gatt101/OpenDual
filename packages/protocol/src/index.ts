@@ -256,6 +256,17 @@ export const settingsSchema = z.strictObject({
 });
 
 export const conversationsSchema = z.array(conversationSchema);
+export const chatSearchQuerySchema = z.string().trim().min(1).max(200);
+/** How many chats one search finds at most. */
+export const FOUND_CHATS = 20;
+/** The chats of every bot that match the owner's search, one entry per chat: matching titles first, then newest first. */
+export const foundChatsSchema = z.array(z.object({
+  counterpartId: idSchema, conversationId: idSchema, title: z.string(),
+  /** When the matching message was said, or when the chat began if only its title matches. */
+  at: timestamp,
+  /** Plain and matching text in turn, starting with plain. Empty when only the title matches. */
+  snippet: z.array(z.string()),
+}));
 export const messagesSchema = z.array(messageSchema);
 export const runsSchema = z.array(runSchema);
 export const approvalsSchema = z.array(approvalSchema);
@@ -312,6 +323,7 @@ export type Decision = z.infer<typeof decisionSchema>;
 export type Outcome = z.infer<typeof outcomeSchema>;
 export type RunEvent = z.infer<typeof runEventSchema>;
 export type Conversation = z.infer<typeof conversationSchema>;
+export type FoundChat = z.infer<typeof foundChatsSchema>[number];
 export type TranscriptMessage = z.infer<typeof messageSchema>;
 export type Run = z.infer<typeof runSchema>;
 export type Approval = z.infer<typeof approvalSchema>;

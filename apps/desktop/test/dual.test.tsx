@@ -18,7 +18,7 @@ const bot = (id: string, name: string, areaId?: string): CounterpartProfile => (
 });
 const profiles = [bot(DEFAULT_COUNTERPART_ID, "Dual"), bot(coding, "Code reviewer", coding), bot(planning, "Older bot")];
 const nothing = () => {};
-const rail = (state: Dual | null) => renderToStaticMarkup(<Rail profiles={profiles} who={DEFAULT_COUNTERPART_ID} activity={[]} recent={[]} seen={() => 0} conversations={[]} selected={null}
+const rail = (state: Dual | null) => renderToStaticMarkup(<Rail api={{} as DesktopApi} profiles={profiles} who={DEFAULT_COUNTERPART_ID} activity={[]} recent={[]} seen={() => 0} conversations={[]} selected={null}
   connection="live" inboxOpen={false} inbox={nothing} routines={nothing} switchTo={nothing} openChat={nothing} newChat={nothing} renameChat={nothing} exportChat={nothing} deleteChat={nothing} create={nothing} dual={{ dual: state, fresh: false }} openDual={nothing}
   edit={nothing} archive={nothing} settings={nothing} usage={nothing} computers={undefined} switchComputer={nothing} addComputer={nothing} />);
 
