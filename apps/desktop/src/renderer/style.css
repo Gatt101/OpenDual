@@ -467,6 +467,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .pairing { display: grid; grid-template-columns: 168px 1fr; gap: 20px; align-items: center; margin: 12px 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; }
 .pairing p + p { margin-top: 4px; }
 .qr { width: 168px; height: 168px; border-radius: 8px; background: #fff; }
+.device-code { display: grid; gap: 8px; justify-items: start; margin: 12px 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; }
+.device-code strong { overflow-wrap: anywhere; user-select: text; }
 .device-list { list-style: none; padding: 0; margin: 12px 0 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .device-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px 8px 16px; border-top: 1px solid var(--line); font-size: 13px; }
 .device-list li:first-child { border-top: 0; }

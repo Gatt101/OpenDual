@@ -20,6 +20,8 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     restart: () => supervisor.restartLocal(),
   });
   return {
+    /** For this computer's own browsers to use as well, so that changes still happen one at a time. */
+    own,
     ...ownerService({
       client: () => supervisor.client(), presence: desktopPresence, openExternal,
       // A server runs them in its own host.

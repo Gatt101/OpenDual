@@ -373,13 +373,15 @@ const kinds: { id: PresetGroup; name: string; detail: string }[] = [
   { id: "key", name: "An API key", detail: "From Anthropic, OpenAI, Google and others. You pay them for what you use. Everything in OpenDual works." },
   { id: "local", name: "A model on this computer", detail: "With Ollama or LM Studio. Free, and your chats stay here. Needs a capable machine." },
 ];
-const serverModel: typeof kinds[number] = { id: "local", name: "A model on your server", detail: "With Ollama or LM Studio, installed there. Free, and your chats stay on it. Needs a capable server." };
+const modelOn = (there: string): typeof kinds[number] => ({ id: "local", name: `A model on ${there}`, detail: "With Ollama or LM Studio, installed there. Free, and your chats stay on it. Needs a capable machine." });
 
 function Model({ name, server, api, settings, saving, back, later, save }: {
   name?: string; /** OpenDual runs on a server, not here. */ server: boolean; api: DesktopApi; settings: Settings; saving: boolean; back: () => void; later: () => void;
   save: (change: Partial<Settings>) => void;
 }) {
   const [choice, setChoice] = useState(() => ({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model }));
+  /** Where OpenDual runs, when it is not here. */
+  const there = api.onDesktop ? "your computer" : "your server";
   // A custom server with no address yet would read as OpenAI, so it is remembered apart from the address.
   const [custom, setCustom] = useState(() => presetOf(settings).id === "custom");
   const preset = custom ? presets.at(-1)! : presetOf(choice);
@@ -461,13 +463,13 @@ function Model({ name, server, api, settings, saving, back, later, save }: {
     <fieldset disabled={busy}>
       <legend className="sr-only">Where the model comes from</legend>
       <div className="setup-kinds">
-        {kinds.map((item) => server && item.id === "local" ? serverModel : item).map(({ id, name, detail }) => <label key={id} onClick={(event) => { if (id === "subscription" && event.detail > 0 && !busy) chatGpt.choose(); }}>
+        {kinds.map((item) => server && item.id === "local" ? modelOn(there) : item).map(({ id, name, detail }) => <label key={id} onClick={(event) => { if (id === "subscription" && event.detail > 0 && !busy) chatGpt.choose(); }}>
           <input type="radio" name="kind" checked={kind === id} onChange={() => pick(id === "subscription" ? "codex" : id === "local" ? "ollama" : "anthropic")} />
           <span><strong>{name}</strong><span>{detail}</span>
             {id === "subscription" && chatGpt.status?.signedIn && <em>Connected</em>}</span>
         </label>)}
       </div>
-      {kind === "subscription" && <ChatGptConnection api={api} chatGpt={chatGpt} server={server ? "your server" : undefined} />}
+      {kind === "subscription" && <ChatGptConnection api={api} chatGpt={chatGpt} server={server ? there : undefined} />}
       {kind !== "subscription" && <ProviderPicker value={preset.id} pick={pick} only={kind} />}
       {kind !== "subscription" && <div className="settings-grid">
         {custom && <label>Server URL<input type="url" required maxLength={2048} placeholder="https://example.com/v1"
@@ -484,7 +486,7 @@ function Model({ name, server, api, settings, saving, back, later, save }: {
       </div>}
       {needsKey && preset.keys && !keyed && <p className="settings-note">Create a key at{" "}
         <button type="button" className="link-button" onClick={() => void api.openLink(preset.keys!).catch(() => {})}>{new URL(preset.keys).hostname}</button>.
-        It is {server ? "kept on the server, where only OpenDual can read it," : "encrypted on this computer"} and sent only to {preset.name}.</p>}
+        It is {server ? `kept on ${there}, where only OpenDual can read it,` : "encrypted on this computer"} and sent only to {preset.name}.</p>}
       {kind === "key" && preset.hint && <p className="settings-note">{preset.hint}</p>}
       {kind === "local" && <p className="settings-note">Open {preset.name} and download a model in it first.</p>}
       {kind === "key" && credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device, so a key can't be saved.</p>}

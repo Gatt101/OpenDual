@@ -88,9 +88,9 @@ export function PhoneSection({ api, server }: { api: DesktopApi; server?: string
           }, "Could not change phone access.");
         }} />
       </label>
-      <p className="settings-note">{server
+      <p className="settings-note">{server && !api.onDesktop
         ? `Encrypted, and carried by Tailscale. Install Tailscale on the server and on your phone first, with the same account.${api.signOut ? "" : " Phones paired with this computer stay with this computer."}`
-        : "Encrypted, straight from your phone to this computer. If Windows asks about your network, allow private networks only."}</p>
+        : `Encrypted, straight from your phone to ${server ?? "this computer"}. If Windows asks about your network, allow private networks only.`}</p>
       {state?.error && <p className="inline-error">{state.error}</p>}
       {state?.running && <>
         {!state.urls.length && <p className="key-state">Not on a network yet, so no phone can reach it</p>}

@@ -11,7 +11,7 @@ import type { StreamEvent } from "@opendual/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { writeWord } from "../../../packages/tools/src/documents/write-word.ts";
 import { channels, type FeedStatus } from "../../desktop/src/shared/bridge.ts";
-import { signedIn, signIn, webApi } from "../../desktop/src/web/api.ts";
+import { onDesktop, signedIn, signIn, webApi } from "../../desktop/src/web/api.ts";
 import { KeyFile } from "../../host/src/key-file.ts";
 import { command } from "../src/command.ts";
 import { startWeb, type WebOptions } from "../src/server.ts";
@@ -70,6 +70,11 @@ it("signs a browser in once per code, and keeps only a hash of what it holds", (
   const signed = access.redeem(` ${second.toLowerCase().replaceAll("-", " ").replaceAll("0", "o").replaceAll("1", "l")} `, "Chrome")!;
   expect(signed.token).toHaveLength(86);
   expect(access.redeem(second, "Chrome")).toBeUndefined();
+
+  const cancelled = access.code().code;
+  access.cancel("another code");
+  access.cancel(cancelled);
+  expect(access.redeem(cancelled, "Chrome")).toBeUndefined();
 
   const late = access.code().code;
   time = 10 * 60_000;
@@ -395,6 +400,25 @@ it("answers every call the screens make, but for what only a computer's own wind
     if ((await ask(port, "/api/call", { method: "POST", body: { method, args: [] }, headers: signedAs(signed) })).status === 404) unknown.push(method);
   }
   const inThePage = ["openLink", "chooseFolder", "watch", "remote", "readDocument", "setTheme", "copyDiagnostics", "copyMessage", "event", "feedStatus", "ready"];
-  const hidden = ["connectRemote", "chooseSshKey", "ownSshKey", "switchComputer", "removeRemote", "openDataFolder", "openDownloads"];
+  const hidden = ["connectRemote", "chooseSshKey", "ownSshKey", "switchComputer", "removeRemote", "openDataFolder", "openDownloads", "devices", "setDevices", "deviceCode", "cancelDeviceCode", "signOutDevice"];
   expect(unknown.toSorted()).toEqual([...inThePage, ...hidden].toSorted());
+});
+
+it("asks the desktop app about its computer's keys, apps and phones, and restarts through it", async () => {
+  const credential = vi.fn(async () => ({ source: "stored", available: true }));
+  const restart = vi.fn(async () => {});
+  const service = await web({
+    host: async () => ({ request: async (path: string) => path === "/v1/workspace" ? { path: "C:/data/workspace" } : {} }) as never,
+    desktop: { controls: { credential } as never, restart, isOwnFolder: (path) => path.startsWith("C:/data") },
+  });
+  browser(`http://opendual.localhost:${service.port}`);
+  expect(await onDesktop()).toBe(true); // before signing in
+  await signIn(service.link().code);
+  const api = webApi(() => {}, true);
+  expect((await api.remote()).servers[0]!.name).toBe("your computer");
+  expect(await api.credential("anthropic")).toMatchObject({ source: "stored" });
+  expect(await api.workspace()).toMatchObject({ own: true });
+  expect(await api.restartHost()).toMatchObject({ running: true });
+  expect(restart).toHaveBeenCalledTimes(1);
+  await expect(api.connectChatGpt()).rejects.toThrow("in OpenDual on that computer");
 });

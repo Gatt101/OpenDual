@@ -1,7 +1,7 @@
 // OpenDual's feature guide: the one text behind the opendual_help tool and docs/guide.md, which a test writes from it.
 // Describe only what works today, with the names the app shows.
 
-export const topicIds = ["models", "apps", "meetings", "automations", "bots", "files", "web", "browser", "memory", "phone", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
+export const topicIds = ["models", "apps", "meetings", "automations", "bots", "files", "web", "browser", "memory", "phone", "devices", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
 
 export const guide: readonly { id: (typeof topicIds)[number]; title: string; text: string }[] = [
   { id: "models", title: "Choose a model", text: `1. Open **Settings → Model** and pick a provider.
@@ -105,6 +105,13 @@ On the phone you can:
 - **Settings:** write the notes every bot reads.
 
 Some things stay on your computer: turning on files, apps, the web or the browser for a bot, sharing a fact between bots, daily limits, connecting apps, and keys. The phone does not send notifications yet, so open the app to see what is waiting.` },
+  { id: "devices", title: "Use another computer", text: `Your other computers can show the OpenDual on this one in a browser such as Chrome, with the same chats and bots.
+
+1. Install Tailscale on both computers and sign in with the same account.
+2. On this computer, open **Settings → Other devices** and turn it on. The first time, Tailscale may ask you to allow it on its page.
+3. Choose **Add a computer**. On the other one, open the address shown and enter the code. The code works once, for up to 10 minutes, while the page with it is open.
+
+Only devices in your Tailscale network can open the address. Tailscale gets a security certificate for it, so this computer's Tailscale name appears in a public list. This computer must stay on with OpenDual open. A signed-in browser can do what you can, except choose the project folder, connect ChatGPT, add an MCP server that is a command, or open files on this computer. It is signed out after 30 days without use. **Sign out**, next to its name in the same place, ends it at once.` },
   { id: "server", title: "Use a server", text: `**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
 
 - **My SSH setup** uses the keys and names already set up for SSH on this computer.

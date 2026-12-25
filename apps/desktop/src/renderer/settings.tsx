@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, LogOut, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, Laptop, LogOut, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
 import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -10,6 +10,7 @@ import { McpSection } from "./mcp.tsx";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { checkConnection, errorText, groupOf, nameInText, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
+import { DevicesSection } from "./devices.tsx";
 import { PhoneSection } from "./phone.tsx";
 import { RemoteSection } from "./remote.tsx";
 import { SpendingSection } from "./spending.tsx";
@@ -21,7 +22,7 @@ import { SkeletonRows } from "./skeleton.tsx";
 import { TimeZoneField } from "./time-zone.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "remote" | "spending" | "status" | "evals" | "appearance" | "sign-out";
+export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "devices" | "remote" | "spending" | "status" | "evals" | "appearance" | "sign-out";
 type Tab = SettingsTab;
 interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
@@ -41,6 +42,7 @@ const groups: { label: string; sections: Section[] }[] = [
     { id: "memory", label: "Memory", icon: Brain, keywords: "facts share forget remember" },
   ] },
   { label: "This app", sections: [
+    { id: "devices", label: "Other devices", icon: Laptop, keywords: "another computer laptop browser chrome web connect sign in code tailscale" },
     { id: "remote", label: "Server", icon: Server, keywords: "remote vps ssh host another computer connect tailscale" },
     { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light quiet hours notifications" },
     { id: "sign-out", label: "Sign out", icon: LogOut, keywords: "log out browser session leave" },
@@ -53,7 +55,7 @@ const groups: { label: string; sections: Section[] }[] = [
 export function matching(query: string, evals = false, browser = false): typeof groups {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return groups.map((group) => ({ ...group, label: browser && group.label === "This app" ? "This browser" : group.label })).map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords }) =>
-    (evals || id !== "evals") && id !== (browser ? "remote" : "sign-out") && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
+    (evals || id !== "evals") && !(browser ? ["remote", "devices"] : ["sign-out"]).includes(id) && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
     .filter((group) => group.sections.length);
 }
 const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
@@ -77,7 +79,7 @@ function SignOutSection({ api }: { api: DesktopApi }) {
   }
   return <fieldset disabled={busy}>
     <legend>Sign out</legend>
-    <p className="settings-note">Your bots keep working. To sign in again you need a new code from the server.</p>
+    <p className="settings-note">Your bots keep working. To sign in again you need a new code from {api.onDesktop ? "your computer, under Settings → Other devices" : "the server"}.</p>
     <div className="status-actions">
       <button type="button" className="button button-line" onClick={() => void leave(false)}>Sign out</button>
       <button type="button" className="quiet-button" onClick={() => void leave(true)}>Sign out every browser</button>
@@ -389,7 +391,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         <label className="settings-search"><Search aria-hidden="true" />
           <input type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { const first = found[0]?.sections[0]; if (event.key === "Enter" && first) setTab(first.id); }} /></label>
-        {found.map((group) => ({ ...group, name: group.label !== "This computer" || !server ? group.label : api.signOut ? "Your server" : server })).map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.name}>
+        {found.map((group) => ({ ...group, name: group.label !== "This computer" || !server ? group.label : api.signOut ? api.onDesktop ? "Your computer" : "Your server" : server })).map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.name}>
           <h3>{group.name}</h3>
           {group.sections.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
             <Icon aria-hidden="true" />{label}
@@ -416,6 +418,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {tab === "mcp" && <McpSection api={api} server={server} />}
         {tab === "remote" && <RemoteSection api={api} />}
         {tab === "sign-out" && <SignOutSection api={api} />}
+        {tab === "devices" && <DevicesSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} server={server} />}
         {tab === "spending" && <><UsageSection api={api} /><SpendingSection api={api} /></>}
         {tab === "status" && <StatusSection api={api} server={server} />}

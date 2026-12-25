@@ -9,8 +9,9 @@ import { extname, join, relative } from "node:path";
 import { LOOPBACK } from "@opendual/host/config";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import type { HostClient } from "@opendual/host-client";
+import type { OwnerControls } from "@opendual/host/owner-controls";
 import { hostRestarted, ownerService } from "@opendual/host-client/owner-service";
-import { cursorSchema, idSchema } from "@opendual/protocol";
+import { cursorSchema, idSchema, settingsSchema } from "@opendual/protocol";
 import { startedSchema } from "@opendual/protocol/controls";
 import type { Presence } from "@opendual/protocol/presence";
 import { documentKind, documentText, MAX_DOCUMENT_BYTES } from "@opendual/tools/documents";
@@ -56,6 +57,8 @@ export interface WebOptions {
   port?: number;
   /** The https:// address the owner opens, when something in front of this service carries it. Only that one is answered then, and this computer's own. */
   url?: string;
+  /** When the desktop app runs this on the owner's computer: the app has that computer's keys, apps and phones, and its host. */
+  desktop?: { controls: OwnerControls; restart(): Promise<unknown>; isOwnFolder(path: string): boolean };
   now?: () => number;
   beatMs?: number;
   log?: (line: string) => void;
@@ -114,6 +117,7 @@ async function readJson<T>(request: IncomingMessage, schema: z.ZodType<T>, maxBy
 export async function startWeb(options: WebOptions) {
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => {});
+  const { desktop } = options;
   prepareDataDirectory(options.dataDir);
   const signIn = new SignIn(options.dataDir, now);
   const page = readPage(options.pageDir);
@@ -134,7 +138,7 @@ export async function startWeb(options: WebOptions) {
 
   async function status() {
     try {
-      await (await options.host()).request("/v1/restart", startedSchema);
+      await (await options.host()).request("/v1/settings", settingsSchema);
       return { running: true, dataFolder: "" };
     } catch (error) {
       return { running: false, dataFolder: "", error: error instanceof Error ? error.message : "It could not be reached." };
@@ -146,14 +150,17 @@ export async function startWeb(options: WebOptions) {
     let open: string | undefined;
     const calls = {
       ...ownerService({
-        client: options.host, presence, controls: () => "your server",
+        client: options.host, presence, controls: () => desktop?.controls ?? "your server", isOwnFolder: desktop?.isOwnFolder,
         openExternal: async (url) => { open = url; },
         restarted: (before) => hostRestarted(options.host, before),
       }),
       status,
       async restartHost() {
-        const { started } = await (await options.host()).request("/v1/restart", startedSchema, {}, "POST");
-        await hostRestarted(options.host, started);
+        if (desktop) await desktop.restart();
+        else {
+          const { started } = await (await options.host()).request("/v1/restart", startedSchema, {}, "POST");
+          await hostRestarted(options.host, started);
+        }
         return status();
       },
     };
@@ -162,6 +169,8 @@ export async function startWeb(options: WebOptions) {
     if (method === "addMcpServer" && (args[0] as { command?: unknown } | null | undefined)?.command !== undefined) {
       throw new Refused(403, "From a browser, add MCP servers by web address.");
     }
+    // OpenAI's page goes back to the computer OpenDual runs on, where no other computer's browser can follow.
+    if (method === "connectChatGpt" && desktop) throw new Refused(403, "Connect ChatGPT in OpenDual on that computer. It then works here too.");
     const value = await (calls as Record<string, (...args: unknown[]) => unknown>)[method]!(...args);
     return { value, ...(open !== undefined && { open }) };
   }
@@ -204,6 +213,8 @@ export async function startWeb(options: WebOptions) {
     const cookie = (value: string, ageMs: number) =>
       response.setHeader("Set-Cookie", `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${ageMs / 1000}${secure ? "; Secure" : ""}`);
     const route = `${request.method} ${url.pathname}`;
+    // Before signing in, so the page can say where to get a code.
+    if (route === "GET /api/place") return { value: desktop ? "desktop" : "server" };
 
     if (route === "POST /api/sign-in") {
       const { code } = await readJson(request, z.object({ code: z.string().max(100) }));
@@ -211,7 +222,7 @@ export async function startWeb(options: WebOptions) {
       if (!signed) {
         if (now() - refusedAt > 60_000) log("A sign-in code was refused. Others in the next minute are not listed.");
         if (now() - refusedAt > 60_000) refusedAt = now();
-        throw new Refused(403, "That code is wrong, already used or too old. Make a new one on the server.");
+        throw new Refused(403, "That code is wrong, already used or too old. Make a new one.");
       }
       log(`Signed in: ${signed.browser.name} (${signed.browser.id}).`);
       const half = signed.token.length / 2;
@@ -295,6 +306,8 @@ export async function startWeb(options: WebOptions) {
       const { code, expiresAt } = signIn.code();
       return { code, expiresAt, link: `${url}/#code=${code}` };
     },
+    /** Ends this code, if it was not used yet. */
+    cancel: (code: string) => signIn.cancel(code),
     browsers: () => signIn.list().map(({ id, name, usedAt }) => ({ id, name, usedAt })),
     /** Signs out one browser, or without an id every one. Returns how many. */
     signOut,

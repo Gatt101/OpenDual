@@ -5,8 +5,6 @@ import { channels, type DesktopApi, type FeedStatus } from "../shared/bridge.ts"
 import { diagnosticsReport } from "../shared/diagnostics.ts";
 
 const RETRY_MS = 1_000;
-/** What the screens call the server, wherever they name it. */
-const SERVER = "your server";
 /** Where the page keeps its half of the sign-in. The cookie holds the other. */
 const KEY = "opendual.key";
 const key = () => localStorage.getItem(KEY) ?? "";
@@ -31,8 +29,11 @@ export async function signIn(code: string): Promise<void> {
   localStorage.setItem(KEY, (await post("/api/sign-in", { code })).body.value as string);
 }
 
+/** Whether OpenDual runs in the desktop app on one of the owner's computers, rather than on a server. */
+export const onDesktop = async () => (await answerTo("/api/place")).body.value === "desktop";
+
 /** `signedOut` is called when this browser is no longer signed in, whoever ended it. */
-export function webApi(signedOut: () => void): DesktopApi {
+export function webApi(signedOut: () => void, desktop = false): DesktopApi {
   async function asked(answer: ReturnType<typeof answerTo>) {
     const { status, body } = await answer;
     if (status !== 401) return body;
@@ -97,7 +98,7 @@ export function webApi(signedOut: () => void): DesktopApi {
   const api: DesktopApi = {
     ...everyCall,
     // The one server there is: a browser cannot switch to another.
-    remote: async () => ({ active: "server", servers: [{ id: "server", name: SERVER, target: location.host }] }),
+    remote: async () => ({ active: "server", servers: [{ id: "server", name: desktop ? "your computer" : "your server", target: location.host }] }),
     chooseFolder: async (path) => (await call("setFolder", [path])).value as Awaited<ReturnType<DesktopApi["chooseFolder"]>>,
     async readDocument(name, bytes) {
       // Only the kind is sent, not what the file is called.
@@ -120,7 +121,7 @@ export function webApi(signedOut: () => void): DesktopApi {
         api.apps().catch(() => undefined),
         api.phone().catch(() => undefined),
       ]);
-      const text = diagnosticsReport({ version: "in a browser", runtime: navigator.userAgent, os: "a server", home: "", host, settings, credential, apps, phone });
+      const text = diagnosticsReport({ version: "in a browser", runtime: navigator.userAgent, os: desktop ? "the desktop app" : "a server", home: "", host, settings, credential, apps, phone });
       return { text, copied: await api.copyMessage(text).then(() => true, () => false) };
     },
     async watch(id) {
@@ -136,6 +137,7 @@ export function webApi(signedOut: () => void): DesktopApi {
     onStatus: listen(states),
     setTheme: async () => {}, // the page changed already, and there is no window around it
     ready: () => {},
+    onDesktop: desktop,
     async signOut(everywhere) {
       await asked(post("/api/sign-out", { everywhere }));
       signedOut();

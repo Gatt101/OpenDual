@@ -91,6 +91,10 @@ For a single terminal, run `pnpm chat --direct`. It has no bots: it is a standal
 
 In the desktop app, open **Settings → Phone**, turn phone access on and choose **Pair a phone**. Run `pnpm mobile` to start the Android app with Expo, then scan the code. The phone and the computer must be on the same network.
 
+#### Another computer
+
+In the desktop app, open **Settings → Other devices** and turn it on, then choose **Add a computer**. On the other computer, open the address in a browser and enter the code. Both need [Tailscale](https://tailscale.com/download), signed in with the same account, and the first computer must stay on.
+
 #### Browser
 
 ```sh

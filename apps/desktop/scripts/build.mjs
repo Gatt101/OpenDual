@@ -9,7 +9,7 @@ const output = resolve(process.env.OPENDUAL_BUILD_DIR ?? "dist");
 
 await Promise.all([
   bundle({
-    entryPoints: { main: "src/main/main.ts", preload: "src/preload/preload.ts", host: "src/main/host-worker.ts", companion: "src/main/companion-worker.ts", "document-worker": "../../packages/tools/src/documents/worker.ts" },
+    entryPoints: { main: "src/main/main.ts", preload: "src/preload/preload.ts", host: "src/main/host-worker.ts", companion: "src/main/companion-worker.ts", web: "src/main/web-worker.ts", "document-worker": "../../packages/tools/src/documents/worker.ts" },
     bundle: true,
     platform: "node",
     format: "cjs",
@@ -25,6 +25,7 @@ await Promise.all([
     // The page may load images only from its own files, so none are inlined as data: addresses.
     build: { outDir: resolve(output, "renderer"), emptyOutDir: true, assetsInlineLimit: 0 },
   }),
+  import("./build-web.mjs"),
 ]);
 
 mkdirSync(resolve(output, "shell"), { recursive: true });

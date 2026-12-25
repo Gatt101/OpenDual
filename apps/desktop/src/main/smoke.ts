@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { app } from "electron";
 import { DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
 import { companionResponseSchema } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, parsePairingLink, seal } from "@opendual/secure-channel";
+import type { BrowserAccess } from "./browsers.ts";
 import type { PhoneAccess } from "./phone.ts";
 import { desktopPresence, type HostService } from "./service.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 /** Uses the bundled window and the real host without calling a live model. */
-export async function desktopSmoke(service: HostService, host: Supervisor, credentialPath: string, phone: PhoneAccess): Promise<void> {
+export async function desktopSmoke(service: HostService, host: Supervisor, credentialPath: string, phone: PhoneAccess, browsers: BrowserAccess): Promise<void> {
   const conversation = await service.create("Desktop smoke fixture");
   const controller = new AbortController();
   const events = await (await host.client()).events({ conversationId: conversation.id, presence: desktopPresence }, AbortSignal.any([
@@ -88,6 +89,7 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     const told = await aboutItself(service);
     assert.ok(told.includes(`OpenDual version: ${app.getVersion()}.`) && told.includes("Phone: access is off."), told);
     await phoneSmoke(phone, conversation.id, () => aboutItself(service));
+    await browserSmoke(browsers, conversation.id);
   } finally {
     controller.abort();
   }
@@ -164,4 +166,42 @@ async function phoneSmoke(phone: PhoneAccess, conversationId: string, told: () =
   assert.ok(listed.ok && Array.isArray(listed.value) && listed.value.some((item: { id?: string }) => item.id === conversationId));
   assert.equal((await phone.revoke(pairing.deviceId)).devices.length, 0);
   assert.equal((await phone.enable(false)).running, false);
+}
+
+/** Signs a stand-in browser in to the page this app serves, asks for a chat and for what the app itself keeps, and signs it out. */
+async function browserSmoke(browsers: BrowserAccess, conversationId: string): Promise<void> {
+  const started = await browsers.enable(true);
+  assert.ok(started.running && browsers.port, started.error ?? "Browser access did not start.");
+  let cookie = "";
+  let key = "";
+  const ask = (path: string, body?: object) => new Promise<{ status: number; text: string }>((resolve, reject) => {
+    const outbound = request({ host: "127.0.0.1", port: browsers.port, path, method: body ? "POST" : "GET", timeout: 20_000, headers: {
+      Host: `opendual.localhost:${browsers.port}`, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json", Cookie: cookie, "X-OpenDual-Key": key,
+    } }, (response) => {
+      let text = "";
+      cookie = response.headers["set-cookie"]?.[0]?.split(";")[0] ?? cookie;
+      response.setEncoding("utf8").on("data", (part: string) => { text += part; }).on("end", () => resolve({ status: response.statusCode!, text }));
+    });
+    outbound.on("error", reject);
+    outbound.on("timeout", () => outbound.destroy(new Error(`${path} did not answer.`)));
+    outbound.end(body && JSON.stringify(body));
+  });
+  const call = async (method: string, ...args: unknown[]) => ask("/api/call", { method, args });
+  const page = await ask("/");
+  const script = /src="(\/assets\/[^"]+)"/.exec(page.text)?.[1];
+  assert.ok(script && (await ask(script)).status === 200, "The page for browsers was not built in.");
+  assert.equal((await call("list")).status, 401);
+  const signed = await ask("/api/sign-in", { code: (await browsers.code()).code });
+  assert.equal(signed.status, 200, signed.text);
+  key = (JSON.parse(signed.text) as { value: string }).value;
+  assert.ok((await call("list")).text.includes(conversationId));
+  assert.ok((await call("mcpServers")).text.includes("[]"));
+  assert.match((await call("status")).text, /"running":true/);
+  assert.match((await call("setFolder", "C:\\")).text, /on that computer/);
+  assert.match((await call("restartHost")).text, /"running":true/);
+  assert.ok((await call("list")).text.includes(conversationId)); // the host is on another port now
+  const [browser] = (await browsers.state()).browsers;
+  assert.deepEqual((await browsers.signOut(browser?.id)).browsers, []);
+  assert.equal((await call("list")).status, 401);
+  assert.equal((await browsers.enable(false)).running, false);
 }

@@ -11,7 +11,9 @@ import { Credentials } from "./credentials.ts";
 import { diagnosticsReport } from "../shared/diagnostics.ts";
 import { Feed } from "./feed.ts";
 import { checkKeyFile, RemoteHost } from "./remote.ts";
+import { BrowserAccess } from "./browsers.ts";
 import { PhoneAccess } from "./phone.ts";
+import { TailnetAddress } from "./tailnet.ts";
 import { documentKind, documentText } from "@opendual/tools/documents";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
@@ -82,6 +84,9 @@ async function start() {
   };
   const feed = new Feed(host, window.webContents);
   const service = hostService(host, credentials, (url) => shell.openExternal(url), phone);
+  const browsers = new BrowserAccess({
+    name: "Browser access", settingsPath: join(data, "browser-access.json"), worker: join(__dirname, "web.cjs"), workerDir: join(data, "web-data"), host, smoke,
+  }, service.own, smoke ? undefined : new TailnetAddress());
   const status = async (): Promise<HostStatus> => {
     const base = { version: app.getVersion(), dataFolder: data };
     try {
@@ -159,6 +164,8 @@ async function start() {
     [channels.watch]: (id) => feed.watch(id === null ? null : idSchema.parse(id)),
     [channels.phone]: service.phone, [channels.setPhone]: service.setPhone, [channels.pairPhone]: service.pairPhone,
     [channels.revokePhone]: service.revokePhone, [channels.cancelPairing]: service.cancelPairing,
+    [channels.devices]: () => browsers.state(), [channels.setDevices]: (on) => browsers.enable(on), [channels.deviceCode]: () => browsers.code(),
+    [channels.cancelDeviceCode]: (code) => browsers.cancelCode(code), [channels.signOutDevice]: (id) => browsers.signOut(id),
     [channels.remote]: service.remote, [channels.connectRemote]: switched(service.connectRemote), [channels.switchComputer]: switched(service.switchComputer), [channels.removeRemote]: switched(service.removeRemote),
     [channels.status]: status,
     [channels.restartHost]: async () => { await host.restart().catch(() => {}); return status(); },
@@ -189,7 +196,7 @@ async function start() {
   let shuttingDown = false;
   const shutdown = async () => {
     feed.close();
-    await phone.close();
+    await Promise.all([phone.close(), browsers.close()]);
     await host.close();
   };
   if (!smoke) {
@@ -222,7 +229,7 @@ async function start() {
       } finally {
         clearTimeout(timer);
       }
-      await desktopSmoke(service, host, credentialPath, phone);
+      await desktopSmoke(service, host, credentialPath, phone, browsers);
       console.log("OpenDual desktop smoke passed.");
     } finally {
       await shutdown();
@@ -232,7 +239,7 @@ async function start() {
   }
   void host.local().catch(() => {});
   if (host.remote) void host.client().catch(() => {});
-  if (phone.enabled) void phone.start().catch(() => {}); // a failure shows in Settings
+  for (const access of [phone, browsers]) if (access.enabled) void access.start().catch(() => {}); // a failure shows in Settings
   await window.loadFile(mainFile);
 }
 
