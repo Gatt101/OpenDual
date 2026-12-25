@@ -72,7 +72,9 @@ async function start() {
   const remote = new RemoteHost(join(data, "remote-host.json"), join(data, "remote-host-token.bin"));
   if (!smoke) await remote.load();
   const host = new Supervisor(join(data, "host-data"), join(__dirname, "host.cjs"), credentials, smoke, remote);
-  const phone = new PhoneAccess(join(data, "phone-access.json"), join(__dirname, "companion.cjs"), join(data, "companion-data"), host, smoke);
+  const phone = new PhoneAccess({
+    name: "Phone access", settingsPath: join(data, "phone-access.json"), worker: join(__dirname, "companion.cjs"), workerDir: join(data, "companion-data"), host, smoke,
+  });
   // Only what the Dual may tell the owner: no device names, addresses or ids.
   host.phone = async () => {
     const { enabled, running, devices } = await phone.state();
@@ -187,7 +189,7 @@ async function start() {
   let shuttingDown = false;
   const shutdown = async () => {
     feed.close();
-    await phone.stop();
+    await phone.close();
     await host.close();
   };
   if (!smoke) {
