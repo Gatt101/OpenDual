@@ -33,6 +33,8 @@ services:
 
   host:
     <<: *service
+    # Docker's own rules plus three calls. The bots' browser needs them to shut each web page in a sandbox. Keep seccomp.json beside this file.
+    security_opt: ["no-new-privileges:true", "seccomp:seccomp.json"]
     depends_on:
       prepare: { condition: service_completed_successfully }
     stop_grace_period: 30s

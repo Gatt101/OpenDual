@@ -6,7 +6,7 @@ This puts OpenDual on your own Linux server (a VPS or a computer at home), so yo
 
 You need:
 
-- A Linux server, x86-64 or ARM, with 1 GB of memory or more and 3 GB of free disk space.
+- A Linux server, x86-64 or ARM, with 2 GB of memory or more and 5 GB of free disk space. 1 GB of memory is enough if your bots don't use their browser.
 - Docker 25 or newer, with Compose. To install it, follow [Docker's own steps](https://docs.docker.com/engine/install/) for your server.
 - SSH access to the server, and the OpenDual desktop app or a browser on your computer.
 
@@ -14,10 +14,11 @@ You need:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/docker/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/docker/seccomp.json
 sudo docker compose up -d
 ```
 
-Keep `compose.yaml`: the commands below run in the folder it is in. To check that OpenDual is running, use `sudo docker compose ps`. `host`, `phone` and `web` should all say `healthy`.
+Keep both files together: the commands below run in the folder they are in. To check that OpenDual is running, use `sudo docker compose ps`. `host`, `phone` and `web` should all say `healthy`.
 
 ## 2. Set it up from the desktop app
 
@@ -95,7 +96,7 @@ Install Tailscale on the server itself (not in Docker) and on your phone, and si
 
 Nothing. OpenDual listens only on the server's own `127.0.0.1` and, once you turn on phone access, on its Tailscale address. The desktop app connects through SSH, and a browser through Tailscale or SSH. You don't need to open ports 45432, 45433 or 45434 in a firewall, and you should not put a public proxy in front of them.
 
-OpenDual's services run without root rights and can write only to the folders below. A short start-up step runs as root to hand them those folders. The shell tool is off on a server.
+OpenDual's services run without root rights and can write only to the folders below. A short start-up step runs as root to hand them those folders. `seccomp.json` is Docker's own list of what a container may ask of the system, plus what your bots' browser needs to keep each web page in a sandbox. The shell tool is off on a server.
 
 ## Where your data is
 
@@ -119,7 +120,7 @@ sudo docker compose pull
 sudo docker compose up -d
 ```
 
-If your `compose.yaml` has no `web` in it, download it again as in step 1 before you update, to use OpenDual in your browser.
+If there is no `seccomp.json` beside your `compose.yaml`, download both files again as in step 1 before you update. Your bots' browser needs them. If you changed `compose.yaml` yourself, make the same changes again.
 
 To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0`. Betas are only installed this way: an update never moves a server to one.
 
@@ -153,6 +154,7 @@ sudo docker compose exec host opendual
 
 - **See what happened:** `sudo docker compose logs`.
 - **"Already in use by something else":** one of the folders above holds files that this install did not make, for example from the [install without Docker](vps-install.md). OpenDual changes nothing in that case. Use one kind of install on a server.
+- **The Computer tab says the browser could not start:** download `compose.yaml` and `seccomp.json` again as in step 1, then run `sudo docker compose up -d`.
 - **Remove OpenDual:** `sudo docker compose down --volumes`. Your data stays in the two folders until you delete them.
 
 ## Build the image yourself

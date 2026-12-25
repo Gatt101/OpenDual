@@ -294,7 +294,9 @@ export class Browsers {
       });
     } catch (cause) {
       proxy.close();
-      throw new Error("The browser could not start. The owner can check that Brave, Chrome or Edge opens on this computer.", { cause });
+      throw new Error(process.env.OPENDUAL_VPS === "1"
+        ? "The browser could not start on this server. The owner can update OpenDual's server files, as its Docker guide shows under Update."
+        : "The browser could not start. The owner can check that Brave, Chrome or Edge opens on this computer.", { cause });
     }
     context.setDefaultTimeout(10_000);
     context.setDefaultNavigationTimeout(30_000);
