@@ -399,7 +399,7 @@ it("answers every call the screens make, but for what only a computer's own wind
   for (const method of Object.keys(channels)) {
     if ((await ask(port, "/api/call", { method: "POST", body: { method, args: [] }, headers: signedAs(signed) })).status === 404) unknown.push(method);
   }
-  const inThePage = ["openLink", "chooseFolder", "watch", "remote", "readDocument", "setTheme", "copyDiagnostics", "copyMessage", "event", "feedStatus", "ready"];
+  const inThePage = ["openLink", "chooseFolder", "watch", "remote", "readDocument", "setTheme", "copyDiagnostics", "copyMessage", "event", "feedStatus", "ready", "notify", "openChat"];
   const hidden = ["connectRemote", "chooseSshKey", "ownSshKey", "switchComputer", "removeRemote", "openDataFolder", "openDownloads", "devices", "setDevices", "deviceCode", "cancelDeviceCode", "signOutDevice"];
   expect(unknown.toSorted()).toEqual([...inThePage, ...hidden].toSorted());
 });

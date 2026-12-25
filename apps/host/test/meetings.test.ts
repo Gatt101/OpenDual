@@ -135,7 +135,7 @@ async function dual(dataDir: string, brain: Brain) {
     return await response.json() as T;
   };
   return {
-    host, provider, api,
+    host, provider, api, token: readToken(dataDir),
     send: (event: object) => api<Run>("presence/events", { presence: { kind: "desktop", name: "Test", can: ["text", "owner"] }, event }),
     chats: (bot?: string) => api<Conversation[]>(`conversations${bot ? `?counterpartId=${bot}` : ""}`),
     runs: (chat: string) => api<Run[]>(`conversations/${chat}/runs`),
@@ -445,4 +445,44 @@ it("reports slow work of its own, hears a stop from OpenMeet, and reports after 
   openmeet.set({ down: false, meeting: undefined }); // the call is over by now
   await until(() => two.status === "done" || undefined);
   expect(two.result).toMatchObject({ result: "Saved.", failed: false });
+});
+
+it("keeps the chat of a meeting that is going on, and lets it be deleted once the notes are written", async () => {
+  const openmeet = await fakeOpenMeet();
+  const app = await dual(await folder(openmeet.url), ({ system }) => say(system.includes(notes) ? "Notes." : "Yes."));
+  openmeet.set({ meeting: "m1", question: { question_id: "q1", question: "Ready?" } });
+  await until(() => openmeet.state.said.length === 1 || undefined);
+  const [chat] = await app.chats();
+  const remove = () => fetch(`${app.host.url}/v1/conversations/${chat!.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${app.token}` } });
+  const refused = await remove();
+  expect([refused.status, (await refused.json()).error]).toEqual([409, expect.stringContaining("has not ended")]);
+  openmeet.set({ meeting: undefined });
+  await until(async () => (await app.replies(chat!.id)).includes("Notes.") || undefined);
+  await until(async () => (await app.runs(chat!.id)).every(({ status }) => status === "finished") || undefined);
+  expect((await remove()).status).toBe(200);
+  expect(await app.chats()).toEqual([]);
+});
+
+it("keeps a meeting's chat while a bot still works on something from it, so the bot goes on asking the owner", async () => {
+  const openmeet = await fakeOpenMeet();
+  const app = await dual(await folder(openmeet.url), ({ system, last }) => {
+    if (system.includes(live)) return last ? say("Tidy is on it.") : call({ name: "give_to_bot", input: { bot: "Tidy", title: "Tickets", task: "Write tickets" } });
+    if (system.includes(notes)) return say("Notes.");
+    return last ? say("Done.") : call({ name: "remember", input: { fact: "Tickets" } });
+  });
+  const tidy = randomUUID();
+  await app.api("counterparts", { id: tidy, name: "Tidy", templateId: "ticket-organizer", templateVersion: 1 });
+  openmeet.set({ meeting: "m1", question: { question_id: "q1", question: "Tickets please" } });
+  const chat = await until(async () => (await app.chats(tidy))[0]);
+  const approval = await until(async () => (await app.api<Approval[]>(`conversations/${chat.id}/approvals`))[0]);
+  const [meeting] = await app.chats();
+  openmeet.set({ meeting: undefined });
+  await until(async () => (await app.replies(meeting!.id)).includes("Notes.") || undefined);
+  await until(async () => (await app.runs(meeting!.id)).every(({ status }) => status === "finished") || undefined);
+  const remove = () => fetch(`${app.host.url}/v1/conversations/${meeting!.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${app.token}` } });
+  const refused = await remove();
+  expect([refused.status, (await refused.json()).error]).toEqual([409, expect.stringContaining("A bot is still working")]);
+  await app.send({ type: "approval.answer", approvalId: approval.id, decision: "approve" });
+  await until(async () => (await app.runs(chat.id)).every(({ status }) => status === "finished") || undefined);
+  expect((await remove()).status).toBe(200);
 });

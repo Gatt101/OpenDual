@@ -129,9 +129,9 @@ function AppearanceSection() {
     </fieldset>
     <fieldset>
       <legend>Quiet hours</legend>
-      <label className="switch-row">Hide unread dots for finished work<input type="checkbox" role="switch" className="switch" checked={hours.enabled}
+      <label className="switch-row">Mute notifications and hide unread dots<input type="checkbox" role="switch" className="switch" checked={hours.enabled}
         onChange={(event) => change({ ...hours, enabled: event.target.checked })} /></label>
-      <p className="settings-note">Uses this computer’s clock. Automations still run.</p>
+      <p className="settings-note">Uses this computer’s clock. Automations still run, and what you missed is in the Inbox.</p>
       {hours.enabled && <div className="settings-grid">
         {(["start", "end"] as const).map((key) => <label key={key}>{key === "start" ? "From" : "Until"}
           <input type="time" value={hours[key]} onChange={(event) => { if (event.target.value) change({ ...hours, [key]: event.target.value }); }} />

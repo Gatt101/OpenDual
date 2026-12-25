@@ -9,6 +9,7 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 const api: DesktopApi = {
   list: (counterpartId) => ipcRenderer.invoke(channels.list, counterpartId),
+  searchChats: (query) => ipcRenderer.invoke(channels.searchChats, query),
   appRoutines: () => ipcRenderer.invoke(channels.appRoutines),
   createAppRoutine: (input) => ipcRenderer.invoke(channels.createAppRoutine, input),
   enableAppRoutine: (id, enabled) => ipcRenderer.invoke(channels.enableAppRoutine, id, enabled),
@@ -50,6 +51,9 @@ const api: DesktopApi = {
   team: (runId) => ipcRenderer.invoke(channels.team, runId),
   evals: () => ipcRenderer.invoke(channels.evals),
   setChatModel: (id, model) => ipcRenderer.invoke(channels.setChatModel, id, model),
+  renameChat: (id, title) => ipcRenderer.invoke(channels.renameChat, id, title),
+  deleteChat: (id) => ipcRenderer.invoke(channels.deleteChat, id),
+  exportChat: (id) => ipcRenderer.invoke(channels.exportChat, id),
   ownerProfile: () => ipcRenderer.invoke(channels.ownerProfile),
   saveOwnerProfile: (text) => ipcRenderer.invoke(channels.saveOwnerProfile, text),
   facts: (id) => ipcRenderer.invoke(channels.facts, id),
@@ -103,6 +107,8 @@ const api: DesktopApi = {
   openDownloads: (id) => ipcRenderer.invoke(channels.openDownloads, id),
   setTheme: (theme) => ipcRenderer.invoke(channels.setTheme, theme),
   copyDiagnostics: () => ipcRenderer.invoke(channels.copyDiagnostics),
+  notify: (news) => ipcRenderer.invoke(channels.notify, news),
+  onOpenChat: (listener) => subscribe(channels.openChat, listener),
   onEvent: (listener) => subscribe(channels.event, listener),
   onStatus: (listener) => subscribe(channels.feedStatus, listener),
   ready: () => ipcRenderer.send(channels.ready),

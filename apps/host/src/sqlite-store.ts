@@ -161,6 +161,42 @@ export class SqliteStore implements Store {
     return conversation;
   }
 
+  /**
+   * Deletes a chat with everything said, done, planned and summarized in it. Only its token counts stay, so limits and
+   * past spending do not change. The caller checks that nothing is going on in it.
+   */
+  // ponytail: the search index looks through all of its rows for each deleted message, seconds for thousands of them.
+  // Key chat_search by message id in a migration if chats get that long.
+  deleteConversation(id: string): void {
+    this.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO background_usage (counterpart_id, provider, service, model, kind, input_tokens, output_tokens, created_at)
+        SELECT c.counterpart_id, COALESCE(json_extract(r.body, '$.counterpart.provider'), ''), json_extract(r.body, '$.counterpart.service'),
+          COALESCE(json_extract(r.body, '$.counterpart.model'), ''), 'deleted-chat',
+          COALESCE(json_extract(e.body, '$.data.event.inputTokens'), 0), COALESCE(json_extract(e.body, '$.data.event.outputTokens'), 0), json_extract(e.body, '$.at')
+        FROM conversations c JOIN runs r ON r.conversation_id = c.id JOIN events e ON e.run_id = r.id
+        WHERE c.id = ? AND json_extract(e.body, '$.data.event.type') = 'model.response'
+      `).run(id);
+      this.memory.forgetChat(id);
+      // What a watched page said, app routines, and where the calendar's or a meeting's chat was.
+      this.db.prepare(`
+        DELETE FROM app_watches WHERE json_extract(state, '$.conversationId') = ?1
+          OR kind IN (SELECT 'page:' || id FROM routines WHERE conversation_id = ?1)
+      `).run(id);
+      for (const table of ["routines", "commitments"]) this.db.prepare(`DELETE FROM ${table} WHERE conversation_id = ?`).run(id);
+      for (const table of ["approvals", "messages", "events"]) {
+        this.db.prepare(`DELETE FROM ${table} WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)`).run(id);
+      }
+      this.db.prepare("DELETE FROM runs WHERE conversation_id = ?").run(id);
+      this.db.prepare("DELETE FROM conversations WHERE id = ?").run(id);
+    });
+  }
+
+  /** Whether the owner ever chatted here, also when they deleted those chats since. */
+  everChatted(): boolean {
+    return this.db.prepare("SELECT 1 FROM conversations UNION ALL SELECT 1 FROM background_usage WHERE kind = 'deleted-chat' LIMIT 1").get() !== undefined;
+  }
+
   listRuns(conversationId: string): Run[] {
     return this.db.prepare("SELECT body FROM runs WHERE conversation_id = ? ORDER BY rowid").all(conversationId).map(decode<Run>);
   }

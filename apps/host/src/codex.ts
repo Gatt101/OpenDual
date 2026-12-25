@@ -21,7 +21,7 @@ export interface CodexCommand {
 const SECRET_ENV = /^(ANTHROPIC_|OPENAI_|CODEX_|COMPOSIO_API_KEY$|OPENDUAL_)/i;
 
 /**
- * The owner's Codex: OPENDUAL_CODEX_PATH, else `codex` on PATH, else (Windows) the one inside the Codex app.
+ * The owner's Codex: OPENDUAL_CODEX_PATH, else `codex` on PATH, else (Windows and macOS) the one inside OpenAI's app.
  * The path comes from the environment, never from settings, so nothing that can edit settings can choose a program.
  */
 export async function findCodex(env: NodeJS.ProcessEnv = process.env): Promise<CodexCommand | undefined> {
@@ -35,6 +35,10 @@ export async function findCodex(env: NodeJS.ProcessEnv = process.env): Promise<C
     const location = found.stdout.trim().split(/\r?\n/)[0];
     const file = location && join(location, "app", "resources", "codex.exe");
     if (file && existsSync(file)) return { file, args: [] };
+  }
+  if (process.platform === "darwin") {
+    const file = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
+    if (existsSync(file)) return { file, args: [] };
   }
   return undefined;
 }

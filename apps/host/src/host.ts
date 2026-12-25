@@ -30,8 +30,8 @@ import { nameConnection, runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, moveAppAccessSchema, nameAppAccountSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
-  settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema, browserActionSchema, computerOf,
-  type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
+  chatSearchQuerySchema, settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema, browserActionSchema, computerOf,
+  type Activity, type Conversation, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { controlRequestSchema, type ControlMethod } from "@opendual/protocol/controls";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
@@ -299,7 +299,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   // Settings saved before first-run setup existed, or conversations without saved settings, mean an owner already set up.
   const settings = () => {
     const saved = store.getSettings();
-    return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.listConversations().length > 0 });
+    return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.everChatted() });
   };
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();
@@ -528,8 +528,34 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     }
   }
 
+  function chatOf(id: string): Conversation {
+    const conversation = store.getConversation(id);
+    if (!conversation) throw new RequestError(404, "This chat was deleted.", "chat-deleted");
+    return conversation;
+  }
+
+  /** Why a chat cannot be deleted now, or undefined when it can. */
+  function keepsChat(id: string): string | undefined {
+    const runs = store.listRuns(id);
+    if (runs.some(({ status }) => status !== "finished")) return "This chat is still working or waiting for your answer. Stop it or let it finish, then delete it.";
+    // A bot that goes on after a restart looks for the parts it gave out in their chats.
+    if (runs.some(({ origin }) => origin.type === "team" && (store.getRun(origin.runId)?.status ?? "finished") !== "finished")) {
+      return "Another bot is still working with what was done in this chat. Let it finish, then delete this one.";
+    }
+    // Work a meeting gave to a bot looks back at the run that asked, to know it must still ask the owner.
+    const here = new Set(runs.map((run) => run.id));
+    if (store.unfinishedRuns().some(({ origin }) => origin.type === "hand_off" && origin.runId && here.has(origin.runId))) {
+      return "A bot is still working on something from this chat. Let it finish, then delete this one.";
+    }
+    if (options.meetings.inChat(id)) return "The meeting in this chat has not ended yet. Delete the chat once its notes are written.";
+    if (settings().watches?.calendar && store.watches.get("calendar")?.conversationId === id) {
+      return "OpenDual prepares for your calendar meetings in this chat. Turn that off in Settings → Apps first, then delete it.";
+    }
+    return undefined;
+  }
+
   function requireRunnable(conversationId: string, typed: boolean): void {
-    const conversation = found(store.getConversation(conversationId));
+    const conversation = chatOf(conversationId);
     const profile = activeCounterpart(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
     if (profile.id === DEFAULT_COUNTERPART_ID) return;
     if (!typed) throw new RequestError(409, "This counterpart supports typed requests only.");
@@ -641,8 +667,12 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       const recent = store.recentRuns(RECENT_RUNS).map(({ run, conversation }) => ({
         counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id, runId: run.id,
         title: conversation.title, outcome: run.outcome, finishedAt: run.finishedAt ?? run.createdAt,
+        ...(run.lane === "realtime" && { live: true }),
       }));
       return respond(response, 200, { active: activity(), recent });
+    }
+    if (collection === "search" && id === undefined && method === "GET") {
+      return respond(response, 200, store.chats.searchAll(validate(chatSearchQuerySchema, url.searchParams.get("q"))));
     }
     if (collection === "owner-profile" && id === undefined) {
       if (method === "GET") {
@@ -670,7 +700,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     if (collection === "dual" && action === undefined) {
       const state = () => {
         const dual = store.getDual() ?? null;
-        return { dual, fresh: !dual && store.listConversations().length === 0 && store.listCounterparts().length === 1 };
+        return { dual, fresh: !dual && !store.everChatted() && store.listCounterparts().length === 1 };
       };
       if (id === undefined && method === "GET") return respond(response, 200, state());
       if (id === "setup" && method === "POST") {
@@ -813,13 +843,26 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       }
     }
     if (collection === "conversations" && id && idSchema.safeParse(id).success) {
-      const conversation = found(store.getConversation(id));
+      const conversation = chatOf(id);
       if (method === "GET" && action === undefined) return respond(response, 200, conversation);
       if (method === "PUT" && action === undefined) {
-        // Applies from the next message; a reply already under way keeps its model.
-        const { model } = await readJson(request, updateConversationSchema);
-        const { model: _previous, ...rest } = conversation;
-        return respond(response, 200, store.saveConversation(model ? { ...rest, model } : rest));
+        // A model applies from the next message; a reply already under way keeps its own.
+        const { title, model } = await readJson(request, updateConversationSchema);
+        const { model: previous, ...rest } = chatOf(id); // read after the body, so a change made meanwhile is kept
+        const next = model === undefined ? previous : model;
+        return respond(response, 200, store.saveConversation({ ...rest, ...(title !== undefined && { title }), ...(next && { model: next }) }));
+      }
+      if (method === "DELETE" && action === undefined) {
+        const reason = keepsChat(id);
+        if (reason) throw new RequestError(409, reason);
+        const bot = counterpartOf(id);
+        const runs = store.listRuns(id);
+        store.deleteConversation(id);
+        // The chat is gone by now, so a picture that cannot be removed is only logged.
+        await Promise.all(runs.map((run) => browsers?.replays.remove(bot, run.id))).catch(() => {
+          console.warn("OpenDual could not remove the browser pictures of a deleted chat.");
+        });
+        return respond(response, 200, conversation);
       }
       if (action === "messages" && method === "GET") {
         const messages: TranscriptMessage[] = store.listMessages(id).flatMap(({ id: messageId, runId, createdAt, message }) => {

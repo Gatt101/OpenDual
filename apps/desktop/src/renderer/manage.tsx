@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Activity, type CounterpartProfile, type Dual } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Dual } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { avatarOf, colorKey } from "@opendual/conversation";
@@ -112,6 +112,79 @@ export function ArchiveCounterpart({ api, profile, activity, dismiss, saved, rel
       {waiting > 0 && <li>{plural(waiting, "chat")} waiting for your approval {waiting === 1 ? "is" : "are"} cancelled.</li>}
       <li>Its automations and reminders pause until you restore it.</li>
       <li>Its chats, memory and folder access are kept. You can read the chats and restore {profile.name} at any time.</li>
+    </ul>
+  </Frame>;
+}
+
+export function RenameChat({ api, chat, dismiss, saved }: { api: DesktopApi; chat: Conversation; dismiss: () => void; saved: (chat: Conversation) => void }) {
+  const [title, setTitle] = useState(chat.title);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const form = useId();
+  useEffect(() => { field.current?.select(); }, []);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !title.trim()) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      saved(await api.renameChat(chat.id, title));
+    } catch (error) {
+      setProblem(errorText(error, "Could not rename the chat."));
+      setBusy(false);
+    }
+  }
+
+  return <Frame title="Rename chat" dismiss={dismiss} footer={<>
+    {problem && <p role="alert" className="inline-error">{problem}</p>}
+    <button type="button" className="quiet-button" onClick={dismiss}>Cancel</button>
+    <button type="submit" form={form} className="button button-primary" disabled={!title.trim() || busy}>{busy ? "Saving" : "Save"}</button>
+  </>}>
+    <form id={form} className="settings-grid" onSubmit={(event) => void save(event)}>
+      <label className="wizard-wide">Name<input ref={field} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} /></label>
+    </form>
+  </Frame>;
+}
+
+/** Says what goes with the chat and what stays, before it is deleted for good. */
+export function DeleteChat({ api, chat, name, dismiss, deleted }: { api: DesktopApi; chat: Conversation; /** The bot's. */ name: string; dismiss: () => void; deleted: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  /** What is scheduled in the chat; undefined until known. */
+  const [planned, setPlanned] = useState<number>();
+  useEffect(() => {
+    let current = true;
+    void Promise.all([api.routines(), api.appRoutines()]).then(([routines, triggers]) => {
+      if (current) setPlanned(routines.filter(({ conversation }) => conversation.id === chat.id).length + triggers.filter(({ conversationId }) => conversationId === chat.id).length);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [api, chat.id]);
+
+  async function remove() {
+    setBusy(true);
+    setProblem("");
+    try {
+      await api.deleteChat(chat.id);
+      deleted();
+    } catch (error) {
+      setProblem(errorText(error, "Could not delete the chat."));
+      setBusy(false);
+    }
+  }
+
+  return <Frame title="Delete this chat?" dismiss={dismiss} footer={<>
+    {problem && <p role="alert" className="inline-error">{problem}</p>}
+    <button type="button" className="quiet-button" onClick={dismiss}>Cancel</button>
+    <button type="button" className="button button-line" disabled={busy} onClick={() => void remove()}>{busy ? "Deleting" : "Delete chat"}</button>
+  </>}>
+    <ul className="archive-preview">
+      <li><strong>{chat.title}</strong> is deleted with everything said in it. This can't be undone.</li>
+      <li>{planned === undefined ? "Automations and reminders in it stop and are deleted too." : planned === 0 ? "It has no automations or reminders."
+        : `${planned === 1 ? "1 automation or reminder in it stops and is" : `${planned} automations and reminders in it stop and are`} deleted too.`}</li>
+      <li>What {name} did there also leaves its activity list. Files it saved and messages it sent stay.</li>
+      <li>Facts it remembered from the chat stay. You can forget them in Settings → Memory.</li>
     </ul>
   </Frame>;
 }

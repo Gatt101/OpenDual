@@ -2,6 +2,8 @@
 
 OpenDual runs on your own computer. The installer sets up the desktop app; the first time it opens, it walks you through choosing a model and trying a first task. You don't need a terminal.
 
+On a Mac there is no download yet: see [On a Mac](#on-a-mac).
+
 ## Install
 
 1. Download `OpenDual-Setup-<version>-x64.exe` from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases). Each release lists the file's SHA-256 checksum, so you can check the download wasn't corrupted. The checksum isn't proof of who built the file; a code signature will be, once the installer is signed.
@@ -49,6 +51,25 @@ Download the newer installer and run it. It replaces the app and leaves `%APPDAT
 Open **Settings → Apps → Installed apps** in Windows, find **OpenDual** and choose **Uninstall**. This removes the app but keeps your data, so a later reinstall finds it.
 
 To remove your data as well, delete `%APPDATA%\OpenDual` after uninstalling. This permanently deletes your conversations, memory and saved keys. Connected apps stay authorized with Composio until you disconnect them there.
+
+## On a Mac
+
+There is no Mac download yet, so you build the app from source on your own Mac. It needs macOS 13 or later, [Node.js](https://nodejs.org) 24 or later and [pnpm](https://pnpm.io).
+
+```sh
+git clone https://github.com/Gatt101/OpenDual.git
+cd OpenDual
+pnpm install --frozen-lockfile
+pnpm desktop:package:mac
+```
+
+This writes two files to `apps/desktop/dist/installer`: `OpenDual-<version>-arm64.dmg` for Apple silicon and `OpenDual-<version>-x64.dmg` for Intel. Open the one for your Mac and drag **OpenDual** to **Applications**. [First run](#first-run) is the same as on Windows.
+
+**The app is not signed by an Apple developer or checked by Apple.** On the Mac that built it, it opens normally. If you copy it to another Mac by download, macOS blocks it the first time: try to open it, then go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. Do this only for a copy you or someone you trust built. Apple describes this in [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
+
+Your data is in `~/Library/Application Support/OpenDual`. To update, close OpenDual, build again and replace the app. To uninstall, move the app to the Trash; your data stays until you delete that folder.
+
+To build a signed copy, set electron-builder's [signing variables](https://www.electron.build/code-signing) first: `CSC_LINK` and `CSC_KEY_PASSWORD`, or `CSC_NAME` for a certificate in your keychain. For Apple's check (notarization), also set `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. Without `CSC_LINK` or `CSC_NAME`, no certificate is used, even if your keychain has one.
 
 ## Report a problem
 

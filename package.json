@@ -15,6 +15,7 @@
     "desktop": "pnpm --filter @opendual/desktop start",
     "desktop:smoke": "pnpm --filter @opendual/desktop smoke",
     "desktop:package": "pnpm --filter @opendual/desktop package:win",
+    "desktop:package:mac": "pnpm --filter @opendual/desktop package:mac",
     "test": "vitest run",
     "eval": "node packages/core/evals/cli.ts",
     "eval:host": "node apps/host/evals/cli.ts",

@@ -70,7 +70,8 @@ export function chatSummarizer(options: ChatSummarizerOptions) {
       });
       for (const item of pending) {
         if (stopped.signal.aborted) break;
-        if (store.blocked(item.counterpartId)) continue;
+        // The owner can delete a chat while this waits for a model, here and below.
+        if (store.blocked(item.counterpartId) || !store.getConversation(item.conversationId)) continue;
         const profile = store.getCounterpart(item.counterpartId);
         if (!profile) continue;
         const base = item.counterpartId === DEFAULT_COUNTERPART_ID
@@ -95,7 +96,7 @@ export function chatSummarizer(options: ChatSummarizerOptions) {
           outputTokens: result.outputTokens,
           createdAt: now(),
         });
-        if (stopped.signal.aborted || !result.summary) continue;
+        if (stopped.signal.aborted || !result.summary || !store.getConversation(item.conversationId)) continue;
         store.memory.saveChatSummary({
           conversationId: item.conversationId,
           throughRunId: item.throughRunId,

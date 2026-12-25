@@ -227,3 +227,29 @@ it("asks about everything beyond reading when a stranger's words were in the lea
   expect((await again.client.request(`/v1/conversations/${part!.conversationId}/runs`, runsSchema))[0]!.origin).toMatchObject({ type: "team", by: expect.any(String), outside: true });
   expect(await again.client.request(`/v1/conversations/${part!.conversationId}/messages`, messagesSchema)).toHaveLength(2);
 });
+
+it("keeps a finished part's chat until the bot that asked for it is done", async () => {
+  const app = await fixture({
+    Lead: [ask(["Scout", "Find trains"], ["Ledger", "What is left?"]), say("Done.")],
+    Scout: [say("The 9:10 train.")], Ledger: [call({ name: "write_file", input: { path: "a.md", content: "x" } }), say("Nothing.")],
+  });
+  await app.bot("Scout");
+  await app.bot("Ledger");
+  const run = await app.send("Plan the trip");
+  const [scout, ledger] = await vi.waitFor(async () => {
+    const parts = await app.parts(run);
+    expect(parts.map(({ state }) => state)).toEqual(["done", "waiting"]);
+    return parts;
+  }, { timeout: 4_000, interval: 20 });
+  const remove = (id: string) => app.client.request(`/v1/conversations/${id}`, conversationSchema, undefined, "DELETE");
+  await expect(remove(scout!.conversationId)).rejects.toThrow("Another bot is still working");
+  await expect(remove(ledger!.conversationId)).rejects.toThrow("waiting for your answer");
+  const [asked] = await app.client.request(`/v1/conversations/${ledger!.conversationId}/approvals`, approvalsSchema);
+  await app.act({ type: "approval.answer", approvalId: asked!.id, decision: "reject" });
+  await app.ended(run);
+  await remove(scout!.conversationId);
+  expect((await app.parts(run)).map(({ name }) => name)).toEqual(["Ledger"]);
+  // The chat it was asked from can go too; the other bot's own chat stays.
+  await remove(run.conversationId);
+  expect((await app.client.request(`/v1/conversations/${ledger!.conversationId}`, conversationSchema)).title).toBe("What is left?");
+});

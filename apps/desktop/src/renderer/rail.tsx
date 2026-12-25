@@ -1,8 +1,9 @@
-import { Archive, CalendarClock, ChevronRight, Gauge, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, UserRoundCog } from "lucide-react";
+import { Archive, CalendarClock, ChevronRight, Download, Gauge, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, Trash2, UserRoundCog } from "lucide-react";
 import { byArea, DEFAULT_COUNTERPART_ID, type DualState, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
-import type { FeedState, RemoteState } from "../shared/bridge.ts";
+import type { DesktopApi, FeedState, RemoteState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
+import { ChatSearch } from "./chat-search.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
@@ -11,7 +12,8 @@ export function unread(id: string, recent: InboxFeed["recent"], seenAt: number):
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
+export function Rail({ api, profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, renameChat, exportChat, deleteChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
+  api: DesktopApi;
   profiles: CounterpartProfile[];
   who: string;
   activity: Activity[];
@@ -28,6 +30,9 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   openChat: (counterpartId: string, conversationId: string | null) => void;
   /** Starts a new chat with this bot. */
   newChat: (id: string) => void;
+  renameChat: (chat: Conversation) => void;
+  exportChat: (chat: Conversation) => void;
+  deleteChat: (chat: Conversation) => void;
   /** Adds a bot, in this area when one is given. */
   create: (areaId?: string) => void;
   dual: DualState | null | undefined;
@@ -83,6 +88,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       </button>
       <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>
       <button type="button" className="inbox-link" onClick={usage}><Gauge aria-hidden="true" /><span>Usage</span></button>
+      <ChatSearch api={api} profiles={profiles} open={openChat} />
 
       <div className="sidebar-scroll">
       <div className="sidebar-label sidebar-label-row">Your Dual
@@ -114,9 +120,16 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       <div className="sidebar-label">Chats with {current?.name ?? "OpenDual"}</div>
       <nav className="conversation-list" aria-label="Conversation history">
         {conversations.map((conversation) => (
-          <button type="button" key={conversation.id} className="conversation-link" aria-current={selected === conversation.id ? "page" : undefined} onClick={() => openChat(who, conversation.id)}>
-            <MessageSquare className="conversation-icon" aria-hidden="true" /><span title={conversation.title}>{conversation.title}</span><time dateTime={new Date(conversation.createdAt).toISOString()}>{dateFormat.format(conversation.createdAt)}</time>
-          </button>
+          <div className="conversation-row" key={conversation.id}>
+            <button type="button" className="conversation-link" aria-current={selected === conversation.id ? "page" : undefined} onClick={() => openChat(who, conversation.id)}>
+              <MessageSquare className="conversation-icon" aria-hidden="true" /><span title={conversation.title}>{conversation.title}</span><time dateTime={new Date(conversation.createdAt).toISOString()}>{dateFormat.format(conversation.createdAt)}</time>
+            </button>
+            <span className="row-actions">
+              <button type="button" className="icon-button small-icon" aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => renameChat(conversation)}><Pencil aria-hidden="true" /></button>
+              <button type="button" className="icon-button small-icon" aria-label={`Save ${conversation.title} as a file`} title="Save as a file" onClick={() => exportChat(conversation)}><Download aria-hidden="true" /></button>
+              <button type="button" className="icon-button small-icon" aria-label={`Delete ${conversation.title}`} title="Delete" onClick={() => deleteChat(conversation)}><Trash2 aria-hidden="true" /></button>
+            </span>
+          </div>
         ))}
         {!conversations.length && <p className="sidebar-empty">No chats yet</p>}
       </nav>

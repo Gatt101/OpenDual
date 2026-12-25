@@ -6,7 +6,7 @@
   <a href="https://github.com/Gatt101/OpenDual/actions/workflows/ci.yml"><img src="https://github.com/Gatt101/OpenDual/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-A79BCF?labelColor=121214" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A524-A79BCF?labelColor=121214" alt="Node.js 24 or later">
-  <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20Android-A79BCF?labelColor=121214" alt="Windows and Android">
+  <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Android-A79BCF?labelColor=121214" alt="Windows, macOS and Android">
   <img src="https://img.shields.io/badge/status-building%20in%20public-A79BCF?labelColor=121214" alt="Building in public">
 </p>
 
@@ -48,6 +48,8 @@
 
 Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and run it. There is no account to create. On first run, OpenDual asks for your name, helps you connect a model and lets you choose a project folder, then suggests a first task. You won't need a terminal. [Install OpenDual on Windows](docs/install.md) covers updates, uninstalling, where your data lives and how to report a problem. The [guide](docs/guide.md) covers each feature; your Dual reads the same text when you ask it how to do something. The first beta installer is not published yet. Until it is, run OpenDual from source.
 
+On a Mac there is no download yet. You can build the app yourself; it is not signed by an Apple developer. See [On a Mac](docs/install.md#on-a-mac).
+
 ### Install on a server
 
 Run OpenDual on your own server, so automations keep running when your computer is off. With Docker, start it from one file (the image is not published yet, so for now you build it from this repository), then add the server in the desktop app and set it up there, or use it in your browser with the same screens. See [Run OpenDual on a server with Docker](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
@@ -62,7 +64,7 @@ cd OpenDual
 pnpm install --frozen-lockfile
 ```
 
-#### Desktop app (Windows)
+#### Desktop app (Windows and macOS)
 
 ```sh
 pnpm desktop
@@ -72,7 +74,7 @@ The development app rebuilds and restarts when its source changes. Unsaved work 
 
 First-run setup asks who you are and what you do, suggests areas and bots for your work, then asks which model to use and what the bots may reach. It checks that an API key or a local model answers before you continue, and ends with a first job to send. If something goes wrong later, open **Settings → Status**.
 
-To build an installer, run `pnpm desktop:package`. It writes `apps/desktop/dist/installer/OpenDual-Setup-<version>-x64.exe`.
+To build the Windows installer, run `pnpm desktop:package`. It writes `apps/desktop/dist/installer/OpenDual-Setup-<version>-x64.exe`. On a Mac, `pnpm desktop:package:mac` writes a `.dmg` for Apple silicon and one for Intel to the same folder.
 
 #### Terminal
 

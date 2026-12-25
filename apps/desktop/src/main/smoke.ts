@@ -5,6 +5,7 @@ import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { app } from "electron";
+import { chatMarkdown } from "../shared/export-chat.ts";
 import { DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
 import { companionResponseSchema } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, parsePairingLink, seal } from "@opendual/secure-channel";
@@ -36,6 +37,7 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     assert.ok(greeted && completed);
     const state = await service.conversation(conversation.id);
     assert.ok(state.messages.some((message) => message.role === "assistant" && message.text === "Note saved."));
+    assert.deepEqual((await service.searchChats("note sav")).map(({ conversationId, snippet }) => [conversationId, snippet]), [[conversation.id, ["", "Note", " ", "saved", "."]]]);
     const settings = await service.settings();
     assert.equal((await service.saveSettings({ ...settings, effort: "low" })).effort, "low");
     if (process.platform === "win32") {
@@ -86,6 +88,12 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     assert.ok((await service.serviceUsage())?.length);
     const model = { kind: "configured", provider: "anthropic", modelId: "smoke-model" } as const;
     assert.deepEqual((await service.setChatModel(chat.id, model)).model, model);
+    assert.deepEqual(await service.renameChat(chat.id, " Renamed "), { ...chat, title: "Renamed", model });
+    const saved = await service.exportChat(conversation.id);
+    assert.match(chatMarkdown(saved.chat, saved.bot, saved.state), /^# Desktop smoke fixture\n[^]*Note saved\./);
+    await service.deleteChat(chat.id);
+    await service.deleteChat(chat.id); // already gone, so nothing is left to do
+    assert.deepEqual(await service.list(profile.id), []);
     const told = await aboutItself(service);
     assert.ok(told.includes(`OpenDual version: ${app.getVersion()}.`) && told.includes("Phone: access is off."), told);
     await phoneSmoke(phone, conversation.id, () => aboutItself(service));

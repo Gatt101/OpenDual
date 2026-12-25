@@ -1,15 +1,18 @@
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
 import { z } from "zod";
 import { channels, type HostStatus } from "../shared/bridge.ts";
 import { webLink } from "@opendual/protocol/web-link";
+import { chatFileName, chatMarkdown } from "../shared/export-chat.ts";
 import { Credentials } from "./credentials.ts";
 import { diagnosticsReport } from "../shared/diagnostics.ts";
 import { Feed } from "./feed.ts";
+import { loginPath } from "./login-path.ts";
 import { checkKeyFile, RemoteHost } from "./remote.ts";
 import { BrowserAccess } from "./browsers.ts";
 import { PhoneAccess } from "./phone.ts";
@@ -39,12 +42,17 @@ app.setAppUserModelId("si.opendual.desktop");
 const mainFile = join(__dirname, "../renderer/index.html");
 const mainUrl = pathToFileURL(mainFile).href;
 
+const newsSchema = z.strictObject({ title: z.string().max(200), body: z.string().max(1_000), counterpartId: idSchema, conversationId: idSchema });
+
 /** The window buttons sit on the page's own bar, so only their symbols need a colour. */
 const windowButtons = () => ({ color: "#00000000", symbolColor: nativeTheme.shouldUseDarkColors ? "#f2e5cc" : "#242328", height: 39 });
 
 async function start() {
+  // Started from a terminal, the app already has the owner's PATH.
+  const path = process.platform === "darwin" && !process.env.TERM ? loginPath() : undefined;
   await app.whenReady();
-  Menu.setApplicationMenu(null);
+  // On macOS the menu is what makes Cmd+C, Cmd+V, Cmd+Z and Cmd+Q work.
+  Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]) : null);
   const workArea = screen.getPrimaryDisplay().workAreaSize;
   const width = Math.min(1366, workArea.width);
   const height = Math.min(820, workArea.height);
@@ -56,6 +64,8 @@ async function start() {
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
+      // The page looks for news every few seconds. Slowed down while hidden, it would tell the owner up to a minute late.
+      backgroundThrottling: false,
     },
   });
   if (process.platform !== "darwin") nativeTheme.on("updated", () => { if (!window.isDestroyed()) window.setTitleBarOverlay(windowButtons()); });
@@ -66,6 +76,9 @@ async function start() {
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.webContents.session.setPermissionCheckHandler(() => false);
 
+  // Set before the host starts, which passes it on to Codex and MCP servers.
+  const ownerPath = await path;
+  if (ownerPath) process.env.PATH = ownerPath;
   const data = app.getPath("userData");
   const credentialPath = join(data, "anthropic-key.bin");
   const credentials = new Credentials({
@@ -114,16 +127,45 @@ async function start() {
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) =>
     !window.isDestroyed() && event.sender === window.webContents
     && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === mainUrl;
+  const bringForward = () => {
+    if (window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  };
+  /** The latest notification of each chat. The system drops one that nothing here holds on to, and its click with it. */
+  const shown = new Map<string, Notification>();
+  /** The host the page was loaded for. While another one is being connected, what the page calls news may be that one's old work. */
+  let pageHost = host.servers.active;
+  const notify = (value: unknown) => {
+    const { title, body, ...chat } = newsSchema.parse(value);
+    if (smoke || window.isFocused() || host.servers.active !== pageHost) return;
+    shown.get(chat.conversationId)?.close();
+    const notification = new Notification({ title, body });
+    notification.on("click", () => {
+      if (window.isDestroyed()) return;
+      bringForward();
+      window.webContents.send(channels.openChat, chat);
+    });
+    shown.set(chat.conversationId, notification);
+    notification.show(); // where the system does not allow it, nothing shows: the Inbox still has it
+  };
   // Every list on screen came from the other host: reload the page once the switch is done.
   const switched = <A extends unknown[], R>(change: (...args: A) => Promise<R>) => async (...args: A) => {
     const before = host.servers.active;
     const result = await change(...args);
     if (host.servers.active === before) return result; // the same host as before: nothing on screen is stale
-    setTimeout(() => { if (!window.isDestroyed()) window.webContents.reload(); }, 150);
+    for (const notification of shown.values()) notification.close(); // their chats are not on this host
+    shown.clear();
+    setTimeout(() => {
+      if (window.isDestroyed()) return;
+      pageHost = host.servers.active;
+      window.webContents.reload();
+    }, 150);
     return result;
   };
   const handlers: Record<string, (...args: unknown[]) => unknown> = {
-    [channels.list]: service.list, [channels.create]: service.create,
+    [channels.list]: service.list, [channels.searchChats]: service.searchChats, [channels.create]: service.create,
     [channels.appRoutines]: service.appRoutines, [channels.createAppRoutine]: service.createAppRoutine,
     [channels.enableAppRoutine]: service.enableAppRoutine,
     [channels.routines]: service.routines, [channels.schedule]: service.schedule, [channels.enableRoutine]: service.enableRoutine,
@@ -136,6 +178,15 @@ async function start() {
     [channels.inbox]: service.inbox, [channels.createCounterpart]: service.createCounterpart, [channels.updateCounterpart]: service.updateCounterpart,
     [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.audit]: service.audit, [channels.prompt]: service.prompt, [channels.spending]: service.spending, [channels.serviceUsage]: service.serviceUsage, [channels.team]: service.team, [channels.evals]: service.evals,
     [channels.standingGrants]: service.standingGrants, [channels.allowFolder]: service.allowFolder, [channels.revokeGrant]: service.revokeGrant, [channels.setChatModel]: service.setChatModel,
+    [channels.renameChat]: service.renameChat, [channels.deleteChat]: service.deleteChat,
+    // The owner picks the place in a system window. The page never learns it.
+    [channels.exportChat]: async (id) => {
+      const { chat, bot, state } = await service.exportChat(id);
+      const name = chatFileName(chat.title);
+      const { canceled, filePath } = await dialog.showSaveDialog(window, { title: "Save this chat", defaultPath: name, filters: [{ name: "Markdown", extensions: ["md"] }] });
+      if (canceled || !filePath) return;
+      await writeFile(filePath, chatMarkdown(chat, bot, state)).catch(() => { throw new Error("The chat could not be saved there. Choose another folder."); });
+    },
     [channels.ownerProfile]: service.ownerProfile, [channels.saveOwnerProfile]: service.saveOwnerProfile, [channels.facts]: service.facts, [channels.changeFact]: service.changeFact,
     [channels.folders]: service.folders,
     // On this computer the path comes from the system window, never from the page. A server takes only its own project folders.
@@ -181,6 +232,7 @@ async function start() {
       if (!kind || !(bytes instanceof ArrayBuffer)) throw new Error("That kind of file cannot be read.");
       return documentText(new Uint8Array(bytes), kind);
     },
+    [channels.notify]: notify,
     [channels.setTheme]: (theme: unknown) => { nativeTheme.themeSource = z.enum(["system", "light", "dark"]).parse(theme); },
     [channels.copyDiagnostics]: diagnostics,
     [channels.copyMessage]: (text: unknown) => { clipboard.writeText(z.string().max(2_000_000).parse(text)); },
@@ -200,11 +252,7 @@ async function start() {
     await host.close();
   };
   if (!smoke) {
-    app.on("second-instance", () => {
-      if (window.isDestroyed()) return;
-      if (window.isMinimized()) window.restore();
-      window.focus();
-    });
+    app.on("second-instance", bringForward);
     app.on("before-quit", (event) => {
       if (shuttingDown) return;
       event.preventDefault();

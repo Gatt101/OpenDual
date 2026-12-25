@@ -37,8 +37,9 @@ export const runEventSchema = z.discriminatedUnion("type", [
   z.object({ ...eventFields, type: z.literal("run.finished"), outcome: outcomeSchema, steps: z.int(), outputTokens: z.int(), error: z.string().optional() }),
 ]);
 
+const chatTitleSchema = z.string().trim().min(1).max(200);
 export const createConversationSchema = z.strictObject({
-  title: z.string().trim().min(1).max(200).default("New conversation"),
+  title: chatTitleSchema.default("New conversation"),
   counterpartId: idSchema.optional(),
 });
 export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
@@ -111,7 +112,11 @@ export const conversationSchema = z.object({
   /** The model for this chat only, over the counterpart's. */
   model: configuredModelSchema.optional(),
 });
-export const updateConversationSchema = z.strictObject({ model: configuredModelSchema.nullable() });
+/** What is left out stays as it is. A null model goes back to the counterpart's. */
+export const updateConversationSchema = z.strictObject({
+  title: chatTitleSchema.optional(),
+  model: configuredModelSchema.nullable().optional(),
+}).refine((value) => Object.values(value).some((field) => field !== undefined), "Nothing to update.");
 export const messageSchema = z.object({
   id: z.int().positive(), conversationId: idSchema, runId: idSchema,
   role: z.enum(["user", "assistant"]), text: z.string(), createdAt: timestamp,
@@ -251,11 +256,22 @@ export const settingsSchema = z.strictObject({
 });
 
 export const conversationsSchema = z.array(conversationSchema);
+export const chatSearchQuerySchema = z.string().trim().min(1).max(200);
+/** How many chats one search finds at most. */
+export const FOUND_CHATS = 20;
+/** The chats of every bot that match the owner's search, one entry per chat: matching titles first, then newest first. */
+export const foundChatsSchema = z.array(z.object({
+  counterpartId: idSchema, conversationId: idSchema, title: z.string(),
+  /** When the matching message was said, or when the chat began if only its title matches. */
+  at: timestamp,
+  /** Plain and matching text in turn, starting with plain. Empty when only the title matches. */
+  snippet: z.array(z.string()),
+}));
 export const messagesSchema = z.array(messageSchema);
 export const runsSchema = z.array(runSchema);
 export const approvalsSchema = z.array(approvalSchema);
 /** Refusals a client can act on differently. A newer host may send codes an older client does not know yet. */
-export const errorCodes = ["counterpart-archived", "counterpart-paused", "daily-limit", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
+export const errorCodes = ["counterpart-archived", "counterpart-paused", "daily-limit", "workspace-not-allowed", "revision-conflict", "approval-closed", "chat-deleted"] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 /** The Inbox: what waits on the owner or is in progress, and the latest finished work, newest first. */
 export const inboxSchema = z.object({
@@ -263,6 +279,8 @@ export const inboxSchema = z.object({
   recent: z.array(z.object({
     counterpartId: z.uuid(), conversationId: z.uuid(), runId: z.uuid(), title: z.string(),
     outcome: hostOutcomeSchema.nullable(), finishedAt: timestamp,
+    /** A spoken answer, such as in a meeting: the owner was there. */
+    live: z.literal(true).optional(),
   })),
 });
 export type Inbox = z.infer<typeof inboxSchema>;
@@ -305,6 +323,7 @@ export type Decision = z.infer<typeof decisionSchema>;
 export type Outcome = z.infer<typeof outcomeSchema>;
 export type RunEvent = z.infer<typeof runEventSchema>;
 export type Conversation = z.infer<typeof conversationSchema>;
+export type FoundChat = z.infer<typeof foundChatsSchema>[number];
 export type TranscriptMessage = z.infer<typeof messageSchema>;
 export type Run = z.infer<typeof runSchema>;
 export type Approval = z.infer<typeof approvalSchema>;

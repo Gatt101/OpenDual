@@ -13,7 +13,8 @@
     "build:web": "node scripts/build-web.mjs",
     "start": "node scripts/dev.mjs",
     "smoke": "pnpm build && electron . --smoke-test",
-    "package:win": "pnpm build && electron-builder --win nsis"
+    "package:win": "pnpm build && electron-builder --win nsis",
+    "package:mac": "pnpm build && electron-builder --mac --publish never $([ -n \"$CSC_LINK$CSC_NAME\" ] || echo -c.mac.identity=-)"
   },
   "devDependencies": {
     "@fontsource-variable/dm-sans": "5.3.0",
@@ -69,6 +70,20 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": false
+    },
+    "mac": {
+      "target": {
+        "target": "dmg",
+        "arch": [
+          "arm64",
+          "x64"
+        ]
+      },
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.icns"
+    },
+    "dmg": {
+      "artifactName": "OpenDual-${version}-${arch}.${ext}"
     }
   },
   "dependencies": {

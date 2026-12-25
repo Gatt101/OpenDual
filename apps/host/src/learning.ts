@@ -102,7 +102,8 @@ export function factLearner(options: FactLearnerOptions) {
       outputTokens: response.usage.output_tokens,
       createdAt: now(),
     });
-    if (stopped.signal.aborted || response.stop_reason !== "end_turn") return;
+    // Nothing is learned from a chat the owner deleted meanwhile.
+    if (stopped.signal.aborted || response.stop_reason !== "end_turn" || !store.getRun(runId)) return;
     const raw = response.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("\n");
     for (const fact of parseLearnedFacts(raw)) {
       // Forgotten facts are skipped silently inside store.memory.remember when source is "learned".

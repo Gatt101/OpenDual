@@ -1,5 +1,5 @@
 import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
-import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, KeyKind, ModelOption, ModelService, ProviderKind, Run, ServiceUsage, TeamPart, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, FoundChat, KeyKind, ModelOption, ModelService, ProviderKind, Run, ServiceUsage, TeamPart, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -39,8 +39,13 @@ export interface DeviceCode { code: string; expiresAt: number }
 export type FeedState = "connecting" | "live" | "reconnecting";
 export interface FeedStatus { conversationId: string; state: FeedState }
 
+/** The chat a notification is about. */
+export interface ChatPlace { counterpartId: string; conversationId: string }
+
 export interface DesktopApi {
   list(counterpartId?: string): Promise<Conversation[]>;
+  /** The chats of every bot in which this was said, or whose title has it. */
+  searchChats(query: string): Promise<FoundChat[]>;
   inbox(): Promise<Inbox>;
   routines(): Promise<RoutineOverview>;
   appRoutines(): Promise<AppRoutine[]>;
@@ -99,6 +104,11 @@ export interface DesktopApi {
   evals(): Promise<EvalRuns>;
   /** The model for one chat, or null for the counterpart's. */
   setChatModel(id: string, model: ConfiguredModel | null): Promise<Conversation>;
+  renameChat(id: string, title: string): Promise<Conversation>;
+  /** Deletes a chat with everything in it, for good. Refused while something is going on there. */
+  deleteChat(id: string): Promise<void>;
+  /** Asks the owner where to save the chat as a Markdown file. */
+  exportChat(id: string): Promise<void>;
   /** The notes about the owner shared with every counterpart. */
   ownerProfile(): Promise<string>;
   saveOwnerProfile(text: string): Promise<string>;
@@ -170,6 +180,10 @@ export interface DesktopApi {
   setTheme(theme: "system" | "light" | "dark"): Promise<void>;
   /** Copies a redacted report for a bug report to the clipboard, and returns it to show. */
   copyDiagnostics(): Promise<{ text: string; copied: boolean }>;
+  /** Shows a system notification that opens its chat when clicked. Does nothing while the window is in use. */
+  notify(news: ChatPlace & { title: string; body: string }): Promise<void>;
+  /** The owner clicked a notification. */
+  onOpenChat(listener: (chat: ChatPlace) => void): () => void;
   onEvent(listener: (event: StreamEvent) => void): () => void;
   onStatus(listener: (status: FeedStatus) => void): () => void;
   ready(): void;
@@ -181,6 +195,7 @@ export interface DesktopApi {
 
 export const channels = {
   list: "opendual:list",
+  searchChats: "opendual:search-chats",
   create: "opendual:create",
   conversation: "opendual:conversation",
   send: "opendual:send",
@@ -217,6 +232,7 @@ export const channels = {
   team: "opendual:team",
   evals: "opendual:evals",
   setChatModel: "opendual:set-chat-model",
+  renameChat: "opendual:rename-chat", deleteChat: "opendual:delete-chat", exportChat: "opendual:export-chat",
   ownerProfile: "opendual:owner-profile",
   saveOwnerProfile: "opendual:save-owner-profile",
   facts: "opendual:facts",
@@ -261,6 +277,8 @@ export const channels = {
   copyDiagnostics: "opendual:copy-diagnostics",
   copyMessage: "opendual:copy-message",
   reportBadAnswer: "opendual:report-bad-answer",
+  notify: "opendual:notify",
+  openChat: "opendual:open-chat",
   event: "opendual:event",
   feedStatus: "opendual:feed-status",
   ready: "opendual:ready",

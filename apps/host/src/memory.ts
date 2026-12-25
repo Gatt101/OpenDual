@@ -404,6 +404,26 @@ export class MemoryStore {
     return results;
   }
 
+  /** Removes what memory made from a chat that is being deleted. Facts saved there stay, without the link to it. */
+  forgetChat(conversationId: string): void {
+    const runs = "(SELECT id FROM runs WHERE conversation_id = ?)";
+    // A meeting in another chat may be prepared with a summary of this one.
+    const summaries = this.db.prepare(`SELECT json_extract(body, '$.summary') AS text FROM history_compactions WHERE through_run_id IN ${runs}`)
+      .all(conversationId).map(({ text }) => String(text));
+    for (const row of summaries.length ? this.db.prepare("SELECT conversation_id FROM meeting_preps WHERE conversation_id != ?").all(conversationId) : []) {
+      const other = String(row.conversation_id);
+      const prep = this.meetingPrep(other);
+      const notes = prep?.notes.filter((note) => note.kind !== "summary" || !summaries.some((summary) => summary.startsWith(note.text)));
+      if (prep && notes!.length < prep.notes.length) this.saveMeetingPrep(other, { ...prep, notes: notes! });
+    }
+    this.db.prepare(`DELETE FROM memory_search WHERE kind = 'summary' AND ref IN ${runs}`).run(conversationId);
+    this.db.prepare(`DELETE FROM history_compactions WHERE through_run_id IN ${runs}`).run(conversationId);
+    this.db.prepare(`DELETE FROM run_summaries WHERE run_id IN ${runs}`).run(conversationId);
+    this.db.prepare("DELETE FROM chat_summaries WHERE conversation_id = ?").run(conversationId);
+    this.db.prepare("DELETE FROM meeting_preps WHERE conversation_id = ?").run(conversationId);
+    this.db.prepare("UPDATE memory_facts SET source_run_id = NULL, source_conversation_id = NULL WHERE source_conversation_id = ?").run(conversationId);
+  }
+
   /** Replaces the conversation's prep cache with this meeting's. */
   saveMeetingPrep(conversationId: string, prep: MeetingPrep): void {
     this.db.prepare(`

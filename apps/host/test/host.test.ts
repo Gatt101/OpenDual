@@ -13,7 +13,7 @@ import { defineTool } from "@opendual/core/tools";
 import {
   ASK_TEAM,
   approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
-  abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
+  abilitiesSchema, foundChatsSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
   appRoutinesSchema, movedAppAccessSchema, auditSchema, evalRunsSchema, promptPreviewSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
@@ -303,7 +303,7 @@ it("runs one chat on its own model, over the counterpart's and over a Codex defa
   for (const counterpartId of [id, DEFAULT_COUNTERPART_ID]) {
     const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId });
     const path = `/v1/conversations/${chat.id}`;
-    expect((await app.raw(path, "PUT", { model, title: "x" })).status).toBe(400);
+    expect((await app.raw(path, "PUT", { model, name: "x" })).status).toBe(400);
     expect(await app.json(path, conversationSchema, "PUT", { model })).toEqual({ ...chat, model });
     expect(await ask(chat.id)).toMatchObject({ provider: "anthropic", model: "chat-model", runner: "agent" });
     expect(await app.json(path, conversationSchema, "PUT", { model: null })).toEqual(chat);
@@ -1468,4 +1468,25 @@ it("omits the shell and uses the chosen workspace in VPS mode", async () => {
   expect(observed).not.toContain("run_shell");
   expect((await app.json(`/v1/conversations/${conversation.id}/messages`, messagesSchema)).map(({ text }) => text))
     .toContain("Server chat completed.");
+});
+
+it("searches the chats of every bot for the owner, archived bots included", async () => {
+  const app = await fixture({ provider: scriptedProvider([say("The heron logo it is."), say("Noted.")]) });
+  const template = (await app.json("/v1/counterpart-templates", counterpartTemplatesSchema))[0]!;
+  const bot = await app.json("/v1/counterparts", counterpartProfileSchema, "POST", { id: randomUUID(), name: "Dev", templateId: template.id, templateVersion: template.version });
+  const mine = await app.create("Logo");
+  const theirs = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Bird list", counterpartId: bot.id });
+  for (const [id, text] of [[mine.id, "Which logo?"], [theirs.id, "Add a heron"]] as const) {
+    const events = app.stream(id);
+    await app.send(id, text);
+    await events.until(({ data }) => data.type === "run.updated" && data.run.status === "finished");
+  }
+  expect((await app.raw(`/v1/counterparts/${bot.id}`, "PUT", { revision: bot.revision, status: "archived" })).status).toBe(200);
+  const search = (q: string) => app.json(`/v1/search?${new URLSearchParams({ q })}`, foundChatsSchema);
+  expect((await search("heron")).map(({ counterpartId, conversationId }) => [counterpartId, conversationId])).toEqual([[bot.id, theirs.id], [DEFAULT_COUNTERPART_ID, mine.id]]);
+  expect((await search("bird")).map(({ title, snippet }) => [title, snippet])).toEqual([["Bird list", []]]);
+  expect(await search('"* AND (')).toEqual([]);
+  for (const query of ["", "?q=", "?q=%20", `?q=${"a".repeat(201)}`]) expect((await app.raw(`/v1/search${query}`)).status, query).toBe(400);
+  expect((await app.raw("/v1/search?q=heron", "POST", {})).status).toBe(404);
+  expect((await fetch(`${app.host.url}/v1/search?q=heron`)).status).toBe(401);
 });

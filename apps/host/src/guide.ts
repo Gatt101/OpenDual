@@ -42,6 +42,8 @@ To hear about a change on a web page, ask for that: "tell me when this price goe
 
 Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
 
+When a bot needs your approval or finishes its work while you are in another app, the desktop app shows a notification on your computer. Click it to open that chat. This works while OpenDual is running, and your computer has to allow notifications from OpenDual. To mute them for part of the day, turn on **Quiet hours** in **Settings → Appearance**; what you missed is in the **Inbox**.
+
 For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. The shell tool is disabled on a server.` },
   { id: "bots", title: "Your Dual, areas and bots", text: `Your Dual is you at work: what you do, what good work means to you, what it must never do, and how it should talk. Your work is split into areas, such as Coding or Planning, and each area holds bots that do one job each. Every bot follows your Dual, and has its own chats and memory.
 
@@ -53,7 +55,9 @@ Or ask your Dual in a chat, for example "make me a bot that tracks my invoices".
 
 Give any bot a bigger task and it can share it out. For "book me a train to Pune within my budget", one bot can look up trains while your invoice bot checks what is left to spend, and the bot you asked goes on with both answers. A card in the chat shows who does what; choose a part to open the chat it is done in. Each bot uses only what you turned on for it, and hands back only its answer. In a part, reading and web lookups run without asking, while saving, sending, changing or paying asks you first, even if that bot does so on its own in your other chats. Choose **Allow all for this session** on such a question and everything in that chat runs without asking, also sending, deleting and paying through an app. It ends after 24 hours, or when you press **Stop** while the bot works there, change the bot, or restart OpenDual. Sign-ins, browser purchases and promises still ask. The chat a part is done in keeps asking when you write there too. Bots don't use their browser for a part. Stopping the first bot stops the rest.
 
-Open its panel to change its name, area and job, its **Abilities**, its model or its daily token limit, or to pause or archive it.` },
+Open its panel to change its name, area and job, its **Abilities**, its model or its daily token limit, or to pause or archive it.
+
+To find an earlier chat, type a word that was said in it, or its title, in **Search chats** in the sidebar, or press Ctrl+K (Cmd+K on a Mac). It looks through the chats of all your bots, archived ones too, on your computer but not yet on the phone.` },
   { id: "files", title: "Project folder", text: `Choose the one folder OpenDual's file tools work in under **Settings → Project folder**. Until you choose one, files go in OpenDual's own folder.
 
 After you change it, bots have no file access until you turn it on again in their **Abilities**. Nothing in the old folder is moved or deleted.
@@ -131,7 +135,9 @@ Add more tools by asking in a chat, for example "add the Context7 MCP server", o
 On the computer the same page, **Settings → Usage**, shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.` },
   { id: "privacy", title: "Where your data is", text: `Chats, memory, notes and settings stay on this computer, and API keys are encrypted for your account. What a Dual reads to answer you goes to the model provider you chose, and app requests go through Composio.
 
-**Settings → Status** has **Open data folder**. Updating OpenDual keeps your data, and so does uninstalling it.` },
+**Settings → Status** has **Open data folder**. Updating OpenDual keeps your data, and so does uninstalling it.
+
+You can rename a chat, save it as a file or delete it in the desktop app: point at the chat in the sidebar and choose an icon. Saving makes a Markdown file. Deleting removes everything said in the chat and the automations and reminders in it, and can't be undone. Stop work in the chat first. Facts a bot remembered from it stay in **Settings → Memory**, files it saved stay, chats other bots made for it stay, and the tokens it used still count.` },
   { id: "problems", title: "When something is wrong", text: `Open **Settings → Status**. It shows whether OpenDual, the model, connected apps and phone access are working, with **Restart**, **Test connection** and **Reconnect**. Restarting stops work in progress.
 
 **Show instructions** there shows what your Dual is told before every chat. **Copy diagnostics** makes a report for a bug, without keys, messages or account names.` },

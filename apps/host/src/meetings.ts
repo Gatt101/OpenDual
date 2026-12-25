@@ -597,6 +597,8 @@ export function attendMeetings({ store, servers, now, redact }: MeetingOptions) 
       });
     },
     team,
+    /** Whether a meeting it is still in, or cannot ask about, has its questions and notes in this chat. */
+    inChat: (conversationId: string): boolean => found.some((server) => store.watches.get(stateOf(server))?.conversationId === conversationId),
     /** Starts listening. */
     start(orchestrator: Pick<Orchestrator, "submit" | "stop">): void {
       runs = orchestrator;

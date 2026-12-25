@@ -49,6 +49,10 @@ export class Replays {
     for (const { name } of runs.sort((left, right) => right.at - left.at).slice(MAX_RUNS - 1)) await rm(join(root, name), { recursive: true, force: true });
   }
 
+  async remove(bot: string, runId: string): Promise<void> {
+    await rm(this.folder(bot, runId), { recursive: true, force: true, maxRetries: 3 });
+  }
+
   async clear(bot: string): Promise<void> {
     await rm(join(this.root, bot, "replay"), { recursive: true, force: true, maxRetries: 3 });
   }
