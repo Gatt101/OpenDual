@@ -62,6 +62,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   /** Whether the end of the chat is in view, and so stays in view. Scrolling up to read stops it. */
   const following = useRef(true);
   const scrolledTo = useRef(0);
+  const dragging = useRef(false);
 
   useEffect(() => { onUnsent?.({ draft, attachments }); });
 
@@ -241,7 +242,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   const statusText = unpaired ? "Not paired" : live ? "Live" : unreachable ? "Couldn’t reach OpenDual" : everLive ? "Reconnecting…" : "Connecting…";
   const cannotSend = (!draft.trim() && !attachments.length) || sending || unpaired;
   const round = { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" } as const;
-  const follow = () => { if (following.current) list.current?.scrollToEnd({ animated: false }); };
+  const follow = () => { if (following.current && !dragging.current) list.current?.scrollToEnd({ animated: false }); };
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
@@ -279,6 +280,8 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           onContentSizeChange={follow}
           onLayout={follow}
           scrollEventThrottle={32}
+          onScrollBeginDrag={() => { dragging.current = true; }}
+          onScrollEndDrag={() => { dragging.current = false; }}
           onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
             // A smaller list, as when the keyboard opens, moves nothing: only going up means the owner is reading.
             if (contentSize.height - contentOffset.y - layoutMeasurement.height < 100) following.current = true;
