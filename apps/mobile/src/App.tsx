@@ -9,7 +9,7 @@ import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { CalendarClock, Inbox, MessagesSquare, Settings as SettingsIcon } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { BackHandler, Linking, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AddBotScreen } from "./AddBotScreen";
@@ -70,10 +70,12 @@ function TabBar({ tab, setTab, pending }: { tab: Tab; setTab: (tab: Tab) => void
   );
 }
 
-function PairedApp({ client, computer, computers, tapped, onOpened, onShow, onAdd, onRemove, onPairAgain }: {
+function PairedApp({ client, computer, computers, tapped, onOpened, busy, onShow, onAdd, onRemove, onPairAgain }: {
   client: CompanionClient; computer: Computer; computers: Computers;
   /** The chat of a notification the owner tapped, until it is opened. */
   tapped?: Place; onOpened: () => void;
+  /** Set while something typed here would be lost by showing another computer. */
+  busy: RefObject<boolean>;
   onShow: (id: string) => void; onAdd: () => void; onRemove: () => Promise<void>; onPairAgain: () => Promise<void>;
 }) {
   const { tokens } = useTheme();
@@ -105,6 +107,10 @@ function PairedApp({ client, computer, computers, tapped, onOpened, onShow, onAd
   useNews();
   /** What is written but not sent in the open chat, so a tapped notification does not lose it. */
   const unsent = useRef<{ draft: string; attachments: Attachment[] }>(undefined);
+  useEffect(() => {
+    busy.current = Boolean(settingUp || bot || form || (chat && (unsent.current?.draft.trim() || unsent.current?.attachments.length)));
+    return () => { busy.current = false; };
+  });
   useEffect(() => {
     if (!tapped) return;
     let current = true;
@@ -140,7 +146,7 @@ function PairedApp({ client, computer, computers, tapped, onOpened, onShow, onAd
     return (
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
         <ChatScreen key={chat.conversation.id} client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft} firstAttachments={chat.attachments}
-          onBack={() => setChat(chat.from ?? null)} onUnpaired={onPairAgain} onUnsent={(now) => { unsent.current = now; }}
+          onBack={() => setChat(chat.from ?? null)} onUnpaired={onPairAgain} onUnsent={(now) => { unsent.current = now; busy.current = Boolean(now.draft.trim() || now.attachments.length); }}
           onPart={(part, unsent) => setChat({
             conversation: { id: part.conversationId, title: part.title }, from: { ...chat, ...unsent },
             // A bot archived since is no longer listed, but its chat still opens.
@@ -224,11 +230,12 @@ function Shell({ fontsReady }: { fontsReady: boolean }) {
   }
 
   // A notification may be from another computer than the one on screen.
+  const busy = useRef(false);
   const elsewhere = tapped && computers && tapped.deviceId !== active?.pairing.deviceId;
   useEffect(() => {
     if (!elsewhere) return;
-    if (computers.all.some(({ pairing }) => pairing.deviceId === tapped.deviceId)) show(tapped.deviceId);
-    else opened(); // unpaired since
+    if (!busy.current && computers.all.some(({ pairing }) => pairing.deviceId === tapped.deviceId)) show(tapped.deviceId);
+    else opened(); // unpaired since, or something here is not saved yet: that computer's Inbox has it
     // show reads only what these say
   }, [elsewhere, computers, tapped, opened]);
 
@@ -256,7 +263,7 @@ function Shell({ fontsReady }: { fontsReady: boolean }) {
     );
   } else {
     screen = <PairedApp key={active.pairing.deviceId} client={client} computer={active} computers={computers}
-      tapped={elsewhere ? undefined : tapped} onOpened={opened} onShow={show} onAdd={() => setAdding({})} onRemove={() => remove(active)}
+      tapped={elsewhere ? undefined : tapped} onOpened={opened} busy={busy} onShow={show} onAdd={() => setAdding({})} onRemove={() => remove(active)}
       onPairAgain={async () => { await remove(active); setAdding({ label: active.label }); }} />;
   }
 
