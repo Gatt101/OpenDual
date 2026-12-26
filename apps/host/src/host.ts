@@ -28,7 +28,7 @@ import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedServer, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import { nameConnection, runAppTool } from "@opendual/tools/apps";
 import {
-  createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
+  createConversationSchema, alertChangeSchema, proactiveChangeSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, moveAppAccessSchema, nameAppAccountSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
   chatSearchQuerySchema, settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema, browserActionSchema, computerOf,
   type Activity, type Conversation, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
@@ -57,6 +57,7 @@ import { SqliteStore } from "./sqlite-store.ts";
 import { MAX_GRANTS } from "./grants.ts";
 import { ownerControls, type KeyVault, type PhoneControl } from "./owner-controls.ts";
 import { checkDrafts, draftBlock } from "./app-routines.ts";
+import { proactive } from "./proactive.ts";
 import { WATCH_EVERY_MS, watchApps, type RunAppTool } from "./watching.ts";
 
 export interface HostOptions {
@@ -669,7 +670,23 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
         title: conversation.title, outcome: run.outcome, finishedAt: run.finishedAt ?? run.createdAt,
         ...(run.lane === "realtime" && { live: true }),
       }));
-      return respond(response, 200, { active: activity(), recent });
+      return respond(response, 200, { active: activity(), recent, alerts: bots.alerts() });
+    }
+    if (collection === "alerts" && id && !action && method === "PUT") {
+      const alert = found(store.proactive.alert(id));
+      const { action: did } = await readJson(request, alertChangeSchema);
+      if (did === "mute") bots.mute(alert);
+      else store.proactive.see(alert.conversationId);
+      return respond(response, 200, null);
+    }
+    if (collection === "proactive" && !action) {
+      if (id === undefined && method === "DELETE") store.proactive.decline(); // the offer, not anyone's setting
+      else if (id && method === "PUT") {
+        const { id: bot } = activeCounterpart(id);
+        store.proactive.change(bot, await readJson(request, proactiveChangeSchema), options.scheduleClock.now());
+        void watches.check();
+      } else if (id !== undefined || method !== "GET") throw new RequestError(404, "Not found.");
+      return respond(response, 200, await bots.overview());
     }
     if (collection === "search" && id === undefined && method === "GET") {
       return respond(response, 200, store.chats.searchAll(validate(chatSearchQuerySchema, url.searchParams.get("q"))));
@@ -1085,14 +1102,18 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   });
 
   const composioKey = options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined;
+  const bots = proactive({
+    store, settings, provider: (current) => (options.backgroundProvider ?? modelProvider)(current), submit: (trigger) => manager.submit(trigger),
+    catalog: options.grantable?.apps, now: () => options.scheduleClock.now(), redact: options.redactProviderError ?? secretRedactor(process.env),
+  });
   const watches = watchApps({
-    store, settings, submit: (trigger) => manager.submit(trigger),
+    store, settings, checkMail: (runTool) => bots.check(runTool),
     checkDrafts: (closed) => checkDrafts({
       store, settings, catalog: options.grantable?.apps, now: () => options.scheduleClock.now(),
       submit: (trigger, queued) => manager.submit(trigger, queued),
       read: (slug, args, account) => runAppTool(options.grantable!.apps!.key, slug, args, { account }),
     }, closed),
-    runTool: options.runAppTool ?? (composioKey ? (slug, args) => runAppTool(composioKey, slug, args) : undefined),
+    runTool: options.runAppTool ?? (composioKey ? (slug, args, account) => runAppTool(composioKey, slug, args, { account }) : undefined),
     now: () => options.scheduleClock.now(), redact: options.redactProviderError ?? secretRedactor(process.env),
   });
   let watchTimer: ReturnType<typeof setInterval> | undefined;
@@ -1116,6 +1137,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       (id) => void pages?.check(id));
     watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
     watchTimer.unref();
+    bots.adopt();
     void watches.check();
     lateTimer = setInterval(() => void options.lateServers().then((late) => tools.push(...late)), LATE_SERVERS_MS);
     lateTimer.unref();
@@ -1146,6 +1168,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       server.closeAllConnections();
       wsServer.close();
       try {
+        bots.stop();
         await Promise.all([stopped, manager.close(), watches.stop(), pages?.stop(), options.meetings.stop()]);
         await browsers?.closeAll();
       } finally {
