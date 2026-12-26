@@ -10,7 +10,6 @@ import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { MessageActions } from "./message-actions.tsx";
-import { newsSince } from "./news.ts";
 import { onComputer, opensSetup } from "./setup.tsx";
 import { DualPage } from "./dual.tsx";
 import { ArchiveCounterpart, DeleteChat, EditCounterpart, RenameChat } from "./manage.tsx";
@@ -27,7 +26,7 @@ import { TeamCard } from "./team-card.tsx";
 import { ComposerUsage } from "./usage.tsx";
 import { WorkSteps } from "./work-steps.tsx";
 import { ConnectCards } from "./connect-card.tsx";
-import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun, wholeReply } from "@opendual/conversation";
+import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, newsSince, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun, wholeReply } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";
