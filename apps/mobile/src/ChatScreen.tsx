@@ -5,7 +5,7 @@ import {
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft, Check, Copy, FileText, Gauge, History, Image as ImageIcon, Plus, Send, Square, X } from "lucide-react-native";
+import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, Copy, FileText, Gauge, History, Image as ImageIcon, Plus, Square, X } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View,
@@ -17,6 +17,7 @@ import { ChatModel } from "./ChatModel";
 import { Badge, Banner, BottomSheet, Button, EmptyState } from "./components";
 import { Markdown } from "./markdown";
 import { fonts, useTheme } from "./theme";
+import { WorkSteps } from "./WorkSteps";
 
 /** A failed call, said plainly. A request that may have worked is never presented as a plain failure. */
 function explain(error: unknown, action: string): string {
@@ -24,7 +25,7 @@ function explain(error: unknown, action: string): string {
   return error instanceof Error ? error.message : `Could not ${action}.`;
 }
 
-export function ChatScreen({ client, conversation, counterpart, firstDraft = "", firstAttachments = [], onBack, onUnpaired, onPart }: {
+export function ChatScreen({ client, conversation, counterpart, firstDraft = "", firstAttachments = [], onBack, onUnpaired, onPart, onUnsent }: {
   client: CompanionClient;
   conversation: Pick<Conversation, "id" | "title">;
   counterpart: PhoneCounterpart;
@@ -35,6 +36,8 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   onUnpaired: () => Promise<void>;
   /** Opens the chat where another bot does its part, handing over what is not sent yet. */
   onPart?: (part: TeamPart, unsent: { draft: string; attachments: Attachment[] }) => void;
+  /** Told what is written but not sent, as it changes. */
+  onUnsent?: (unsent: { draft: string; attachments: Attachment[] }) => void;
 }) {
   const { tokens } = useTheme();
   const id = conversation.id;
@@ -56,6 +59,12 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   const cursor = useRef(0);
   const unpairedRef = useRef(false);
   const list = useRef<FlatList<Run>>(null);
+  /** Whether the end of the chat is in view, and so stays in view. Scrolling up to read stops it. */
+  const following = useRef(true);
+  const scrolledTo = useRef(0);
+  const dragging = useRef(false);
+
+  useEffect(() => { onUnsent?.({ draft, attachments }); });
 
   const load = async () => {
     try {
@@ -170,6 +179,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   async function send() {
     const text = draft.trim();
     if ((!text && !attachments.length) || sending) return;
+    following.current = true;
     setSending(true);
     setProblem("");
     setAttachProblem("");
@@ -230,12 +240,9 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   const latest = runs.at(-1);
   const unreachable = problem.includes("Cannot reach OpenDual");
   const statusText = unpaired ? "Not paired" : live ? "Live" : unreachable ? "Couldn’t reach OpenDual" : everLive ? "Reconnecting…" : "Connecting…";
-  // Follow new content only. The keyboard changes the list's size too, and scrolling on that yanked the view around.
-  const written = thread.messages.reduce((sum, message) => sum + message.text.length, 0)
-    + Object.values(thread.drafts).reduce((sum, text) => sum + text.length, 0);
-  useEffect(() => {
-    list.current?.scrollToEnd({ animated: true });
-  }, [runs.length, written]);
+  const cannotSend = (!draft.trim() && !attachments.length) || sending || unpaired;
+  const round = { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" } as const;
+  const follow = () => { if (following.current && !dragging.current) list.current?.scrollToEnd({ animated: false }); };
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
@@ -247,7 +254,10 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           <Avatar profile={counterpart} size={34} state={active ? "working" : "idle"} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.bold }} numberOfLines={1}>{counterpart.name}</Text>
-            <Text style={{ color: tokens.text2, fontSize: 12, fontFamily: fonts.sans }} numberOfLines={1}>{conversation.title}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: live ? tokens.live : unreachable ? tokens.warn : tokens.lineStrong }} />
+              <Text style={{ flexShrink: 1, color: tokens.text2, fontSize: 12, fontFamily: fonts.sans }} numberOfLines={1}>{statusText} · {conversation.title}</Text>
+            </View>
           </View>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Activity" onPress={() => setTimeline(true)} disabled={!latest}
@@ -255,29 +265,34 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           <History size={21} color={tokens.text} />
         </Pressable>
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, minHeight: 48, backgroundColor: tokens.surface, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: live ? tokens.live : unreachable ? tokens.warn : tokens.lineStrong }} />
-        <Text style={{ flex: 1, color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{statusText}</Text>
-        {!unpaired && <ChatUsage key={`${id}:${modelChanges}`} client={client} conversationId={id} again={active?.id} />}
-        <ChatModel client={client} conversationId={id} name={counterpart.name} changed={() => setModelChanges((count) => count + 1)} />
-      </View>
       {problem ? (
         <Banner tone={unpaired || unreachable ? "error" : "warn"} text={problem}
           actionLabel={unpaired ? "Pair again" : undefined} onAction={unpaired ? () => void onUnpaired() : undefined} />
       ) : null}
-      {/* Android already resizes the window for the keyboard; adding padding on top pushes the whole screen up. */}
+      {/* On Android the whole app already ends above the keyboard (App.tsx). */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <FlatList
           ref={list}
           data={runs}
           keyExtractor={(run) => run.id}
-          contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
+          contentContainerStyle={{ padding: 16, gap: 24, paddingBottom: 16 }}
           keyboardShouldPersistTaps="handled"
+          onContentSizeChange={follow}
+          onLayout={follow}
+          scrollEventThrottle={32}
+          onScrollBeginDrag={() => { dragging.current = true; }}
+          onScrollEndDrag={() => { dragging.current = false; }}
+          onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+            // A smaller list, as when the keyboard opens, moves nothing: only going up means the owner is reading.
+            if (contentSize.height - contentOffset.y - layoutMeasurement.height < 100) following.current = true;
+            else if (contentOffset.y < scrolledTo.current) following.current = false;
+            scrolledTo.current = contentOffset.y;
+          }}
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
           renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} team={<TeamCard client={client} runId={run.id} live={run.status !== "finished"} onPart={onPart && ((part) => onPart(part, { draft, attachments }))} />}
             resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
         />
-        <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
+        <View style={{ paddingHorizontal: 12, paddingTop: 6, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
           {attaching ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 8 }} accessibilityLiveRegion="polite">
               <ActivityIndicator size="small" color={tokens.text2} />
@@ -304,28 +319,34 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
               ))}
             </ScrollView>
           ) : null}
-          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" accessibilityState={{ disabled: attaching || unpaired }}
-              disabled={attaching || unpaired} onPress={() => setSheet(true)}
-              style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", borderColor: tokens.lineStrong, borderWidth: 1, backgroundColor: tokens.field, opacity: attaching || unpaired ? 0.45 : 1 }}>
-              <Plus size={20} color={tokens.text} />
-            </Pressable>
+          <View style={{ borderColor: tokens.lineStrong, borderWidth: 1, borderRadius: 20, backgroundColor: tokens.field }}>
             <TextInput
-              accessibilityLabel={`Message ${counterpart.name}`} style={{ flex: 1, borderColor: tokens.line, borderWidth: 1, borderRadius: 24, backgroundColor: tokens.field, paddingHorizontal: 16, paddingVertical: 11, fontSize: 16, fontFamily: fonts.sans, color: tokens.text, maxHeight: 140 }}
+              accessibilityLabel={`Message ${counterpart.name}`} style={{ minHeight: 48, maxHeight: 140, paddingHorizontal: 16, paddingTop: 13, paddingBottom: 6, fontSize: 16, lineHeight: 22, fontFamily: fonts.sans, color: tokens.text, textAlignVertical: "top" }}
               value={draft} onChangeText={setDraft} placeholder={`Message ${counterpart.name}…`}
               placeholderTextColor={tokens.text3} multiline maxLength={16_000} editable={!unpaired}
             />
-            {active ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Stop run" onPress={() => void stop(active)}
-                style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", borderColor: tokens.lineStrong, borderWidth: 1, backgroundColor: tokens.field }}>
-                <Square size={16} color={tokens.text} fill={tokens.text} />
+            <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 4, paddingBottom: 2 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" accessibilityState={{ disabled: attaching || unpaired }}
+                disabled={attaching || unpaired} onPress={() => setSheet(true)}
+                style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center", opacity: attaching || unpaired ? 0.45 : 1 }}>
+                <Plus size={20} color={tokens.text2} />
               </Pressable>
-            ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: (!draft.trim() && !attachments.length) || sending || unpaired }}
-              disabled={(!draft.trim() && !attachments.length) || sending || unpaired} onPress={() => void send()}
-              style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: tokens.primary, opacity: (!draft.trim() && !attachments.length) || sending || unpaired ? 0.45 : 1 }}>
-              {sending ? <ActivityIndicator size="small" color={tokens.onPrimary} /> : <Send size={20} color={tokens.onPrimary} />}
-            </Pressable>
+              <View style={{ flex: 1, flexDirection: "row", alignItems: "center" }}>
+                <ChatModel client={client} conversationId={id} name={counterpart.name} changed={() => setModelChanges((count) => count + 1)} />
+                {!unpaired && <ChatUsage key={`${id}:${modelChanges}`} client={client} conversationId={id} again={active?.id} />}
+              </View>
+              {active ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Stop run" onPress={() => void stop(active)} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
+                  <View style={[round, { borderColor: tokens.lineStrong, borderWidth: 1 }]}><Square size={14} color={tokens.text} fill={tokens.text} /></View>
+                </Pressable>
+              ) : null}
+              <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: cannotSend }}
+                disabled={cannotSend} onPress={() => void send()} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
+                <View style={[round, { backgroundColor: cannotSend && !sending ? tokens.raised : tokens.primary }]}>
+                  {sending ? <ActivityIndicator size="small" color={tokens.onPrimary} /> : <ArrowUp size={20} color={cannotSend ? tokens.text3 : tokens.onPrimary} />}
+                </View>
+              </Pressable>
+            </View>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -354,7 +375,7 @@ function CopyButton({ text }: { text: string }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={copied ? "Copied" : "Copy message"}
       onPress={() => { void Clipboard.setStringAsync(text).then(() => setCopied(true)).catch(() => undefined); }}
-      style={{ minHeight: 40, minWidth: 40, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, alignSelf: "flex-start" }}>
+      style={{ minHeight: 48, minWidth: 48, flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start" }}>
       {copied ? <Check size={15} color={tokens.success} /> : <Copy size={15} color={tokens.text3} />}
       <Text style={{ color: copied ? tokens.success : tokens.text3, fontSize: 13, fontFamily: fonts.sans }}>{copied ? "Copied" : "Copy"}</Text>
     </Pressable>
@@ -430,10 +451,14 @@ function ChatUsage({ client, conversationId, again }: { client: CompanionClient;
   </>;
 }
 
+/** Up to this many finished parts are listed; more fold into one line. */
+const FOLDED_PARTS = 3;
+
 /** Who does what in a request that was shared out. Each part opens the chat it is done in, where its questions are. */
 function TeamCard({ client, runId, live, onPart }: { client: CompanionClient; runId: string; live: boolean; onPart?: (part: TeamPart) => void }) {
   const { tokens } = useTheme();
   const [parts, setParts] = useState<TeamPart[]>([]);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let current = true;
     // A read that fails leaves the last known state; the next one, a moment later, puts it right.
@@ -442,16 +467,38 @@ function TeamCard({ client, runId, live, onPart }: { client: CompanionClient; ru
     const timer = live ? setInterval(read, 4_000) : undefined;
     return () => { current = false; clearInterval(timer); };
   }, [client, runId, live]);
-  return parts.map((part) => (
-    <Pressable key={part.runId} accessibilityRole="button" accessibilityLabel={`${part.name}: ${part.title}. ${teamStates[part.state]}`} disabled={!onPart} onPress={() => onPart?.(part)}
-      style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderColor: tokens.line, borderWidth: 1, borderRadius: 12, backgroundColor: tokens.surface }}>
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{part.name}</Text>
-        <Text numberOfLines={2} style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{part.title}</Text>
-      </View>
-      <Text style={{ color: part.state === "waiting" || part.state === "failed" ? tokens.warn : tokens.text2, fontSize: 13, fontFamily: fonts.semiBold }}>{teamStates[part.state]}</Text>
-    </Pressable>
-  ));
+  if (!parts.length) return null;
+  const asks = parts.filter(({ state }) => state === "waiting" || state === "failed");
+  // Many finished parts fold into one line. One that needs the owner never does.
+  const folds = !live && parts.length > FOLDED_PARTS;
+  const shown = folds && !open ? asks : parts;
+  const done = parts.filter(({ state }) => state === "done").length;
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <View style={{ borderColor: tokens.line, borderWidth: 1, borderRadius: 12, backgroundColor: tokens.surface, overflow: "hidden" }}>
+      {parts.length > 1 && <Pressable accessibilityRole={folds ? "button" : undefined} accessibilityState={folds ? { expanded: open } : undefined}
+        accessibilityLabel={`${parts.length} bots on this. ${done} done`} disabled={!folds} onPress={() => setOpen(!open)}
+        style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: folds ? 48 : 40, paddingHorizontal: 12 }}>
+        <Text style={{ flex: 1, color: tokens.text, fontSize: 14, fontFamily: fonts.semiBold }}>{parts.length} bots on this</Text>
+        <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{done === parts.length ? "All done" : `${done} of ${parts.length} done`}</Text>
+        {folds && <Chevron size={16} color={tokens.text3} />}
+      </Pressable>}
+      {shown.map((part, index) => {
+        const attention = part.state === "waiting" || part.state === "failed";
+        return (
+          <Pressable key={part.runId} accessibilityRole="button" accessibilityLabel={`${part.name}: ${part.title}. ${teamStates[part.state]}`} disabled={!onPart} onPress={() => onPart?.(part)}
+            style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52, paddingHorizontal: 12, paddingVertical: 6, borderTopColor: tokens.line, borderTopWidth: index || parts.length > 1 ? 1 : 0, backgroundColor: pressed ? tokens.raised : "transparent" })}>
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={{ color: tokens.text, fontSize: 14, lineHeight: 20, fontFamily: fonts.medium }}>{part.name}</Text>
+              <Text numberOfLines={1} style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{part.title}</Text>
+            </View>
+            {part.state === "done" ? <Check size={16} color={tokens.success} />
+              : <Text style={{ color: attention ? tokens.warn : tokens.text2, fontSize: 13, fontFamily: fonts.medium }}>{teamStates[part.state]}</Text>}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 }
 
 /** One request and everything that came of it: the message, approvals, the answer or its live draft, the outcome. */
@@ -480,21 +527,21 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
             <View key={message.id} style={{ alignSelf: "flex-end", gap: 8, maxWidth: "88%" }}>
               {message.attachments?.length ? <UserAttachments attachments={message.attachments} /> : null}
               {message.text ? (
-                <View style={{ backgroundColor: tokens.userBubble, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10 }}>
+                <View style={{ backgroundColor: tokens.userBubble, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 }}>
                   <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.sans, lineHeight: 22 }}>{message.text}</Text>
                 </View>
               ) : null}
             </View>
           );
       })}
+      <WorkSteps events={thread.events} runId={run.id} live={run.status === "running"} waiting={waiting} replying={Boolean(reply)} />
       {askedTeam(thread.events, run.id) && team}
       {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={name} decide={decide} />)}
       {reply ? (
-        <View style={{ alignSelf: "flex-start", maxWidth: "92%", gap: 2 }}>
-          <View style={{ backgroundColor: tokens.surface, borderColor: tokens.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10 }}>
-            <Markdown text={reply} />
-          </View>
-          <CopyButton text={reply} />
+        // The answer has the width of the screen to itself, as on the desktop. It can be copied once it is whole.
+        <View style={{ gap: 2 }}>
+          <Markdown text={reply} />
+          {run.status === "finished" && <CopyButton text={reply} />}
         </View>
       ) : null}
       {offers.length > 0 && (
@@ -510,7 +557,6 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
         </View>
       )}
       {run.status === "queued" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>Queued</Text>}
-      {run.status === "running" && !reply && !waiting && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{name} is working…</Text>}
       {run.status === "finished" && run.outcome !== "done" && (
         <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{endingText(run.outcome)}{run.error ? ` · ${run.error}` : ""}</Text>
       )}

@@ -135,7 +135,7 @@ On the phone you can:
 - **Automations:** make, change, pause, run and delete them. One made in this list only drafts in its chat. One you change, or one a bot sets up when you ask it to in a chat, can use whatever that bot may use.
 - **Settings:** write the notes every bot reads.
 
-Some things stay on your computer: turning on files, apps, the web or the browser for a bot, sharing a fact between bots, daily limits, connecting apps, and keys. The phone does not send notifications yet, so open the app to see what is waiting.
+Some things stay on your computer: turning on files, apps, the web or the browser for a bot, sharing a fact between bots, daily limits, connecting apps, and keys. The phone notifies you when a bot needs you or finishes. It checks every few minutes, and less often while it sleeps or saves battery, so a notification can come late. **Settings → Notifications** on the phone turns them on or off.
 
 ## Use another computer
 

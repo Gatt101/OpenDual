@@ -2,10 +2,11 @@ import type { CompanionClient } from "@opendual/companion-client";
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
-import { BottomSheet, Button, Card, Header, ListRow, SegmentedControl } from "./components";
+import { BottomSheet, Button, Card, Header, ListRow, SegmentedControl, SwitchRow } from "./components";
 import { ComputerList } from "./ComputerList";
 import type { Computers } from "./computers";
 import { NotesScreen } from "./NotesScreen";
+import { useNotificationState } from "./notifications";
 import { fonts, useTheme, type ThemePreference } from "./theme";
 import appConfig from "../app.json";
 
@@ -17,6 +18,7 @@ export function SettingsScreen({ client, deviceName, computer, computers, onShow
   const { tokens, preference, setPreference } = useTheme();
   const [confirming, setConfirming] = useState(false);
   const [notes, setNotes] = useState(false);
+  const news = useNotificationState();
   useEffect(() => { onForm?.(notes); return () => onForm?.(false); }, [onForm, notes]);
   if (notes) return <NotesScreen client={client} computer={computer} onBack={() => setNotes(false)} />;
   return (
@@ -38,6 +40,10 @@ export function SettingsScreen({ client, deviceName, computer, computers, onShow
         </View>
         <Card>
           <ListRow title="Notes for every bot" subtitle="How you like to work, and rules to follow" onPress={() => setNotes(true)} right={<ChevronRight size={18} color={tokens.text3} />} />
+        </Card>
+        <Card>
+          <SwitchRow label="Notifications" value={news.state === "on"} disabled={!news.state} onValueChange={() => void news.change().catch(() => undefined)}
+            subtitle={news.state === "blocked" ? "Turned off in your phone’s settings. Tap to open them." : "When a bot needs you or finishes, usually within a few minutes. Longer while your phone sleeps."} />
         </Card>
         <Card>
           <ListRow title="This phone" subtitle={deviceName} />

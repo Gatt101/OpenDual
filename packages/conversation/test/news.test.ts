@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Inbox } from "@opendual/protocol";
-import { newsSince } from "../src/renderer/news.ts";
+import { newsSince } from "../src/index.ts";
 
 const chat = (id: string, state: "waiting" | "working") => ({ counterpartId: "bot", conversationId: id, title: `Chat ${id}`, state });
 const run = (id: string, finishedAt: number, more: Partial<Inbox["recent"][number]> = {}) =>

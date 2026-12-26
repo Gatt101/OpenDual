@@ -105,6 +105,15 @@ export function workSteps(events: readonly StreamEvent[], runId: string, waiting
   return list;
 }
 
+/** The steps in a few words: "5 steps · read 2 files". */
+export function stepsSummary(steps: readonly Step[]): string {
+  const reads = steps.filter(({ label }) => label.startsWith("Read ")).length;
+  const parts = [`${steps.length} ${steps.length === 1 ? "step" : "steps"}`];
+  if (reads) parts.push(`read ${reads} ${reads === 1 ? "file" : "files"}`);
+  if (steps.some(({ state }) => state === "asking")) parts.push("waiting for you");
+  return parts.join(" · ");
+}
+
 export interface GroupedStep {
   id: string;
   label: string;

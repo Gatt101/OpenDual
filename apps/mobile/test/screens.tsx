@@ -27,7 +27,10 @@ vi.mock("react-native", async () => {
   const FlatList = ({ data, renderItem, ListHeaderComponent, ListEmptyComponent }: {
     data: unknown[]; renderItem: (row: { item: unknown; index: number }) => ReactNode; ListHeaderComponent?: ReactNode; ListEmptyComponent?: ReactNode;
   }) => createElement("FlatList", null, ListHeaderComponent, data.length ? data.map((item, index) => createElement("Item", { key: index }, renderItem({ item, index }))) : ListEmptyComponent);
+  // Nothing moves here, so an animation is only ever its first picture.
+  const Animated = { Value: class { interpolate() { return 1; } }, Text: part("Text"), timing: () => ({}), loop: () => ({ start: () => undefined, stop: () => undefined }) };
   return {
+    Animated, Easing: { linear: undefined }, AccessibilityInfo: { isReduceMotionEnabled: async () => false },
     ...Object.fromEntries(["View", "Text", "TextInput", "Pressable", "ScrollView", "Switch", "Image", "ActivityIndicator", "RefreshControl", "KeyboardAvoidingView"].map((name) => [name, part(name)])),
     FlatList, Modal: ({ visible, children }: { visible?: boolean; children?: ReactNode }) => visible ? createElement("Modal", null, children) : null,
     StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 }, Platform: { OS: "android" }, useColorScheme: () => "light",

@@ -9,6 +9,7 @@ export * from "./counterpart.ts";
 export * from "./dual-setup.ts";
 export * from "./schedule.ts";
 export * from "./usage.ts";
+export * from "./news.ts";
 export * from "./steps.ts";
 export * from "./text.ts";
 

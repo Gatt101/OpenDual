@@ -1,4 +1,4 @@
-import { endingText } from "@opendual/conversation";
+import { endingText } from "./index.ts";
 import type { Inbox } from "@opendual/protocol";
 
 /** What became news between two looks at the Inbox: chats that now wait for the owner, and work that finished. One item per chat. */

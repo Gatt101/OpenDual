@@ -35,6 +35,14 @@
       ],
       "expo-status-bar",
       [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#7664ad"
+        }
+      ],
+      "expo-background-task",
+      [
         "expo-build-properties",
         {
           "android": {

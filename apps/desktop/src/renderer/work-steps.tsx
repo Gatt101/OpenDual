@@ -1,19 +1,11 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, CircleAlert, CircleCheck, Images, LoaderCircle, ShieldQuestion } from "lucide-react";
 import type { StreamEvent } from "@opendual/protocol";
-import { groupSteps, workSteps, type Step } from "@opendual/conversation";
+import { groupSteps, stepsSummary, workSteps } from "@opendual/conversation";
 
 /** Extract an internal account alias (`gmail_name-name`) when details are opened. */
 function stepAlias(label: string): string | undefined {
   return label.match(/(?:\[|\(|\bin\s+)([a-z0-9]+_[a-z0-9-]+)(?:\]|\)|\b)/i)?.[1];
-}
-
-function summary(steps: Step[]): string {
-  const reads = steps.filter(({ label }) => label.startsWith("Read ")).length;
-  const parts = [`${steps.length} ${steps.length === 1 ? "step" : "steps"}`];
-  if (reads) parts.push(`read ${reads} ${reads === 1 ? "file" : "files"}`);
-  if (steps.some(({ state }) => state === "asking")) parts.push("waiting for you");
-  return parts.join(" · ");
 }
 
 /** Whether it did something in its browser, which has pictures. */
@@ -34,7 +26,7 @@ export function WorkSteps({ events, runId, live, waiting, replay }: { events: re
     <section className="work-steps" aria-label="Work steps">
       <button type="button" className="work-summary" data-live={live ? "true" : undefined} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         {live ? <LoaderCircle className="spin" aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
-        <span>{live ? "Working" : "Worked through"} {summary(steps)}</span>
+        <span>{live ? "Working" : "Worked through"} {stepsSummary(steps)}</span>
         <ChevronDown className={open ? "flip" : undefined} aria-hidden="true" />
       </button>
       {replay && !live && hasReplay(events, runId) && <button type="button" className="work-summary" onClick={replay}><Images aria-hidden="true" /><span>Replay</span></button>}
