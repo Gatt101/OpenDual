@@ -5,7 +5,7 @@ import type { Trigger } from "@opendual/core/orchestrator";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
-import type { Run, Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Run, type Settings } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { runManager } from "../src/run-manager.ts";
@@ -103,6 +103,21 @@ it("asks the owner before anything in a chat an email or a meeting started chang
     await vi.waitFor(() => expect(store.getRun(later.id)).toMatchObject({ status: "finished", outcome: "done" }));
     expect(ran).toEqual(["read"]);
   }
+});
+
+it("lets a bot with its own tools draft the reply to an email, asking before it changes anything", async () => {
+  const { store, settings } = await setup({}, async () => ({}));
+  const bot = { ...store.getCounterpart(DEFAULT_COUNTERPART_ID)!, id: crypto.randomUUID(), name: "Sorter", revision: 1 };
+  store.createCounterpart(bot);
+  const provider = scriptedProvider([call({ name: "remember", input: { fact: "Priya is the boss" } }), say("Hello Priya")]);
+  const manager = runManager({ store, standingGrant: () => "folder", settings: () => settings, prompt: () => [{ id: "identity", label: "Who it is", text: "Test" }], tools: [], publish: () => {}, provider: () => provider });
+  cleanup.unshift(() => manager.close());
+  store.createConversation({ id: "mail", title: "Mail", createdAt: 0, counterpartId: bot.id });
+  const run = manager.submit({ conversationId: "mail", origin: { type: "connector", app: "gmail", event: "new_email" }, text: emailRequest({ id: "1", from: "Priya", address: "priya", subject: "Hi", preview: "" }, true) })!;
+  const asked = () => store.listEvents("mail", 0, 1_000).flatMap(({ data }) => data.type === "approval.updated" ? [data.approval] : []);
+  await vi.waitFor(() => expect(asked()).toMatchObject([{ tool: "remember", status: "pending" }]));
+  manager.answer(asked()[0]!, "reject");
+  await vi.waitFor(() => expect(store.getRun(run.id)).toMatchObject({ status: "finished", outcome: "done" }));
 });
 
 it("schedules prep for upcoming meetings, follows edits and moves, and cancels prep for a meeting that is gone", async () => {
