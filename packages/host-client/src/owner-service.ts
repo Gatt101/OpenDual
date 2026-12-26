@@ -4,7 +4,7 @@ import {
   browserActionSchema, browserStateSchema, replayPictureSchema, replaySchema, browserViewSchema, approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, chatSearchQuerySchema, foundChatsSchema,
   auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
   createAppRoutineSchema, moveAppAccessSchema, movedAppAccessSchema, nameAppAccountSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
-  inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
+  inboxSchema, alertChangeSchema, proactiveChangeSchema, proactiveOverviewSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, dualSchema, dualStateSchema, professionsSchema, setupDualSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelServicesSchema, serviceUsageSchema, teamPartsSchema, modelsRequestSchema, modelsSchema,
   runsSchema, chatMessageSchema, settingsSchema, workspaceStatusSchema, DEFAULT_COUNTERPART_ID, type WorkspaceStatus,
@@ -126,6 +126,19 @@ export function ownerService(host: ShownHost) {
     },
     async inbox() {
       return (await host.client()).request("/v1/inbox", inboxSchema);
+    },
+    /** The owner saw an alert, or does not want to hear from its sender. */
+    async answerAlert(id: unknown, action: unknown) {
+      await (await host.client()).request(`/v1/alerts/${idSchema.parse(id)}`, z.null(), alertChangeSchema.parse({ action }), "PUT");
+    },
+    async proactive() {
+      return newer((await host.client()).request("/v1/proactive", proactiveOverviewSchema));
+    },
+    async setProactive(id: unknown, change: unknown) {
+      return (await host.client()).request(`/v1/proactive/${idSchema.parse(id)}`, proactiveOverviewSchema, proactiveChangeSchema.parse(change), "PUT");
+    },
+    async declineProactive() {
+      return (await host.client()).request("/v1/proactive", proactiveOverviewSchema, undefined, "DELETE");
     },
     async create(title: unknown, counterpartId?: unknown) {
       return (await host.client()).request("/v1/conversations", conversationSchema, createConversationSchema.parse({ title, counterpartId }));

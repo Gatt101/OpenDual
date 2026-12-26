@@ -166,6 +166,7 @@ async function start() {
   };
   const handlers: Record<string, (...args: unknown[]) => unknown> = {
     [channels.list]: service.list, [channels.searchChats]: service.searchChats, [channels.create]: service.create,
+    [channels.answerAlert]: service.answerAlert, [channels.proactive]: service.proactive, [channels.setProactive]: service.setProactive, [channels.declineProactive]: service.declineProactive,
     [channels.appRoutines]: service.appRoutines, [channels.createAppRoutine]: service.createAppRoutine,
     [channels.enableAppRoutine]: service.enableAppRoutine,
     [channels.routines]: service.routines, [channels.schedule]: service.schedule, [channels.enableRoutine]: service.enableRoutine,
