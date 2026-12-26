@@ -28,13 +28,17 @@ const memory: NewsMemory = {
 let looking: Promise<unknown> = Promise.resolve();
 /** One look at a time, since each starts from what the last one saw. `tell` is off while the owner is in the app. */
 function look(tell: boolean): Promise<void> {
+  const asked = Date.now();
   const mine = looking.then(async () => {
+    // One that was held up until the owner had long left would mark as seen what they never saw.
+    if (!tell && AppState.currentState !== "active" && Date.now() - asked > 5_000) return;
     const { all } = await loadComputers(store);
     const news = await lookForNews(all, ({ pairing }) => clientFor(pairing), memory);
     if (!tell || AppState.currentState === "active") return;
     for (const { title, body, place } of news) {
       // The same name replaces the last notification of that chat.
-      await Notifications.scheduleNotificationAsync({ identifier: place.conversationId, content: { title, body, data: { ...place } }, trigger: { channelId: CHANNEL } });
+      await Notifications.scheduleNotificationAsync({ identifier: place.conversationId, content: { title, body, data: { ...place } }, trigger: { channelId: CHANNEL } })
+        .catch(() => undefined); // the others still show, and the Inbox has them all
     }
   });
   looking = mine.catch(() => undefined);
@@ -76,6 +80,7 @@ export function useNews(): void {
       await Notifications.requestPermissionsAsync();
     })().catch(() => undefined); // Settings shows whether it is on
     void look(false).catch(() => undefined);
+    if (AppState.currentState === "active") void Notifications.dismissAllNotificationsAsync().catch(() => undefined);
     const state = AppState.addEventListener("change", (now) => {
       if (now === "active") void Notifications.dismissAllNotificationsAsync().catch(() => undefined);
       if (now !== "inactive") void look(false).catch(() => undefined);
