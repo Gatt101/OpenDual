@@ -1,6 +1,7 @@
 // What bots tell the owner by themselves: the card that pops up over the app, the offer to start, and each bot's setting.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { draftNote, senderOf } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID, type Alert, type CounterpartProfile, type Proactive, type ProactiveChange, type ProactiveOverview } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -8,9 +9,6 @@ import { Avatar } from "./identity.tsx";
 
 const SHOWN = 3;
 const STAYS_MS = 10_000;
-/** The name in "Priya <priya@example.com>", with the address, since anyone can call themselves Priya. */
-export const senderOf = (from: string) => from.replace(/^"?([^"<]*?)"?\s*<([^<>]+)>$/, (_all, name: string, address: string) => name ? `${name} (${address})` : address);
-export const draftNote = ({ draft, drafted }: Pick<Alert, "draft" | "drafted">) => drafted ? "Reply drafted" : draft ? "Drafting a reply…" : undefined;
 
 /** The alerts that just came in, over whatever the owner is doing. They are also in the Inbox. */
 export function AlertCards({ alerts, profiles, open, mute, dismiss }: {

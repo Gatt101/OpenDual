@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { draftNote, senderOf } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID, type Alert } from "@opendual/protocol";
 import { keepsRunning } from "../src/main/background.ts";
-import { AlertCards, draftNote, senderOf } from "../src/renderer/alerts.tsx";
+import { AlertCards } from "../src/renderer/alerts.tsx";
 import { InboxPanel } from "../src/renderer/inbox.tsx";
 
 const alert = (id: string, more: Partial<Alert> = {}): Alert => ({

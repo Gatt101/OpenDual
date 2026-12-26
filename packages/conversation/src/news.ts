@@ -1,5 +1,10 @@
 import { endingText } from "./index.ts";
-import type { Inbox } from "@opendual/protocol";
+import type { Alert, Inbox } from "@opendual/protocol";
+
+/** The name in "Priya <priya@example.com>", with the address, since anyone can call themselves Priya. */
+export const senderOf = (from: string) => from.replace(/^"?([^"<]*?)"?\s*<([^<>]+)>$/, (_all, name: string, address: string) => name ? `${name} (${address})` : address);
+/** How far the reply to an alert is. */
+export const draftNote = ({ draft, drafted }: Pick<Alert, "draft" | "drafted">) => drafted ? "Reply drafted" : draft ? "Drafting a reply…" : undefined;
 
 /** What became news between two looks at the Inbox: chats that now wait for the owner, and work that finished. One item per chat. */
 export function newsSince(before: Inbox, now: Inbox) {
