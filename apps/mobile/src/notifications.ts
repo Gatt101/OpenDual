@@ -12,6 +12,8 @@ import { clientFor, store } from "./session";
 
 const TASK = "opendual.news";
 const CHANNEL = "news";
+/** Set once the owner was asked, so a no is not asked about at every start. Settings can ask again. */
+const ASKED_KEY = "opendual.askedNotifications";
 /**
  * Minutes between looks. Android waits longer while the phone sleeps or saves battery.
  * ponytail: a finished task is told minutes later, not at once; that needs a push service (Firebase) and an account with it.
@@ -54,12 +56,9 @@ export function defineNewsTask(): void {
 export type NotificationState = "on" | "off" | "blocked";
 
 async function stateNow(): Promise<NotificationState> {
-  const { granted, canAskAgain } = await Notifications.getPermissionsAsync();
-  return granted ? "on" : canAskAgain ? "off" : "blocked";
-}
-
-async function start(): Promise<void> {
-  await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: EVERY_MINUTES });
+  // Android calls it "denied" before anyone was asked, too; only canAskAgain tells the two apart.
+  const { status, granted, canAskAgain } = await Notifications.getPermissionsAsync();
+  return status === "granted" ? "on" : canAskAgain && !granted ? "off" : "blocked";
 }
 
 /** Asks for notifications once, keeps looking for news, and remembers what the owner saw here as not new. */
@@ -71,9 +70,10 @@ export function useNews(): void {
         name: "Bots", description: "A bot needs you, or finished its work",
         importance: Notifications.AndroidImportance.HIGH, lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
       });
-      const { status } = await Notifications.getPermissionsAsync();
-      if (status === "undetermined") await Notifications.requestPermissionsAsync();
-      await start();
+      await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: EVERY_MINUTES });
+      if (await stateNow() !== "off" || await store.getItemAsync(ASKED_KEY)) return;
+      await store.setItemAsync(ASKED_KEY, "yes");
+      await Notifications.requestPermissionsAsync();
     })().catch(() => undefined); // Settings shows whether it is on
     void look(false).catch(() => undefined);
     const state = AppState.addEventListener("change", (now) => {
