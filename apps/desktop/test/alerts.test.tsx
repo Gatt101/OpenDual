@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { DEFAULT_COUNTERPART_ID, type Alert } from "@opendual/protocol";
+import { keepsRunning } from "../src/main/background.ts";
 import { AlertCards, draftNote, senderOf } from "../src/renderer/alerts.tsx";
 import { InboxPanel } from "../src/renderer/inbox.tsx";
 
@@ -28,4 +29,19 @@ it("lists an alert once in the Inbox, not again as finished work", () => {
   }} />);
   expect(html).toContain("Priya needs form 1");
   expect(html).not.toContain("Told already");
+});
+
+it("keeps running after the window closes only when something is on", async () => {
+  type Asked = Parameters<typeof keepsRunning>[0];
+  const bots = (level: "off" | "tell") => ({ bots: [{ counterpartId: DEFAULT_COUNTERPART_ID, level, matters: "", muted: [], ready: true }], offer: false });
+  const asked = (level: "off" | "tell", enabled?: boolean) => ({
+    proactive: async () => bots(level), appRoutines: async () => [], routines: async () => enabled === undefined ? [] : [{ routine: { kind: "cron", enabled } }],
+  }) as unknown as Asked;
+  expect(await keepsRunning(asked("off"), true)).toBe(false);
+  expect(await keepsRunning(asked("tell"), false)).toBe(true);
+  expect(await keepsRunning(asked("off", true), true)).toBe(true);
+  expect(await keepsRunning(asked("off", false), true)).toBe(false);
+  expect(await keepsRunning(asked("off", true), false)).toBe(false); // a server runs its own automations
+  const silent = { proactive: () => new Promise(() => {}), routines: async () => [], appRoutines: async () => { throw new Error("down"); } } as unknown as Asked;
+  expect(await keepsRunning(silent, true, 10)).toBe(false);
 });

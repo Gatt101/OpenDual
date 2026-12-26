@@ -190,6 +190,9 @@ export interface DesktopApi {
   notify(news: ChatPlace & { title: string; body: string }): Promise<void>;
   /** Only in a browser tab: whether it may show notifications, and asking the owner, which has to be at a click. */
   browserNotifications?: { state(): "on" | "off" | "blocked"; ask(): Promise<void> };
+  /** Only in the installed desktop app: whether it starts when the owner signs in to the computer. Null where it cannot. */
+  startsAtLogin?(): Promise<boolean | null>;
+  setStartsAtLogin?(on: boolean): Promise<boolean | null>;
   /** The owner clicked a notification. */
   onOpenChat(listener: (chat: ChatPlace) => void): () => void;
   onEvent(listener: (event: StreamEvent) => void): () => void;
@@ -218,6 +221,7 @@ export const channels = {
   dual: "opendual:dual", professions: "opendual:professions", setUpDual: "opendual:set-up-dual", saveDual: "opendual:save-dual",
   inbox: "opendual:inbox",
   answerAlert: "opendual:answer-alert", proactive: "opendual:proactive", setProactive: "opendual:set-proactive", declineProactive: "opendual:decline-proactive",
+  startsAtLogin: "opendual:starts-at-login", setStartsAtLogin: "opendual:set-starts-at-login",
   routines: "opendual:routines",
   appRoutines: "opendual:app-routines",
   createAppRoutine: "opendual:create-app-routine",

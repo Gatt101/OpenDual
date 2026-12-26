@@ -1,9 +1,9 @@
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
 import { z } from "zod";
 import { channels, type HostStatus } from "../shared/bridge.ts";
@@ -14,6 +14,7 @@ import { diagnosticsReport } from "../shared/diagnostics.ts";
 import { Feed } from "./feed.ts";
 import { loginPath } from "./login-path.ts";
 import { checkKeyFile, RemoteHost } from "./remote.ts";
+import { keepsRunning } from "./background.ts";
 import { BrowserAccess } from "./browsers.ts";
 import { PhoneAccess } from "./phone.ts";
 import { TailnetAddress } from "./tailnet.ts";
@@ -43,6 +44,9 @@ const mainFile = join(__dirname, "../renderer/index.html");
 const mainUrl = pathToFileURL(mainFile).href;
 
 const newsSchema = z.strictObject({ title: z.string().max(200), body: z.string().max(1_000), counterpartId: idSchema, conversationId: idSchema });
+
+/** How the computer starts the app at sign-in: by the clock, without its window. */
+const BACKGROUND = "--background";
 
 /** The window buttons sit on the page's own bar, so only their symbols need a colour. */
 const windowButtons = () => ({ color: "#00000000", symbolColor: nativeTheme.shouldUseDarkColors ? "#f2e5cc" : "#242328", height: 39 });
@@ -164,9 +168,16 @@ async function start() {
     }, 150);
     return result;
   };
+  /** Only an installed app has a place of its own to start from. */
+  const startsAtLogin = () => app.isPackaged && process.platform !== "linux" ? app.getLoginItemSettings({ args: [BACKGROUND] }).openAtLogin : null;
   const handlers: Record<string, (...args: unknown[]) => unknown> = {
     [channels.list]: service.list, [channels.searchChats]: service.searchChats, [channels.create]: service.create,
     [channels.answerAlert]: service.answerAlert, [channels.proactive]: service.proactive, [channels.setProactive]: service.setProactive, [channels.declineProactive]: service.declineProactive,
+    [channels.startsAtLogin]: startsAtLogin,
+    [channels.setStartsAtLogin]: (on: unknown) => {
+      if (startsAtLogin() !== null) app.setLoginItemSettings({ openAtLogin: z.boolean().parse(on), args: [BACKGROUND] });
+      return startsAtLogin();
+    },
     [channels.appRoutines]: service.appRoutines, [channels.createAppRoutine]: service.createAppRoutine,
     [channels.enableAppRoutine]: service.enableAppRoutine,
     [channels.routines]: service.routines, [channels.schedule]: service.schedule, [channels.enableRoutine]: service.enableRoutine,
@@ -260,7 +271,32 @@ async function start() {
       shuttingDown = true;
       void shutdown().then(() => app.quit(), () => app.exit(1));
     });
-    window.once("ready-to-show", () => window.show());
+    let tray: Tray | undefined;
+    const showTray = () => {
+      if (tray || process.platform === "darwin") return; // a Mac keeps it in the Dock
+      tray = new Tray(nativeImage.createFromPath(join(__dirname, "icon.ico")).resize({ width: 16, height: 16 }));
+      tray.setToolTip("OpenDual");
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open OpenDual", click: bringForward }, { type: "separator" }, { label: "Quit OpenDual", click: () => app.quit() }]));
+      tray.on("click", bringForward);
+    };
+    const inBackground = process.argv.includes(BACKGROUND) || app.getLoginItemSettings().wasOpenedAtLogin;
+    if (inBackground) showTray();
+    else window.once("ready-to-show", () => window.show());
+    app.on("activate", bringForward);
+    window.on("close", (event) => {
+      if (shuttingDown) return;
+      event.preventDefault();
+      window.hide();
+      void keepsRunning(service, !host.remote).then((keep) => {
+        if (window.isVisible()) return; // opened again meanwhile
+        if (!keep) return app.quit();
+        showTray();
+        const told = join(data, "background-told");
+        if (existsSync(told)) return;
+        writeFileSync(told, "");
+        new Notification({ title: "OpenDual is still running", body: "Your bots keep working. To stop it, choose Quit from its icon." }).show();
+      }).catch(() => app.quit());
+    });
     window.on("closed", () => app.quit());
   }
 

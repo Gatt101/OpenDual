@@ -118,6 +118,8 @@ function AppearanceSection({ api }: { api: DesktopApi }) {
     catch { setFailed(true); }
   }
   const [allowed, setAllowed] = useState(() => api.browserNotifications?.state());
+  const [starts, setStarts] = useState<boolean | null>(null);
+  useEffect(() => { void api.startsAtLogin?.().then(setStarts).catch(() => {}); }, [api]);
   return (<>
     <fieldset>
       <legend>Theme</legend>
@@ -134,6 +136,12 @@ function AppearanceSection({ api }: { api: DesktopApi }) {
         : allowed === "blocked" ? <p className="settings-note">Your browser blocks them. Allow notifications for this address in its site settings.</p>
           : <><p className="settings-note">Hear from your bots while you are in another tab or app.</p>
             <button type="button" className="button button-line" onClick={() => void api.browserNotifications!.ask().then(() => setAllowed(api.browserNotifications!.state())).catch(() => {})}>Allow notifications</button></>}
+    </fieldset>}
+    {starts !== null && <fieldset>
+      <legend>In the background</legend>
+      <label className="switch-row">Start OpenDual when you sign in to this computer<input type="checkbox" role="switch" className="switch" checked={starts}
+        onChange={(event) => void api.setStartsAtLogin!(event.target.checked).then(setStarts).catch(() => {})} /></label>
+      <p className="settings-note">While a bot is proactive or an automation is on, closing the window keeps OpenDual running. To stop it, choose Quit from its icon by the clock, or in the Dock on a Mac.</p>
     </fieldset>}
     <fieldset>
       <legend>Quiet hours</legend>

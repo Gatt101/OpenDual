@@ -151,6 +151,7 @@ export function webApi(signedOut: () => void, desktop = false): DesktopApi {
     },
     onEvent: listen(events),
     onStatus: listen(states),
+    startsAtLogin: undefined, setStartsAtLogin: undefined, // the desktop app's own
     // ponytail: only while a tab is open. Web Push reaches a closed one, through the browser maker's servers.
     async notify({ title, body, ...chat }) {
       if (document.hasFocus() || notifications?.state() !== "on") return;
