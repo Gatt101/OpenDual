@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Computer } from "./computers";
 
 /** The chat a notification opens, and the computer it is on. */
-export const placeSchema = z.object({ deviceId: z.string(), counterpartId: z.uuid(), conversationId: z.uuid(), title: z.string() });
+export const placeSchema = z.object({ deviceId: z.string(), counterpartId: z.uuid(), conversationId: z.uuid(), title: z.string(), alertId: z.uuid().optional() });
 export type Place = z.infer<typeof placeSchema>;
 export interface News { title: string; body: string; place: Place }
 
@@ -15,10 +15,11 @@ export interface NewsMemory { read(): Promise<string | null>; write(text: string
 
 const seenSchema = z.record(z.string(), inboxSchema);
 
-/** Only what telling old from new needs. Titles are the owner's words and are not kept outside the secure storage. */
-const trimmed = ({ active, recent }: Inbox): Inbox => ({
+/** Only what telling old from new needs. Titles and alerts are the owner's business and are not kept outside the secure storage. */
+const trimmed = ({ active, recent, alerts }: Inbox): Inbox => ({
   active: active.filter(({ state }) => state === "waiting").map((item) => ({ ...item, title: "" })),
   recent: recent.map((item) => ({ ...item, title: "" })),
+  ...(alerts && { alerts: alerts.map((item) => ({ ...item, text: "", from: "" })) }),
 });
 
 async function remembered(memory: NewsMemory): Promise<z.infer<typeof seenSchema>> {
@@ -43,9 +44,9 @@ export async function lookForNews(computers: readonly Computer[], clientOf: (com
       const news = last ? newsSince(last, now) : [];
       const people = news.length ? (await client.counterparts().catch(() => undefined))?.counterparts ?? [] : [];
       seen[deviceId] = trimmed(now);
-      return news.map(({ text, counterpartId, conversationId }) => ({
+      return news.map(({ text, alert, counterpartId, conversationId }) => ({
         title: people.find(({ id }) => id === counterpartId)?.name ?? "OpenDual", body: text,
-        place: { deviceId, counterpartId, conversationId, title: [...now.active, ...now.recent].find((item) => item.conversationId === conversationId)?.title ?? "" },
+        place: { deviceId, counterpartId, conversationId, title: [...now.active, ...now.recent].find((item) => item.conversationId === conversationId)?.title ?? alert?.text ?? "", ...(alert && { alertId: alert.id }) },
       }));
     } catch {
       return [];

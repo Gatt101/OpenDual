@@ -12,6 +12,10 @@ import { clientFor, store } from "./session";
 
 const TASK = "opendual.news";
 const CHANNEL = "news";
+/** The buttons under an alert, and the one that needs no app on screen. */
+const ALERT = "alert";
+const MUTE = "mute";
+const ANSWERS = "opendual.answers";
 /** Set once the owner was asked, so a no is not asked about at every start. Settings can ask again. */
 const ASKED_KEY = "opendual.askedNotifications";
 /**
@@ -37,7 +41,7 @@ function look(tell: boolean): Promise<void> {
     if (!tell || AppState.currentState === "active") return;
     for (const { title, body, place } of news) {
       // The same name replaces the last notification of that chat.
-      await Notifications.scheduleNotificationAsync({ identifier: place.conversationId, content: { title, body, data: { ...place } }, trigger: { channelId: CHANNEL } })
+      await Notifications.scheduleNotificationAsync({ identifier: place.conversationId, content: { title, body, data: { ...place }, ...(place.alertId && { categoryIdentifier: ALERT }) }, trigger: { channelId: CHANNEL } })
         .catch(() => undefined); // the others still show, and the Inbox has them all
     }
   });
@@ -45,8 +49,23 @@ function look(tell: boolean): Promise<void> {
   return mine;
 }
 
+/** "Not important" on a notification: that computer's bots stop telling about the sender. */
+async function mute(response: Notifications.NotificationResponse): Promise<void> {
+  if (response.actionIdentifier !== MUTE) return;
+  const { identifier, content } = response.notification.request;
+  const place = placeSchema.safeParse(content.data).data;
+  const computer = place?.alertId && (await loadComputers(store)).all.find(({ pairing }) => pairing.deviceId === place.deviceId);
+  if (!computer) return;
+  await clientFor(computer.pairing).call({ op: "answerAlert", alertId: place.alertId!, action: "mute" });
+  await Notifications.dismissNotificationAsync(identifier); // only once it worked, so it can be pressed again
+}
+
 /** Has to run as the app's code loads: Android starts it for a look without showing anything. */
 export function defineNewsTask(): void {
+  TaskManager.defineTask<Notifications.NotificationTaskPayload>(ANSWERS, async ({ data }) => {
+    if ("actionIdentifier" in data) await mute(data).catch(() => undefined);
+    return Notifications.BackgroundNotificationTaskResult.NoData;
+  });
   TaskManager.defineTask(TASK, async () => {
     try {
       await look(true);
@@ -74,6 +93,10 @@ export function useNews(): void {
         name: "Bots", description: "A bot needs you, or finished its work",
         importance: Notifications.AndroidImportance.HIGH, lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
       });
+      await Notifications.setNotificationCategoryAsync(ALERT, [
+        { identifier: "open", buttonTitle: "Open" }, { identifier: MUTE, buttonTitle: "Not important", options: { opensAppToForeground: false } },
+      ]);
+      await Notifications.registerTaskAsync(ANSWERS);
       await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: EVERY_MINUTES });
       if (await stateNow() !== "off" || await store.getItemAsync(ASKED_KEY)) return;
       await store.setItemAsync(ASKED_KEY, "yes");
@@ -94,9 +117,10 @@ export function useTappedNews(open: (place: Place) => void): void {
   useEffect(() => {
     const opened = (response: Notifications.NotificationResponse | null) => {
       const place = placeSchema.safeParse(response?.notification.request.content.data).data;
-      if (!place) return;
+      if (!response || !place) return;
       Notifications.clearLastNotificationResponse(); // or it would open again the next time the app starts
-      open(place);
+      if (response.actionIdentifier === MUTE) void mute(response).catch(() => undefined);
+      else open(place);
     };
     opened(Notifications.getLastNotificationResponse());
     const subscription = Notifications.addNotificationResponseReceivedListener(opened);
