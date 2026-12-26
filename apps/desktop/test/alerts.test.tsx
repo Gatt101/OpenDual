@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { draftNote, senderOf } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID, type Alert } from "@opendual/protocol";
+import { HostError } from "@opendual/host-client";
 import { keepsRunning } from "../src/main/background.ts";
 import { AlertCards } from "../src/renderer/alerts.tsx";
 import { InboxPanel } from "../src/renderer/inbox.tsx";
@@ -32,17 +33,18 @@ it("lists an alert once in the Inbox, not again as finished work", () => {
   expect(html).not.toContain("Told already");
 });
 
-it("keeps running after the window closes only when something is on", async () => {
-  type Asked = Parameters<typeof keepsRunning>[0];
-  const bots = (level: "off" | "tell") => ({ bots: [{ counterpartId: DEFAULT_COUNTERPART_ID, level, matters: "", muted: [], ready: true }], offer: false });
-  const asked = (level: "off" | "tell", enabled?: boolean) => ({
-    proactive: async () => bots(level), appRoutines: async () => [], routines: async () => enabled === undefined ? [] : [{ routine: { kind: "cron", enabled } }],
-  }) as unknown as Asked;
-  expect(await keepsRunning(asked("off"), true)).toBe(false);
-  expect(await keepsRunning(asked("tell"), false)).toBe(true);
-  expect(await keepsRunning(asked("off", true), true)).toBe(true);
-  expect(await keepsRunning(asked("off", false), true)).toBe(false);
-  expect(await keepsRunning(asked("off", true), false)).toBe(false); // a server runs its own automations
-  const silent = { proactive: () => new Promise(() => {}), routines: async () => [], appRoutines: async () => { throw new Error("down"); } } as unknown as Asked;
-  expect(await keepsRunning(silent, true, 10)).toBe(false);
+it("keeps running after the window closes only when something is on, here or on the server shown", async () => {
+  const host = (level: "off" | "tell", enabled?: boolean) => async () => ({ request: async (path: string) => path === "/v1/proactive"
+    ? { bots: [{ counterpartId: DEFAULT_COUNTERPART_ID, level, matters: "", muted: [], ready: true }], offer: false }
+    : path === "/v1/routines" && enabled !== undefined ? [{ routine: { kind: "cron", enabled } }] : [] }) as never;
+  const old = async () => ({ request: async () => { throw new HostError(404, "Not found"); } }) as never;
+  expect(await keepsRunning(host("off"))).toBe(false);
+  expect(await keepsRunning(host("tell"))).toBe(true);
+  expect(await keepsRunning(host("off", true))).toBe(true);
+  expect(await keepsRunning(host("off", false))).toBe(false);
+  expect(await keepsRunning(host("off"), host("tell"))).toBe(true);
+  expect(await keepsRunning(host("tell"), host("off"))).toBe(true);
+  expect(await keepsRunning(host("off"), old)).toBe(false);
+  expect(await keepsRunning(async () => { throw new Error("still starting"); })).toBe(true);
+  expect(await keepsRunning(() => new Promise(() => {}), undefined, 10)).toBe(true);
 });

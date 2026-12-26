@@ -287,7 +287,7 @@ async function start() {
       if (shuttingDown) return;
       event.preventDefault();
       window.hide();
-      void keepsRunning(service, !host.remote).then((keep) => {
+      void keepsRunning(() => host.local(), host.remote ? () => host.client() : undefined).then((keep) => {
         if (window.isVisible()) return; // opened again meanwhile
         if (!keep) return app.quit();
         showTray();
