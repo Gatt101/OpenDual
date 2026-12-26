@@ -7,6 +7,7 @@ import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { Audit } from "./audit.tsx";
 import { Ability, AbilityPicker, grantsOf, type Grants } from "./abilities.tsx";
+import { ProactiveSetting } from "./alerts.tsx";
 import { Computer } from "./computer.tsx";
 import { colorOf, usageText } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
@@ -166,6 +167,7 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
       </div>}
 
       {tab === "abilities" && profile && <div className="panel-body">
+        <ProactiveSetting key={profile.id} api={api} profile={profile} server={server} />
         {scoped ? <>
           <p className="panel-note">{profile.name} uses what is on without asking, including to send and change things.
             {working && ` Saving stops what ${profile.name} is working on now.`}</p>

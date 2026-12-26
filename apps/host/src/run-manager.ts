@@ -135,7 +135,9 @@ export function runManager(options: RunManagerOptions): Orchestrator {
         }
         return { ...scope, tools: [], system: promptText(withRun(sections, "This is a scheduled draft. Prepare the result in chat without taking any action.")) };
       }
-      if (scope.tools && ((run.origin.type !== "message" && !scheduledActions) || run.lane !== "normal")) {
+      // A proactive bot drafts the reply to an email. It has its own tools, and asks before anything beyond a read (see above).
+      const emailDraft = run.origin.type === "connector" && run.origin.event === "new_email";
+      if (scope.tools && ((run.origin.type !== "message" && !scheduledActions && !emailDraft) || run.lane !== "normal")) {
         throw new Error("Scoped profiles support typed requests only.");
       }
       if (scheduledActions) {

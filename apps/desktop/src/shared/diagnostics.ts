@@ -72,7 +72,7 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
       `Setup: ${settings.setupDone ? "done" : "not finished"} · owner profile ${settings.owner ? "set" : "not set"}`,
       `Approvals: ${Object.entries(settings.policy.classes).map(([kind, decision]) => `${kind} ${decision}`).join(", ")}`,
       `Memory search: ${settings.embeddings ? "by meaning" : "keywords only"}`,
-      `Watches: email ${settings.watches?.email ? "on" : "off"}, calendar ${settings.watches?.calendar ? "on" : "off"}`,
+      `Watches: calendar ${settings.watches?.calendar ? "on" : "off"}`,
     );
   }
   if (input.credential) lines.push(`Model key: ${input.credential.source}${input.credential.available ? "" : " (secure storage unavailable)"}`);

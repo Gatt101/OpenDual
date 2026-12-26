@@ -1,13 +1,14 @@
 // What needs the owner, what is under way and what finished, across every bot.
 import type { CompanionClient } from "@opendual/companion-client";
-import { endingText } from "@opendual/conversation";
-import type { Inbox } from "@opendual/protocol";
+import { draftNote, endingText } from "@opendual/conversation";
+import { DEFAULT_COUNTERPART_ID, type Inbox } from "@opendual/protocol";
 import { ChevronRight } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Avatar } from "./Avatar";
 import { Banner, Card, Header, Select, SkeletonRows } from "./components";
 import { profileOf, type ConversationsData, type OpenChat } from "./ConversationsScreen";
+import { ProactiveOffer } from "./Proactive";
 import { useRemote } from "./remote";
 import { fonts, useTheme } from "./theme";
 
@@ -28,7 +29,9 @@ export function InboxScreen({ client, data, onOpen, onUnpair }: {
   // What is going on now comes with the bots themselves, read more often, so an approval shows here as soon as it does elsewhere.
   const waiting = mine(data.waiting);
   const working = mine(people.activity.filter(({ state }) => state === "working"));
-  const recent = mine(inbox.value?.recent ?? []);
+  const alerts = mine(inbox.value?.alerts ?? []);
+  const told = new Set(alerts.map(({ runId }) => runId));
+  const recent = mine(inbox.value?.recent ?? []).filter(({ runId }) => !told.has(runId));
   const unpaired = problem?.unpaired ?? false;
   const trouble = problem?.text ?? (offline ? `Couldn’t refresh. ${offline}` : inbox.problem);
   const reload = () => { void data.load(); void inbox.load(); };
@@ -64,7 +67,10 @@ export function InboxScreen({ client, data, onOpen, onUnpair }: {
       <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={inbox.refreshing} onRefresh={reload} tintColor={tokens.accentInk} />}>
         {people.counterparts.length > 1 && <Select label="Show work from" value={who} onChange={setWho}
           options={[{ value: "", label: "Everyone" }, ...people.counterparts.map(({ id, name, role }) => ({ value: id, label: name, detail: role }))]} />}
+        <ProactiveOffer client={client} name={profileOf(people, DEFAULT_COUNTERPART_ID)?.name ?? "your Dual"} />
         {section("Waiting for you", waiting.map((item) => row(item.conversationId, item, "Needs approval", tokens.warn)), "Nothing waiting.")}
+        {alerts.length > 0 && section("For you", alerts.map((alert) => row(alert.id, { ...alert, title: alert.text },
+          [draftNote(alert), when(alert.at)].filter(Boolean).join(" · "), alert.seen ? tokens.text2 : tokens.accentInk)), "")}
         {working.length > 0 && section("In progress", working.map((item) => row(item.conversationId, item, "Working", tokens.accentInk)), "")}
         {inbox.value ? section("Recent work", recent.map((item) => row(item.runId, item, `${endingText(item.outcome)} · ${when(item.finishedAt)}`,
           item.outcome === "done" || item.outcome === "stopped" ? tokens.text2 : tokens.warn)), "Nothing finished yet.")

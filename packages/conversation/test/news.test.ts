@@ -28,3 +28,17 @@ it("gives each chat one item: a question first, then the newest work", () => {
   expect(texts({ active: [], recent: [] }, { active: [], recent })).toEqual(["Paused · Chat a"]);
   expect(texts({ active: [], recent: [] }, { active: [chat("a", "waiting")], recent })).toEqual(["Needs approval · Chat a"]);
 });
+
+it("tells of an alert once in its own words, until it was seen anywhere, and not again when its draft is done", () => {
+  const alert = { id: "x", counterpartId: "bot", conversationId: "a", runId: "1", text: "Priya needs the form by 5 PM", from: "Priya", at: 5, seen: false };
+  const before = { active: [], recent: [], alerts: [] };
+  const now = { active: [], recent: [], alerts: [alert] };
+  expect(newsSince(before, now)).toEqual([{ counterpartId: "bot", conversationId: "a", text: "Priya needs the form by 5 PM", alert }]);
+  expect(newsSince(now, { ...now, recent: [run("1", 20, { conversationId: "a" })] })).toEqual([]);
+  expect(texts(before, { ...now, alerts: [{ ...alert, seen: true }] })).toEqual([]);
+  expect(texts(before, { ...now, alerts: [{ ...alert, quiet: true }] })).toEqual([]);
+  expect(texts({ ...now, alerts: [{ ...alert, id: "y", at: 9 }] }, now)).toEqual([]); // back in the list
+  expect(texts({ active: [], recent: [] }, now)).toEqual([]);
+  // A question about sending the draft is news of its own.
+  expect(texts(now, { ...now, active: [chat("a", "waiting")] })).toEqual(["Needs approval · Chat a"]);
+});

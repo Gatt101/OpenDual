@@ -119,6 +119,8 @@ export class ScheduleStore {
       FROM runs r JOIN conversations c ON c.id = r.conversation_id
       WHERE json_extract(r.body, '$.createdAt') > ?
         AND (json_extract(r.body, '$.origin.kind') = 'cron' OR json_extract(r.body, '$.origin.type') = 'connector')
+        -- An alert the owner was only told about ran no work.
+        AND NOT EXISTS (SELECT 1 FROM alerts a WHERE a.conversation_id = r.conversation_id AND json_extract(a.body, '$.runId') = r.id AND json_extract(a.body, '$.draft') IS NULL)
     `).get(conversationId, DEFAULT_COUNTERPART_ID, now - DAY_MS)!;
     if (Number(row.total) >= HOST_DAILY_LIMIT) return "host-limit";
     if (Number(row.personal) >= COUNTERPART_DAILY_LIMIT) return "counterpart-limit";

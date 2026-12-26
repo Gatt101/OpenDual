@@ -25,6 +25,7 @@ import { useKeyboardHeight } from "./keyboard";
 import type { Place } from "./news";
 import { useNews, useTappedNews } from "./notifications";
 import { fonts, ThemeProvider, useTheme } from "./theme";
+import { AlertBanner } from "./Proactive";
 import { PairScreen } from "./PairScreen";
 import { clientFor, store } from "./session";
 import { SetupScreen, type SetupDone } from "./SetupScreen";
@@ -70,8 +71,10 @@ function TabBar({ tab, setTab, pending }: { tab: Tab; setTab: (tab: Tab) => void
   );
 }
 
-function PairedApp({ client, computer, computers, tapped, onOpened, busy, onShow, onAdd, onRemove, onPairAgain }: {
+function PairedApp({ client, computer, computers, onViewing, tapped, onOpened, busy, onShow, onAdd, onRemove, onPairAgain }: {
   client: CompanionClient; computer: Computer; computers: Computers;
+  /** Says which chat is open. */
+  onViewing: (conversationId: string | undefined) => void;
   /** The chat of a notification the owner tapped, until it is opened. */
   tapped?: Place; onOpened: () => void;
   /** Set while something typed here would be lost by showing another computer. */
@@ -105,6 +108,8 @@ function PairedApp({ client, computer, computers, tapped, onOpened, busy, onShow
   }, [chat, tab, settingUp, bot, form, usage]);
 
   useNews();
+  const viewing = chat?.conversation.id;
+  useEffect(() => { onViewing(viewing); return () => onViewing(undefined); }, [viewing, onViewing]);
   /** What is written but not sent in the open chat, so a tapped notification does not lose it. */
   const unsent = useRef<{ draft: string; attachments: Attachment[] }>(undefined);
   useEffect(() => {
@@ -193,6 +198,7 @@ function Shell({ fontsReady }: { fontsReady: boolean }) {
   const [adding, setAdding] = useState<{ label?: string }>();
   const [openedLink, setOpenedLink] = useState<string>();
   const [tapped, setTapped] = useState<Place>();
+  const [viewing, setViewing] = useState<string>();
   useTappedNews(setTapped);
   const opened = useCallback(() => setTapped(undefined), []);
   const active = computers?.active ?? null;
@@ -262,9 +268,11 @@ function Shell({ fontsReady }: { fontsReady: boolean }) {
       </View>
     );
   } else {
-    screen = <PairedApp key={active.pairing.deviceId} client={client} computer={active} computers={computers}
+    const deviceId = active.pairing.deviceId;
+    screen = <View style={{ flex: 1 }}><PairedApp key={deviceId} client={client} computer={active} computers={computers} onViewing={setViewing}
       tapped={elsewhere ? undefined : tapped} onOpened={opened} busy={busy} onShow={show} onAdd={() => setAdding({})} onRemove={() => remove(active)}
-      onPairAgain={async () => { await remove(active); setAdding({ label: active.label }); }} />;
+      onPairAgain={async () => { await remove(active); setAdding({ label: active.label }); }} />
+      <AlertBanner key={`alerts:${deviceId}`} client={client} deviceId={deviceId} viewing={viewing} busy={busy} onOpen={setTapped} /></View>;
   }
 
   return (

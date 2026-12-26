@@ -1,4 +1,4 @@
-import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
+import type { Dual, DualState, Profession, SetupDual, ProactiveChange, ProactiveOverview } from "@opendual/protocol";
 import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, FoundChat, KeyKind, ModelOption, ModelService, ProviderKind, Run, ServiceUsage, TeamPart, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
@@ -47,6 +47,12 @@ export interface DesktopApi {
   /** The chats of every bot in which this was said, or whose title has it. */
   searchChats(query: string): Promise<FoundChat[]>;
   inbox(): Promise<Inbox>;
+  answerAlert(id: string, action: "seen" | "mute"): Promise<void>;
+  /** What each bot does by itself. Null on a server from before that. */
+  proactive(): Promise<ProactiveOverview | null>;
+  setProactive(id: string, change: ProactiveChange): Promise<ProactiveOverview>;
+  /** "Not now" to the offer. */
+  declineProactive(): Promise<ProactiveOverview>;
   routines(): Promise<RoutineOverview>;
   appRoutines(): Promise<AppRoutine[]>;
   createAppRoutine(input: CreateAppRoutine): Promise<AppRoutine[]>;
@@ -182,6 +188,11 @@ export interface DesktopApi {
   copyDiagnostics(): Promise<{ text: string; copied: boolean }>;
   /** Shows a system notification that opens its chat when clicked. Does nothing while the window is in use. */
   notify(news: ChatPlace & { title: string; body: string }): Promise<void>;
+  /** Only in a browser tab: whether it may show notifications, and asking the owner, which has to be at a click. */
+  browserNotifications?: { state(): "on" | "off" | "blocked"; ask(): Promise<void> };
+  /** Only in the installed desktop app: whether it starts when the owner signs in to the computer. Null where it cannot. */
+  startsAtLogin?(): Promise<boolean | null>;
+  setStartsAtLogin?(on: boolean): Promise<boolean | null>;
   /** The owner clicked a notification. */
   onOpenChat(listener: (chat: ChatPlace) => void): () => void;
   onEvent(listener: (event: StreamEvent) => void): () => void;
@@ -209,6 +220,8 @@ export const channels = {
   templates: "opendual:templates",
   dual: "opendual:dual", professions: "opendual:professions", setUpDual: "opendual:set-up-dual", saveDual: "opendual:save-dual",
   inbox: "opendual:inbox",
+  answerAlert: "opendual:answer-alert", proactive: "opendual:proactive", setProactive: "opendual:set-proactive", declineProactive: "opendual:decline-proactive",
+  startsAtLogin: "opendual:starts-at-login", setStartsAtLogin: "opendual:set-starts-at-login",
   routines: "opendual:routines",
   appRoutines: "opendual:app-routines",
   createAppRoutine: "opendual:create-app-routine",

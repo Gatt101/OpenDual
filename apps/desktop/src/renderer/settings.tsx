@@ -108,7 +108,7 @@ function FolderSection({ api }: { api: DesktopApi }) {
 }
 
 /** Applies at once and is remembered on this computer; it is not part of the host's settings. */
-function AppearanceSection() {
+function AppearanceSection({ api }: { api: DesktopApi }) {
   const [theme, setTheme] = useState(readTheme);
   const [hours, setHours] = useState(readQuietHours);
   const [failed, setFailed] = useState(false);
@@ -117,6 +117,9 @@ function AppearanceSection() {
     try { localStorage.setItem("opendual.quiet", JSON.stringify(next)); setFailed(false); }
     catch { setFailed(true); }
   }
+  const [allowed, setAllowed] = useState(() => api.browserNotifications?.state());
+  const [starts, setStarts] = useState<boolean | null>(null);
+  useEffect(() => { void api.startsAtLogin?.().then(setStarts).catch(() => {}); }, [api]);
   return (<>
     <fieldset>
       <legend>Theme</legend>
@@ -127,6 +130,19 @@ function AppearanceSection() {
         </label>)}
       </div>
     </fieldset>
+    {allowed && <fieldset>
+      <legend>Notifications</legend>
+      {allowed === "on" ? <p className="settings-note">This browser shows them while OpenDual is open in a tab.</p>
+        : allowed === "blocked" ? <p className="settings-note">Your browser blocks them. Allow notifications for this address in its site settings.</p>
+          : <><p className="settings-note">Hear from your bots while you are in another tab or app.</p>
+            <button type="button" className="button button-line" onClick={() => void api.browserNotifications!.ask().then(() => setAllowed(api.browserNotifications!.state())).catch(() => {})}>Allow notifications</button></>}
+    </fieldset>}
+    {starts !== null && <fieldset>
+      <legend>In the background</legend>
+      <label className="switch-row">Start OpenDual when you sign in to this computer<input type="checkbox" role="switch" className="switch" checked={starts}
+        onChange={(event) => void api.setStartsAtLogin!(event.target.checked).then(setStarts).catch(() => {})} /></label>
+      <p className="settings-note">While a bot is proactive or an automation is on, closing the window keeps OpenDual running. To stop it, choose Quit from its icon by the clock, or in the Dock on a Mac.</p>
+    </fieldset>}
     <fieldset>
       <legend>Quiet hours</legend>
       <label className="switch-row">Mute notifications and hide unread dots<input type="checkbox" role="switch" className="switch" checked={hours.enabled}
@@ -321,6 +337,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     }
   }
 
+  /** A server from before bots were proactive, which still has one switch for new email. */
+  const [older, setOlder] = useState(false);
+  useEffect(() => { void api.proactive().then((state) => setOlder(state === null)).catch(() => {}); }, [api]);
+
   /** Watches save at once, from the settings last loaded or saved, so edits left unsaved on other tabs stay out. */
   async function saveWatches(change: NonNullable<Settings["watches"]>) {
     if (!saved) return;
@@ -400,16 +420,16 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {!found.length && <p className="settings-note">No setting matches.</p>}
       </nav>
       <div className="settings-body">
-        {tab === "appearance" && <AppearanceSection />}
+        {tab === "appearance" && <AppearanceSection api={api} />}
         {tab === "folder" && <FolderSection api={api} />}
         {tab === "memory" && <MemorySection api={api} />}
         {tab === "apps" && <>
           <AppsSection api={api} server={server} />
           {settings && <fieldset disabled={busy}>
             <legend>Watch apps</legend>
-            <p className="settings-note">Your Dual checks every five minutes. It reads a new email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. Connect Gmail or Google Calendar first.</p>
-            <label className="switch-row">Start work when new email arrives in Gmail<input type="checkbox" role="switch" className="switch" checked={Boolean(settings.watches?.email)}
+            {older ? <label className="switch-row">Start work when new email arrives in Gmail<input type="checkbox" role="switch" className="switch" checked={Boolean(settings.watches?.email)}
               onChange={(event) => void saveWatches({ email: event.target.checked })} /></label>
+              : <p className="settings-note">To hear about email that needs you, open a bot’s Abilities and choose Tell me or Prepare under Proactive.</p>}
             <label className="switch-row">Prepare for meetings on Google Calendar<input type="checkbox" role="switch" className="switch" checked={Boolean(settings.watches?.calendar)}
               onChange={(event) => void saveWatches({ calendar: event.target.checked })} /></label>
             {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}

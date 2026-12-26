@@ -243,8 +243,8 @@ export const settingsSchema = z.strictObject({
    */
   embeddings: z.strictObject({ baseUrl: baseUrlSchema, model: z.string().trim().min(1).max(160) }).optional(),
   /**
-   * Connected apps the host checks every few minutes, outside any run: a new email starts a run, and a meeting on the
-   * calendar in the next day gets meeting prep. Off unless turned on.
+   * Connected apps the host checks every few minutes, outside any run: a meeting on the calendar in the next day gets
+   * meeting prep. Off unless turned on. `email` is from before bots had their own setting: the host moves it there.
    */
   watches: z.strictObject({ email: z.boolean().optional(), calendar: z.boolean().optional() }).optional(),
   /** Who the assistant works for, told to the model with every run. */
@@ -273,6 +273,40 @@ export const approvalsSchema = z.array(approvalSchema);
 /** Refusals a client can act on differently. A newer host may send codes an older client does not know yet. */
 export const errorCodes = ["counterpart-archived", "counterpart-paused", "daily-limit", "workspace-not-allowed", "revision-conflict", "approval-closed", "chat-deleted"] as const;
 export type ErrorCode = (typeof errorCodes)[number];
+/** What a bot does by itself about new mail: nothing, tell the owner what matters, or also draft the reply. */
+export const proactiveLevels = ["off", "tell", "prepare"] as const;
+export const proactiveSchema = z.strictObject({
+  level: z.enum(proactiveLevels),
+  /** What the owner wants to hear about, in their words. Empty means OpenDual's own idea of important. */
+  matters: z.string().trim().max(1_000),
+  /** Addresses the owner does not want to hear about. */
+  muted: z.array(z.string().trim().min(1).max(200)).max(200),
+});
+export type Proactive = z.infer<typeof proactiveSchema>;
+export const proactiveChangeSchema = proactiveSchema.partial();
+export type ProactiveChange = z.infer<typeof proactiveChangeSchema>;
+export const proactiveOverviewSchema = z.object({
+  /** `ready`: it has a Gmail account it may read. */
+  bots: z.array(z.object({ ...proactiveSchema.shape, counterpartId: idSchema, ready: z.boolean(), problem: z.string().optional() })),
+  /** The owner has Gmail connected and was never asked about this. */
+  offer: z.boolean(),
+});
+export type ProactiveOverview = z.infer<typeof proactiveOverviewSchema>;
+/** Something a bot thinks the owner should know now. `text` is a model's sentence about a stranger's email: show it as plain text. */
+export const alertSchema = z.object({
+  id: idSchema, counterpartId: idSchema, conversationId: idSchema,
+  /** The work in its chat that tells the owner about it, so that finishing is not news of its own. */
+  runId: idSchema,
+  text: z.string(), from: z.string(), at: timestamp, seen: z.boolean(),
+  /** Listed only, without a pop-up. */
+  quiet: z.literal(true).optional(),
+  /** A reply is being drafted in its chat, and later: it is ready. */
+  draft: z.literal(true).optional(), drafted: z.literal(true).optional(),
+});
+export type Alert = z.infer<typeof alertSchema>;
+/** What the owner did with an alert: saw it, or does not want to hear from that sender. */
+export const alertChangeSchema = z.strictObject({ action: z.enum(["seen", "mute"]) });
+
 /** The Inbox: what waits on the owner or is in progress, and the latest finished work, newest first. */
 export const inboxSchema = z.object({
   active: activitySchema,
@@ -282,6 +316,8 @@ export const inboxSchema = z.object({
     /** A spoken answer, such as in a meeting: the owner was there. */
     live: z.literal(true).optional(),
   })),
+  /** Newest first. Missing on a host from before there were any. */
+  alerts: z.array(alertSchema).optional(),
 });
 export type Inbox = z.infer<typeof inboxSchema>;
 /** Notes about the owner shared with every counterpart (the host's owner.md). */

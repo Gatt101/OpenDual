@@ -12,6 +12,7 @@ import {
   activitySchema, approvalsSchema, appRoutinesSchema, auditSchema, computerOf, conversationSchema, counterpartProfileSchema, counterpartProfilesSchema,
   counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, dualStateSchema, inboxSchema, messagesSchema, modelServicesSchema, modelsSchema, ownerProfileSchema, presetOf, professionsSchema, routineOverviewSchema,
   routineSchema, runsSchema, savedFactsSchema, serviceOf, serviceUsageSchema, settingsSchema, teamPartsSchema, streamEventSchema, usageSchema, type ConfiguredModel, type CounterpartProfile, type ModelService, type Usage,
+  proactiveOverviewSchema,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
 import { companionCounterpartsSchema, companionRequestSchema, companionResults, phoneAutomationsSchema, phoneBotSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest, type PhoneModel } from "@opendual/protocol/companion";
@@ -19,6 +20,7 @@ import {
   envelopeSchema, FreshnessGuard, newId, open, pairingLink, seal, type Envelope,
 } from "@opendual/secure-channel";
 import { WebSocket, WebSocketServer } from "ws";
+import { z } from "zod";
 import { DeviceRegistry, type DeviceInfo, type KnownDevice } from "./devices.ts";
 import { advertisedUrls, DEFAULT_COMPANION_PORT, isPrivateAddress, qrMatrix, type QrMatrix } from "./network.ts";
 
@@ -68,12 +70,12 @@ const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "in
 
 /** What the log says a request was about: ids, switches and the names of what it changed. Never anything the owner wrote. */
 function about(request: CompanionRequest): Record<string, unknown> {
-  const logged = ["counterpartId", "conversationId", "runId", "automationId", "approvalId", "decision", "factId", "action", "modelId", "enabled", "paused", "status"];
+  const logged = ["counterpartId", "conversationId", "runId", "automationId", "approvalId", "alertId", "level", "decision", "factId", "action", "modelId", "enabled", "paused", "status"];
   const fields = Object.entries(request);
   return {
     ...Object.fromEntries(fields.filter(([name]) => logged.includes(name))),
     ...(request.op === "setChatModel" && request.choice),
-    ...((request.op === "changeBot" || request.op === "changeAutomation") && {
+    ...((request.op === "changeBot" || request.op === "changeAutomation" || request.op === "setProactive") && {
       changed: fields.map(([name]) => name).filter((name) => !["op", "t", "id", "revision", "counterpartId", "automationId"].includes(name)),
     }),
   };
@@ -291,6 +293,18 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
       }
       case "team": return client.request(`/v1/runs/${request.runId}/team`, teamPartsSchema);
       case "inbox": return client.request("/v1/inbox", inboxSchema);
+      case "answerAlert":
+        await client.request(`/v1/alerts/${request.alertId}`, z.null(), { action: request.action }, "PUT");
+        return {};
+      case "proactive": return client.request("/v1/proactive", proactiveOverviewSchema);
+      case "setProactive": {
+        const { op: _op, t: _t, id: _id, counterpartId, ...change } = request;
+        await client.request(`/v1/proactive/${counterpartId}`, proactiveOverviewSchema, change, "PUT");
+        return {};
+      }
+      case "declineProactive":
+        await client.request("/v1/proactive", proactiveOverviewSchema, undefined, "DELETE");
+        return {};
       case "automations": {
         const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);
         return phoneAutomationsSchema.parse({ items, apps });

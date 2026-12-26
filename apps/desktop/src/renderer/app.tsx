@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, LoaderCircle, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
-import { fromOthers, attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type CounterpartTemplate, type DualState, type Inbox, type Run, type Settings } from "@opendual/protocol";
+import { fromOthers, attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type CounterpartTemplate, type DualState, type Alert, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { ChatPlace, DesktopApi, FeedState, FolderStatus, RemoteState } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
+import { AlertCards, ProactiveOffer } from "./alerts.tsx";
 import { ApprovalCard } from "./approval.tsx";
 import { attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, readFileAttachment, readImageAttachment, TEXT_ACCEPT } from "./attachments.ts";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
@@ -169,14 +170,27 @@ export function App({ api }: { api: DesktopApi }) {
   }, [api]);
   /** The Inbox as last looked at for news. The first one read is only where to start from. */
   const lastInbox = useRef(unreadInbox);
+  /** The alerts whose cards are up, newest first. */
+  const [popped, setPopped] = useState<string[]>([]);
   useEffect(() => {
     const before = lastInbox.current;
     lastInbox.current = inbox;
     if (before === unreadInbox || quietNow(readQuietHours(), new Date())) return;
-    for (const { text, ...chat } of newsSince(before, inbox)) {
+    const news = newsSince(before, inbox);
+    const alerts = news.flatMap(({ alert }) => alert ? [alert.id] : []);
+    if (alerts.length) setPopped((shown) => [...alerts, ...shown]);
+    for (const { text, alert: _alert, ...chat } of news) {
       void api.notify({ ...chat, title: profiles.find(({ id }) => id === chat.counterpartId)?.name ?? "OpenDual", body: text }).catch(() => {});
     }
   }, [api, inbox, profiles]);
+  const dismissAlert = useCallback((id: string) => setPopped((shown) => shown.filter((item) => item !== id)), []);
+  const answerAlert = useCallback((id: string, action: "seen" | "mute") => {
+    setInbox((items) => ({ ...items, alerts: items.alerts?.map((alert) => alert.id === id ? { ...alert, seen: true } : alert) }));
+    void api.answerAlert(id, action).catch((error: unknown) => { if (action === "mute") setProblem(errorMessage(error)); });
+  }, [api]);
+  // Opening an alert's chat, from wherever, is seeing it on every screen.
+  const openAlert = inbox.alerts?.find((alert) => alert.conversationId === selected && !alert.seen)?.id;
+  useEffect(() => { if (openAlert) answerAlert(openAlert, "seen"); }, [openAlert, answerAlert]);
   useEffect(() => {
     let current = true;
     setConnection("connecting");
@@ -503,7 +517,7 @@ export function App({ api }: { api: DesktopApi }) {
       style={{ "--cp": colorOf(me), "--panel-width": `${width}px` } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
       <Rail api={api} computers={computers} switchComputer={api.signOut ? undefined : switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
-        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={(id) => openChat(id, null)}
+        connection={connection} unseen={inbox.alerts?.filter(({ seen: known }) => !known).length ?? 0} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={(id) => openChat(id, null)}
         renameChat={(item) => setManagingChat({ kind: "rename", chat: item })} deleteChat={(item) => setManagingChat({ kind: "delete", chat: item })}
         exportChat={(item) => void api.exportChat(item.id).catch((error: unknown) => setProblem(errorMessage(error)))} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} usage={() => setSettingsOpen("spending")} />
@@ -593,6 +607,7 @@ export function App({ api }: { api: DesktopApi }) {
             <span><strong>Can't reach OpenDual on {computers?.servers.find(({ id }) => id === computers.active)?.name ?? "this computer"}.</strong> It is trying again. Your message is kept.</span>
             <button type="button" className="button button-line" onClick={() => setSettingsOpen("status")}>Check status</button>
           </div>}
+          {dual?.dual && <ProactiveOffer api={api} name={profiles.find(({ id }) => id === DEFAULT_COUNTERPART_ID)?.name ?? "your Dual"} checked={settingsOpen === false ? attempt : -1} />}
           {tip && <div className="first-tip" role="note">
             <p>Send it. OpenDual uses its enabled tools automatically. Each step shows inside the reply.</p>
             <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(false)}><X aria-hidden="true" /></button>
@@ -656,6 +671,8 @@ export function App({ api }: { api: DesktopApi }) {
         working={activity.some((item) => item.counterpartId === who)} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void bringBack(me, { status: "active" }); }}
         openChat={(id) => openChat(who, id)} full={panelFull} setFull={setPanelFull} widen={setRoomy} server={Boolean(computers?.active)} />}
+      <AlertCards alerts={popped.flatMap((id): Alert[] => inbox.alerts?.filter((alert) => alert.id === id && !alert.seen) ?? [])} profiles={profiles} dismiss={dismissAlert}
+        open={(alert) => { answerAlert(alert.id, "seen"); openChat(alert.counterpartId, alert.conversationId); }} mute={(alert) => answerAlert(alert.id, "mute")} />
       {managing?.kind === "edit" && managed && <EditCounterpart api={api} dual={dual?.dual} profile={managed} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}

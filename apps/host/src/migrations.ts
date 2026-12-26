@@ -121,4 +121,15 @@ export const migrations = [
   "ALTER TABLE background_usage ADD COLUMN service TEXT;",
   // A shared task's card asks for its parts every few seconds.
   "CREATE INDEX team_runs ON runs(json_extract(body, '$.origin.runId')) WHERE json_extract(body, '$.origin.type') = 'team';",
+  // What bots told the owner by themselves.
+  `
+    CREATE TABLE alerts (
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL REFERENCES conversations(id),
+      at INTEGER NOT NULL,
+      body TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX alerts_by_time ON alerts(at);
+    CREATE INDEX alerts_by_chat ON alerts(conversation_id);
+  `,
 ] as const;

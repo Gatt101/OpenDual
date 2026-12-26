@@ -9,7 +9,7 @@ import { auditSchema, serviceUsageSchema } from "./records.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, cursorSchema, idSchema,
   messagesSchema, runSchema, runsSchema, approvalSchema, streamEventSchema,
-  appRoutineSchema, createRoutineSchema, inboxSchema, modelOptionSchema, ownerProfileSchema, routineOverviewSchema, updateRoutineSchema,
+  alertChangeSchema, appRoutineSchema, createRoutineSchema, inboxSchema, modelOptionSchema, ownerProfileSchema, proactiveChangeSchema, proactiveOverviewSchema, routineOverviewSchema, updateRoutineSchema,
 } from "./index.ts";
 
 const sealed = {
@@ -67,6 +67,11 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   // Who does what in a request a bot shared out.
   z.strictObject({ ...sealed, op: z.literal("team"), runId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("inbox") }),
+  z.strictObject({ ...sealed, op: z.literal("answerAlert"), alertId: idSchema, ...alertChangeSchema.shape }),
+  z.strictObject({ ...sealed, op: z.literal("proactive") }),
+  // Which of the bot's accounts it may read is still only chosen at the computer.
+  z.strictObject({ ...sealed, op: z.literal("setProactive"), counterpartId: idSchema, ...proactiveChangeSchema.shape }),
+  z.strictObject({ ...sealed, op: z.literal("declineProactive") }),
   z.strictObject({ ...sealed, op: z.literal("automations") }),
   // One made on a phone only drafts in its chat: letting it use files or act by itself is chosen at the computer.
   z.strictObject({
@@ -168,6 +173,10 @@ export const companionResults = {
   usage: serviceUsageSchema,
   team: teamPartsSchema,
   inbox: inboxSchema,
+  answerAlert: z.object({}),
+  proactive: proactiveOverviewSchema,
+  setProactive: z.object({}),
+  declineProactive: z.object({}),
   automations: phoneAutomationsSchema,
   createAutomation: z.object({}),
   changeAutomation: z.object({}),

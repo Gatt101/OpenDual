@@ -6,6 +6,7 @@ import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings,
 import { ChatSearch } from "./chat-search.ts";
 import { GrantStore } from "./grants.ts";
 import { migrations } from "./migrations.ts";
+import { ProactiveStore } from "./proactive.ts";
 import { CHAT_GRANT, CONTINUE_TEXT, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, presetOf, type CounterpartProfile, type Dual } from "@opendual/protocol";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore } from "./scheduling.ts";
@@ -37,6 +38,7 @@ export class SqliteStore implements Store {
   readonly memory: MemoryStore;
   readonly schedule: ScheduleStore;
   readonly watches: WatchStore;
+  readonly proactive: ProactiveStore;
   readonly grants: GrantStore;
   readonly chats: ChatSearch;
 
@@ -45,6 +47,7 @@ export class SqliteStore implements Store {
     this.memory = new MemoryStore(this.db);
     this.schedule = new ScheduleStore(this.db);
     this.watches = new WatchStore(this.db);
+    this.proactive = new ProactiveStore(this.db);
     this.grants = new GrantStore(this.db);
     this.chats = new ChatSearch(this.db);
     try {
@@ -183,7 +186,7 @@ export class SqliteStore implements Store {
         DELETE FROM app_watches WHERE json_extract(state, '$.conversationId') = ?1
           OR kind IN (SELECT 'page:' || id FROM routines WHERE conversation_id = ?1)
       `).run(id);
-      for (const table of ["routines", "commitments"]) this.db.prepare(`DELETE FROM ${table} WHERE conversation_id = ?`).run(id);
+      for (const table of ["routines", "commitments", "alerts"]) this.db.prepare(`DELETE FROM ${table} WHERE conversation_id = ?`).run(id);
       for (const table of ["approvals", "messages", "events"]) {
         this.db.prepare(`DELETE FROM ${table} WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)`).run(id);
       }
@@ -227,7 +230,7 @@ export class SqliteStore implements Store {
 
   /** Tokens spent by a background summary or learning call, a web search, a watched page or a research helper, counted against the Dual's daily limit. */
   recordBackgroundUsage(entry: {
-    counterpartId: string; settings: Pick<Settings, "provider" | "baseUrl" | "model">; kind: "summary" | "learning" | "search" | "watch" | "research";
+    counterpartId: string; settings: Pick<Settings, "provider" | "baseUrl" | "model">; kind: "summary" | "learning" | "search" | "watch" | "research" | "alert";
     inputTokens: number; outputTokens: number; createdAt: number;
   }): void {
     this.db.prepare(`
