@@ -56,6 +56,9 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   const cursor = useRef(0);
   const unpairedRef = useRef(false);
   const list = useRef<FlatList<Run>>(null);
+  /** Whether the end of the chat is in view, and so stays in view. Scrolling up to read stops it. */
+  const following = useRef(true);
+  const scrolledTo = useRef(0);
 
   const load = async () => {
     try {
@@ -170,6 +173,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   async function send() {
     const text = draft.trim();
     if ((!text && !attachments.length) || sending) return;
+    following.current = true;
     setSending(true);
     setProblem("");
     setAttachProblem("");
@@ -230,12 +234,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   const latest = runs.at(-1);
   const unreachable = problem.includes("Cannot reach OpenDual");
   const statusText = unpaired ? "Not paired" : live ? "Live" : unreachable ? "Couldn’t reach OpenDual" : everLive ? "Reconnecting…" : "Connecting…";
-  // Follow new content only. The keyboard changes the list's size too, and scrolling on that yanked the view around.
-  const written = thread.messages.reduce((sum, message) => sum + message.text.length, 0)
-    + Object.values(thread.drafts).reduce((sum, text) => sum + text.length, 0);
-  useEffect(() => {
-    list.current?.scrollToEnd({ animated: true });
-  }, [runs.length, written]);
+  const follow = () => { if (following.current) list.current?.scrollToEnd({ animated: false }); };
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
@@ -265,7 +264,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
         <Banner tone={unpaired || unreachable ? "error" : "warn"} text={problem}
           actionLabel={unpaired ? "Pair again" : undefined} onAction={unpaired ? () => void onUnpaired() : undefined} />
       ) : null}
-      {/* Android already resizes the window for the keyboard; adding padding on top pushes the whole screen up. */}
+      {/* On Android the whole app already ends above the keyboard (App.tsx). */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <FlatList
           ref={list}
@@ -273,6 +272,15 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           keyExtractor={(run) => run.id}
           contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
           keyboardShouldPersistTaps="handled"
+          onContentSizeChange={follow}
+          onLayout={follow}
+          scrollEventThrottle={32}
+          onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+            // A smaller list, as when the keyboard opens, moves nothing: only going up means the owner is reading.
+            if (contentSize.height - contentOffset.y - layoutMeasurement.height < 100) following.current = true;
+            else if (contentOffset.y < scrolledTo.current) following.current = false;
+            scrolledTo.current = contentOffset.y;
+          }}
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
           renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} team={<TeamCard client={client} runId={run.id} live={run.status !== "finished"} onPart={onPart && ((part) => onPart(part, { draft, attachments }))} />}
             resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}

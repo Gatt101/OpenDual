@@ -20,6 +20,7 @@ import { ComputerList } from "./ComputerList";
 import { Banner, BottomSheet, SkeletonRows } from "./components";
 import { ConversationsScreen, profileOf, useConversationsData, type OpenChat } from "./ConversationsScreen";
 import { InboxScreen } from "./InboxScreen";
+import { useKeyboardHeight } from "./keyboard";
 import { fonts, ThemeProvider, useTheme } from "./theme";
 import { PairScreen } from "./PairScreen";
 import { clientFor, store } from "./session";
@@ -158,6 +159,7 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
 
 function Shell({ fontsReady }: { fontsReady: boolean }) {
   const { tokens, scheme } = useTheme();
+  const keyboard = useKeyboardHeight();
   // undefined while the saved pairings load.
   const [computers, setComputers] = useState<Computers>();
   const [loadFailed, setLoadFailed] = useState(false);
@@ -230,7 +232,10 @@ function Shell({ fontsReady }: { fontsReady: boolean }) {
     <>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <SafeAreaView style={{ flex: 1, backgroundColor: tokens.bg }} edges={["top", "left", "right"]}>
-        {fontsReady ? screen : <View style={{ flex: 1, backgroundColor: tokens.bg }} />}
+        {/* Every screen ends above the keyboard, so what is being typed stays in view. */}
+        <View style={{ flex: 1, paddingBottom: keyboard }}>
+          {fontsReady ? screen : <View style={{ flex: 1, backgroundColor: tokens.bg }} />}
+        </View>
       </SafeAreaView>
     </>
   );
