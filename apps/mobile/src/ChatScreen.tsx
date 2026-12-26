@@ -17,6 +17,7 @@ import { ChatModel } from "./ChatModel";
 import { Badge, Banner, BottomSheet, Button, EmptyState } from "./components";
 import { Markdown } from "./markdown";
 import { fonts, useTheme } from "./theme";
+import { WorkSteps } from "./WorkSteps";
 
 /** A failed call, said plainly. A request that may have worked is never presented as a plain failure. */
 function explain(error: unknown, action: string): string {
@@ -495,6 +496,7 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
             </View>
           );
       })}
+      <WorkSteps events={thread.events} runId={run.id} live={run.status === "running"} waiting={waiting} replying={Boolean(reply)} />
       {askedTeam(thread.events, run.id) && team}
       {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={name} decide={decide} />)}
       {reply ? (
@@ -518,7 +520,6 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
         </View>
       )}
       {run.status === "queued" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>Queued</Text>}
-      {run.status === "running" && !reply && !waiting && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{name} is working…</Text>}
       {run.status === "finished" && run.outcome !== "done" && (
         <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{endingText(run.outcome)}{run.error ? ` · ${run.error}` : ""}</Text>
       )}

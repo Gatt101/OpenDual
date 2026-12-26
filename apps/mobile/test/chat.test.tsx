@@ -24,6 +24,22 @@ it("sends a message, then shows the answer and its steps in plain words", async 
   await phone.sees(/Latest request · Done[\s\S]*Saved a fact to memory/);
 });
 
+it("shows that a bot is thinking, then its steps, in the chat itself", async () => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  const { client } = await computer([async () => { await held; return call({ name: "remember", input: { fact: "Prefers trains" } }); }, say("Saved.")]);
+  const conversation = await client.call({ op: "createConversation", title: "Travel" });
+  const counterpart = (await client.counterparts())!.counterparts[0]!;
+  const phone = await mount(<ChatScreen client={client} conversation={conversation} counterpart={counterpart} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+  await phone.sees("Live");
+  await phone.type(`Message ${counterpart.name}`, "I prefer trains");
+  await phone.press("Send message");
+  await phone.sees(/T\s*h\s*i\s*n\s*k\s*i\s*n\s*g/);
+  answer();
+  await phone.press("Worked through 1 step");
+  await phone.sees("Saved a fact to memory");
+});
+
 it("allows everything in a bot's part from one question, and is not asked there again", async () => {
   const save = (path: string) => call({ name: "write_file", input: { path, content: "9:10" } });
   const { host, client } = await computer([call({ name: "ask_team", input: { parts: [{ bot: "Scout", task: "Write up the trains" }] } }), save("one.md"), save("two.md"), say("Saved both."), say("All done.")], {});
