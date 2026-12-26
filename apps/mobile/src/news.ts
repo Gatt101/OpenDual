@@ -8,6 +8,19 @@ import type { Computer } from "./computers";
 /** The chat a notification opens, and the computer it is on. */
 export const placeSchema = z.object({ deviceId: z.string(), counterpartId: z.uuid(), conversationId: z.uuid(), title: z.string(), alertId: z.uuid().optional() });
 export type Place = z.infer<typeof placeSchema>;
+/**
+ * The place a notification names. Android hands a background task the content as it came, with its data still JSON text in
+ * `dataString`; everywhere else it is read already.
+ */
+export function placeOf(content: { data?: unknown } | undefined): Place | undefined {
+  const parsed = placeSchema.safeParse(content?.data);
+  if (parsed.success) return parsed.data;
+  try {
+    return placeSchema.safeParse(JSON.parse(String((content as { dataString?: unknown }).dataString))).data;
+  } catch {
+    return undefined;
+  }
+}
 export interface News { title: string; body: string; place: Place }
 
 /** Where what each computer last said is kept between looks. */

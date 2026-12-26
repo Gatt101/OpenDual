@@ -7,7 +7,7 @@ import * as TaskManager from "expo-task-manager";
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Linking } from "react-native";
 import { loadComputers } from "./computers";
-import { lookForNews, placeSchema, type NewsMemory, type Place } from "./news";
+import { lookForNews, placeOf, type NewsMemory, type Place } from "./news";
 import { clientFor, store } from "./session";
 
 const TASK = "opendual.news";
@@ -53,7 +53,7 @@ function look(tell: boolean): Promise<void> {
 async function mute(response: Notifications.NotificationResponse): Promise<void> {
   if (response.actionIdentifier !== MUTE) return;
   const { identifier, content } = response.notification.request;
-  const place = placeSchema.safeParse(content.data).data;
+  const place = placeOf(content);
   const computer = place?.alertId && (await loadComputers(store)).all.find(({ pairing }) => pairing.deviceId === place.deviceId);
   if (!computer) return;
   await clientFor(computer.pairing).call({ op: "answerAlert", alertId: place.alertId!, action: "mute" });
@@ -116,7 +116,7 @@ export function useNews(): void {
 export function useTappedNews(open: (place: Place) => void): void {
   useEffect(() => {
     const opened = (response: Notifications.NotificationResponse | null) => {
-      const place = placeSchema.safeParse(response?.notification.request.content.data).data;
+      const place = placeOf(response?.notification.request.content);
       if (!response || !place) return;
       Notifications.clearLastNotificationResponse(); // or it would open again the next time the app starts
       if (response.actionIdentifier === MUTE) void mute(response).catch(() => undefined);

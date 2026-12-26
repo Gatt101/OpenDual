@@ -2,7 +2,7 @@ import { DEFAULT_COUNTERPART_ID as DUAL, proactiveOverviewSchema, type Alert, ty
 import type { CompanionClient } from "@opendual/companion-client";
 import { expect, it, vi } from "vitest";
 import { computer, mount } from "./screens.tsx";
-import { lookForNews } from "../src/news";
+import { lookForNews, placeOf } from "../src/news";
 import { AlertBanner, ProactiveOffer, ProactiveSetting } from "../src/Proactive";
 
 const chat = crypto.randomUUID();
@@ -63,6 +63,14 @@ it("puts an alert in a notification with its buttons, and keeps none of its word
   expect(await look()).toMatchObject([{ body: alert.text, place: { conversationId: chat, title: alert.text, alertId: alert.id } }]);
   expect(kept).not.toMatch(/Priya|form/);
   expect(await look()).toEqual([]);
+});
+
+it("reads which alert a notification is about, also as Android gives it to a closed app", () => {
+  const place = { deviceId: "home", counterpartId: DUAL, conversationId: chat, title: "", alertId: alert.id };
+  expect(placeOf({ data: place })).toEqual(place);
+  expect(placeOf({ dataString: JSON.stringify(place) } as object)).toEqual(place);
+  expect(placeOf({ dataString: "{" } as object)).toBeUndefined();
+  expect(placeOf(undefined)).toBeUndefined();
 });
 
 it("sets what a bot does by itself, and offers nothing without Gmail", async () => {
