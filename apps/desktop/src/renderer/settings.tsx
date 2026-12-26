@@ -108,7 +108,7 @@ function FolderSection({ api }: { api: DesktopApi }) {
 }
 
 /** Applies at once and is remembered on this computer; it is not part of the host's settings. */
-function AppearanceSection() {
+function AppearanceSection({ api }: { api: DesktopApi }) {
   const [theme, setTheme] = useState(readTheme);
   const [hours, setHours] = useState(readQuietHours);
   const [failed, setFailed] = useState(false);
@@ -117,6 +117,7 @@ function AppearanceSection() {
     try { localStorage.setItem("opendual.quiet", JSON.stringify(next)); setFailed(false); }
     catch { setFailed(true); }
   }
+  const [allowed, setAllowed] = useState(() => api.browserNotifications?.state());
   return (<>
     <fieldset>
       <legend>Theme</legend>
@@ -127,6 +128,13 @@ function AppearanceSection() {
         </label>)}
       </div>
     </fieldset>
+    {allowed && <fieldset>
+      <legend>Notifications</legend>
+      {allowed === "on" ? <p className="settings-note">This browser shows them while OpenDual is open in a tab.</p>
+        : allowed === "blocked" ? <p className="settings-note">Your browser blocks them. Allow notifications for this address in its site settings.</p>
+          : <><p className="settings-note">Hear from your bots while you are in another tab or app.</p>
+            <button type="button" className="button button-line" onClick={() => void api.browserNotifications!.ask().then(() => setAllowed(api.browserNotifications!.state())).catch(() => {})}>Allow notifications</button></>}
+    </fieldset>}
     <fieldset>
       <legend>Quiet hours</legend>
       <label className="switch-row">Mute notifications and hide unread dots<input type="checkbox" role="switch" className="switch" checked={hours.enabled}
@@ -400,7 +408,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {!found.length && <p className="settings-note">No setting matches.</p>}
       </nav>
       <div className="settings-body">
-        {tab === "appearance" && <AppearanceSection />}
+        {tab === "appearance" && <AppearanceSection api={api} />}
         {tab === "folder" && <FolderSection api={api} />}
         {tab === "memory" && <MemorySection api={api} />}
         {tab === "apps" && <>

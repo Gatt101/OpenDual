@@ -1,7 +1,7 @@
 // What the screens ask when they run in a browser tab. apps/web answers, on the server OpenDual runs on.
 import type { StreamEvent } from "@opendual/protocol";
 import { webLink } from "@opendual/protocol/web-link";
-import { channels, type DesktopApi, type FeedStatus } from "../shared/bridge.ts";
+import { channels, type ChatPlace, type DesktopApi, type FeedStatus } from "../shared/bridge.ts";
 import { chatFileName, chatMarkdown } from "../shared/export-chat.ts";
 import { diagnosticsReport } from "../shared/diagnostics.ts";
 
@@ -94,6 +94,12 @@ export function webApi(signedOut: () => void, desktop = false): DesktopApi {
     return () => { listeners.delete(listener); };
   };
 
+  const clicks = new Set<(chat: ChatPlace) => void>();
+  // A page opened over plain http from another computer has no notifications at all.
+  const notifications = !globalThis.isSecureContext || typeof Notification === "undefined" ? undefined : {
+    state: () => Notification.permission === "granted" ? "on" as const : Notification.permission === "denied" ? "blocked" as const : "off" as const,
+    ask: async () => { await Notification.requestPermission(); },
+  };
   const everyCall = Object.fromEntries(Object.keys(channels).map((method) =>
     [method, async (...args: unknown[]) => (await call(method, args)).value])) as unknown as DesktopApi;
   const api: DesktopApi = {
@@ -145,9 +151,18 @@ export function webApi(signedOut: () => void, desktop = false): DesktopApi {
     },
     onEvent: listen(events),
     onStatus: listen(states),
-    // ponytail: no notifications from a browser tab yet. The Inbox has what they would say.
-    notify: async () => {},
-    onOpenChat: () => () => {},
+    // ponytail: only while a tab is open. Web Push reaches a closed one, through the browser maker's servers.
+    async notify({ title, body, ...chat }) {
+      if (document.hasFocus() || notifications?.state() !== "on") return;
+      const notification = new Notification(title, { body, tag: chat.conversationId }); // the same tag replaces that chat's last one
+      notification.onclick = () => {
+        window.focus();
+        notification.close();
+        for (const listener of clicks) listener(chat);
+      };
+    },
+    browserNotifications: notifications,
+    onOpenChat: listen(clicks),
     setTheme: async () => {}, // the page changed already, and there is no window around it
     ready: () => {},
     onDesktop: desktop,
