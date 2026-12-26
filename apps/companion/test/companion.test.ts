@@ -512,6 +512,19 @@ describe("counterparts", () => {
     expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET NOTES");
   });
 
+  it("sets what a bot does by itself, without its words in the log", async () => {
+    const { app, device, atlas } = await withAtlas([]);
+    const about = { op: "setProactive", counterpartId: atlas.id };
+    expect((await device.request({ ...about, level: "tell", matters: "SECRET CUSTOMER" })).reply).toMatchObject({ ok: true, value: {} });
+    expect(value("proactive", await device.request({ op: "proactive" })).bots).toContainEqual(expect.objectContaining({ counterpartId: atlas.id, level: "tell", matters: "SECRET CUSTOMER", ready: false }));
+    expect((await device.request({ ...about, level: "act" })).status).toBe(400);
+    expect((await device.request({ op: "answerAlert", alertId: atlas.id, action: "seen" })).reply).toMatchObject({ ok: false, status: 404 });
+    expect((await device.request({ op: "declineProactive" })).reply).toMatchObject({ ok: true });
+    const audit = await readFile(join(app.dataDir, "audit.jsonl"), "utf8");
+    expect(audit).toContain('"level":"tell","changed":["level","matters"]');
+    expect(audit).not.toContain("SECRET CUSTOMER");
+  });
+
   it("makes, changes, runs and deletes an automation, which can only draft", async () => {
     const { app, host, device } = await withAtlas([say("Your briefing.")]);
     const chat = value("createConversation", await device.request({ op: "createConversation", title: "Plans" }));
