@@ -5,7 +5,7 @@ import {
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft, Check, Copy, FileText, Gauge, History, Image as ImageIcon, Plus, Send, Square, X } from "lucide-react-native";
+import { ArrowLeft, Check, ChevronDown, ChevronUp, Copy, FileText, Gauge, History, Image as ImageIcon, Plus, Send, Square, X } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View,
@@ -439,10 +439,14 @@ function ChatUsage({ client, conversationId, again }: { client: CompanionClient;
   </>;
 }
 
+/** Up to this many finished parts are listed; more fold into one line. */
+const FOLDED_PARTS = 3;
+
 /** Who does what in a request that was shared out. Each part opens the chat it is done in, where its questions are. */
 function TeamCard({ client, runId, live, onPart }: { client: CompanionClient; runId: string; live: boolean; onPart?: (part: TeamPart) => void }) {
   const { tokens } = useTheme();
   const [parts, setParts] = useState<TeamPart[]>([]);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let current = true;
     // A read that fails leaves the last known state; the next one, a moment later, puts it right.
@@ -451,16 +455,38 @@ function TeamCard({ client, runId, live, onPart }: { client: CompanionClient; ru
     const timer = live ? setInterval(read, 4_000) : undefined;
     return () => { current = false; clearInterval(timer); };
   }, [client, runId, live]);
-  return parts.map((part) => (
-    <Pressable key={part.runId} accessibilityRole="button" accessibilityLabel={`${part.name}: ${part.title}. ${teamStates[part.state]}`} disabled={!onPart} onPress={() => onPart?.(part)}
-      style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderColor: tokens.line, borderWidth: 1, borderRadius: 12, backgroundColor: tokens.surface }}>
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{part.name}</Text>
-        <Text numberOfLines={2} style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{part.title}</Text>
-      </View>
-      <Text style={{ color: part.state === "waiting" || part.state === "failed" ? tokens.warn : tokens.text2, fontSize: 13, fontFamily: fonts.semiBold }}>{teamStates[part.state]}</Text>
-    </Pressable>
-  ));
+  if (!parts.length) return null;
+  const asks = parts.filter(({ state }) => state === "waiting" || state === "failed");
+  // Many finished parts fold into one line. One that needs the owner never does.
+  const folds = !live && parts.length > FOLDED_PARTS;
+  const shown = folds && !open ? asks : parts;
+  const done = parts.filter(({ state }) => state === "done").length;
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <View style={{ borderColor: tokens.line, borderWidth: 1, borderRadius: 12, backgroundColor: tokens.surface, overflow: "hidden" }}>
+      {parts.length > 1 && <Pressable accessibilityRole={folds ? "button" : undefined} accessibilityState={folds ? { expanded: open } : undefined}
+        accessibilityLabel={`${parts.length} bots on this. ${done} done`} disabled={!folds} onPress={() => setOpen(!open)}
+        style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: folds ? 48 : 40, paddingHorizontal: 12 }}>
+        <Text style={{ flex: 1, color: tokens.text, fontSize: 14, fontFamily: fonts.semiBold }}>{parts.length} bots on this</Text>
+        <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{done === parts.length ? "All done" : `${done} of ${parts.length} done`}</Text>
+        {folds && <Chevron size={16} color={tokens.text3} />}
+      </Pressable>}
+      {shown.map((part, index) => {
+        const attention = part.state === "waiting" || part.state === "failed";
+        return (
+          <Pressable key={part.runId} accessibilityRole="button" accessibilityLabel={`${part.name}: ${part.title}. ${teamStates[part.state]}`} disabled={!onPart} onPress={() => onPart?.(part)}
+            style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52, paddingHorizontal: 12, paddingVertical: 6, borderTopColor: tokens.line, borderTopWidth: index || parts.length > 1 ? 1 : 0, backgroundColor: pressed ? tokens.raised : "transparent" })}>
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={{ color: tokens.text, fontSize: 14, lineHeight: 20, fontFamily: fonts.medium }}>{part.name}</Text>
+              <Text numberOfLines={1} style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{part.title}</Text>
+            </View>
+            {part.state === "done" ? <Check size={16} color={tokens.success} />
+              : <Text style={{ color: attention ? tokens.warn : tokens.text2, fontSize: 13, fontFamily: fonts.medium }}>{teamStates[part.state]}</Text>}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 }
 
 /** One request and everything that came of it: the message, approvals, the answer or its live draft, the outcome. */

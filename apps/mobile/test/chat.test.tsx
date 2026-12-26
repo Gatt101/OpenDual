@@ -134,3 +134,18 @@ it("shows who does what in a shared task, and opens a part's own chat", async ()
   const theirs = await mount(<ChatScreen client={client} conversation={{ id: part.conversationId, title: part.title }} counterpart={people.find(({ id }) => id === scout)!} onBack={vi.fn()} onUnpaired={async () => undefined} />);
   await theirs.sees(/Trips asked for this: Find trains to Pune[\s\S]*The 9:10 train\./);
 });
+
+it("folds many finished parts into one line, which opens to all of them", async () => {
+  const names = ["Scout", "Baker", "Miller", "Porter"];
+  const { client } = await computer([call({ name: "ask_team", input: { parts: names.map((bot) => ({ bot, task: "Report your news" })) } }), ...names.map(() => say("Nothing new.")), say("All quiet.")], {});
+  for (const name of names) await client.call({ op: "createBot", counterpartId: crypto.randomUUID(), templateId: "custom", name, responsibilities: ["News"] });
+  const lead = (await client.counterparts())!.counterparts.find(({ name }) => !names.includes(name))!;
+  const chat = await client.call({ op: "createConversation", title: "News" });
+  const phone = await mount(<ChatScreen client={client} conversation={chat} counterpart={lead} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+  await phone.sees("Live");
+  await client.call({ op: "send", conversationId: chat.id, text: "What is new?", attachments: [] });
+  await phone.sees(/4 bots on this[\s\S]*All done[\s\S]*All quiet\./);
+  expect(phone.text()).not.toContain("Report your news");
+  await phone.press("4 bots on this. 4 done");
+  await phone.sees(/Scout[\s\S]*Report your news[\s\S]*Porter/);
+});
