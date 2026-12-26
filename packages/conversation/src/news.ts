@@ -19,7 +19,9 @@ export function newsSince(before: Inbox, now: Inbox) {
     .map((item) => ({ ...item, what: endingText(item.outcome) }));
   // A pop-up says what happened, so its chat's own work finishing is no second one.
   const toldBefore = new Set(before.alerts?.map(({ id }) => id));
-  const alerts = (now.alerts ?? []).filter(({ id, seen, quiet }) => !toldBefore.has(id) && !seen && !quiet);
+  // Like finished work, an older one that is back in the list is no news, nor is any when the last look could not know of them.
+  const lastTold = Math.max(0, ...before.alerts?.map(({ at }) => at) ?? []);
+  const alerts = (before.alerts && now.alerts || []).filter(({ id, seen, quiet, at }) => !toldBefore.has(id) && at >= lastTold && !seen && !quiet);
   const toldRuns = new Set(now.alerts?.map(({ runId }) => runId));
   return [...waiting, ...alerts.map((alert) => ({ ...alert, title: "", what: alert.text, alert })), ...finished.filter(({ runId }) => !toldRuns.has(runId)).map((item) => ({ ...item, alert: undefined }))]
     .filter((item, index, all) => all.findIndex(({ conversationId }) => conversationId === item.conversationId) === index)

@@ -37,6 +37,8 @@ it("tells of an alert once in its own words, until it was seen anywhere, and not
   expect(newsSince(now, { ...now, recent: [run("1", 20, { conversationId: "a" })] })).toEqual([]);
   expect(texts(before, { ...now, alerts: [{ ...alert, seen: true }] })).toEqual([]);
   expect(texts(before, { ...now, alerts: [{ ...alert, quiet: true }] })).toEqual([]);
+  expect(texts({ ...now, alerts: [{ ...alert, id: "y", at: 9 }] }, now)).toEqual([]); // back in the list
+  expect(texts({ active: [], recent: [] }, now)).toEqual([]);
   // A question about sending the draft is news of its own.
   expect(texts(now, { ...now, active: [chat("a", "waiting")] })).toEqual(["Needs approval · Chat a"]);
 });
