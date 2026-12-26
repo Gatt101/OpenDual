@@ -11,7 +11,7 @@ const nothing = () => {};
 
 it("shows the one server a browser is signed in to, without others to switch to", () => {
   const rail = (switchComputer?: () => void) => renderToStaticMarkup(<Rail api={{} as DesktopApi} profiles={[]} who={DEFAULT_COUNTERPART_ID} activity={[]} recent={[]} seen={() => 0} conversations={[]} selected={null}
-    connection="live" inboxOpen={false} inbox={nothing} routines={nothing} switchTo={nothing} openChat={nothing} newChat={nothing} renameChat={nothing} deleteChat={nothing} exportChat={nothing} create={nothing} dual={null} openDual={nothing}
+    connection="live" unseen={0} inboxOpen={false} inbox={nothing} routines={nothing} switchTo={nothing} openChat={nothing} newChat={nothing} renameChat={nothing} deleteChat={nothing} exportChat={nothing} create={nothing} dual={null} openDual={nothing}
     edit={nothing} archive={nothing} settings={nothing} usage={nothing} addComputer={nothing} switchComputer={switchComputer}
     computers={{ active: "server", servers: [{ id: "server", name: "your server", target: "dual.example" }] }} />);
   expect(rail()).toContain("Connected to your server");

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import type { CounterpartProfile, Inbox } from "@opendual/protocol";
 import { endingText } from "@opendual/conversation";
+import { draftNote } from "./alerts.tsx";
 import { Avatar } from "./identity.tsx";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -19,7 +20,9 @@ export function InboxPanel({ inbox, profiles, open, close }: {
   const mine = <T extends { counterpartId: string }>(items: T[]) => who ? items.filter((item) => item.counterpartId === who) : items;
   const waiting = mine(inbox.active.filter((item) => item.state === "waiting"));
   const working = mine(inbox.active.filter((item) => item.state === "working"));
-  const recent = mine(inbox.recent);
+  const alerts = mine(inbox.alerts ?? []);
+  const told = new Set(alerts.map(({ runId }) => runId));
+  const recent = mine(inbox.recent).filter(({ runId }) => !told.has(runId));
   const profileOf = (id: string) => profiles.find((profile) => profile.id === id);
   const row = (key: string, { counterpartId, conversationId, title }: { counterpartId: string; conversationId: string; title: string }, note: string, tone?: string) => {
     const profile = profileOf(counterpartId);
@@ -47,6 +50,10 @@ export function InboxPanel({ inbox, profiles, open, close }: {
             ? <div className="row-list">{waiting.map((item) => row(item.conversationId, item, "Needs approval", "status-waiting"))}</div>
             : <p className="panel-note">Nothing waiting.</p>}
         </section>
+        {alerts.length > 0 && <section aria-labelledby="inbox-alerts">
+          <h3 id="inbox-alerts">For you</h3>
+          <div className="row-list">{alerts.map((alert) => row(alert.id, { ...alert, title: alert.text }, [draftNote(alert), when(alert.at)].filter(Boolean).join(" · "), alert.seen ? undefined : "status-working"))}</div>
+        </section>}
         {working.length > 0 && <section aria-labelledby="inbox-working">
           <h3 id="inbox-working">In progress</h3>
           <div className="row-list">{working.map((item) => row(item.conversationId, item, "Working", "status-working"))}</div>

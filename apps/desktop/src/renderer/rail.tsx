@@ -12,7 +12,7 @@ export function unread(id: string, recent: InboxFeed["recent"], seenAt: number):
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ api, profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, renameChat, exportChat, deleteChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
+export function Rail({ api, profiles, who, activity, recent, seen, conversations, selected, connection, unseen, inboxOpen, inbox, routines, switchTo, openChat, newChat, renameChat, exportChat, deleteChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
   api: DesktopApi;
   profiles: CounterpartProfile[];
   who: string;
@@ -23,6 +23,8 @@ export function Rail({ api, profiles, who, activity, recent, seen, conversations
   conversations: Conversation[];
   selected: string | null;
   connection: FeedState;
+  /** Alerts from bots the owner has not seen. */
+  unseen: number;
   inboxOpen: boolean;
   inbox: () => void;
   routines: () => void;
@@ -83,8 +85,8 @@ export function Rail({ api, profiles, who, activity, recent, seen, conversations
   };
   return (
     <aside className="sidebar" aria-label="Your Dual, bots and chats">
-      <button type="button" className={`inbox-link ${waiting.length ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
-        <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length > 0 && `${waiting.length} waiting`}</span>
+      <button type="button" className={`inbox-link ${waiting.length || unseen ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
+        <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length > 0 ? `${waiting.length} waiting` : unseen > 0 && `${unseen} new`}</span>
       </button>
       <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>
       <button type="button" className="inbox-link" onClick={usage}><Gauge aria-hidden="true" /><span>Usage</span></button>

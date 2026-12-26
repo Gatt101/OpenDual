@@ -1227,3 +1227,23 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .sign-in .button { width: 100%; margin: 12px 0 16px; }
 .sign-in .settings-note p { margin: 0 0 8px; }
 .sign-in pre { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--code); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+
+/* What bots tell the owner by themselves. Over the page, under dialogs. */
+.alert-cards { position: fixed; z-index: 20; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.alert-card { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-float); pointer-events: auto; animation: alert-in 220ms var(--ease-out); }
+.alert-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.alert-text strong { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text); }
+.alert-text small { font-size: 12px; color: var(--text-3); }
+.alert-text .alert-note { color: var(--success); }
+.alert-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.alert-card > .icon-button { flex: none; margin: -4px -4px 0 0; }
+@keyframes alert-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .alert-card { animation: none; } }
+.proactive-offer { align-items: center; }
+.proactive-offer strong { color: var(--text); font-weight: 600; }
+.proactive { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 8px 12px; }
+.panel-body .proactive > :is(h4, p, .segmented) { margin: 0; }
+.proactive-matters { display: flex; flex-direction: column; gap: 4px; width: 100%; font-size: 12px; color: var(--text-2); }
+.proactive details { width: 100%; font-size: 12px; color: var(--text-2); }
+.proactive ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.proactive li { display: flex; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
