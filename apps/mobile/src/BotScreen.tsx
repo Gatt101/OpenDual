@@ -11,6 +11,7 @@ import { BotForm } from "./BotForm";
 import { BotHistory, BotMemory } from "./BotRecords";
 import { Banner, BottomSheet, Button, Card, ErrorState, Header, ListRow, SkeletonRows, SwitchRow, useBack } from "./components";
 import type { ConversationsData, OpenChat } from "./ConversationsScreen";
+import { ProactiveSetting } from "./Proactive";
 import { useRemote } from "./remote";
 import { fonts, useTheme } from "./theme";
 
@@ -81,6 +82,7 @@ export function BotScreen({ client, data, id, onOpen, onBack }: {
             <ListRow title="Memory" subtitle="What it remembers" onPress={() => setPage("memory")} right={<ChevronRight size={18} color={tokens.text3} />} />
             <ListRow title="What it did" subtitle="Everything it saved, sent or changed" onPress={() => setPage("history")} right={<ChevronRight size={18} color={tokens.text3} />} />
           </Card>
+          <ProactiveSetting client={client} id={id} name={bot.name} />
           {bot.responsibilities.length > 0 && section("Handles", bot.responsibilities.map((item) => <View key={item}>{text(`•  ${item}`)}</View>))}
           {bot.style ? section("Also knows", text(bot.style)) : null}
           {section("What it can use", <>
