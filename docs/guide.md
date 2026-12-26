@@ -47,6 +47,10 @@ Ask in a chat, for example "every weekday at 8, summarize my new email", or open
 
 Choosing **Run now** on a paused automation also turns it back on. Automations can also start from new Gmail messages or upcoming Google Calendar meetings; those only write a draft in the chat.
 
+**Hear about email that matters.** Connect Gmail, then open a bot's **Abilities** and look under **Proactive**. **Tell me** pops up a sentence when a new email needs you. **Prepare** also drafts the reply, and asks before it sends anything. In **What matters to you?**, say what you want to hear about, for example "customers, and anything with a deadline today". **Not important** on a pop-up stops that bot telling you about that sender; undo it in the same place. Each bot looks every five minutes and pops up at most 10 times a day. The rest is in the **Inbox**, under **For you**.
+
+You see these in the desktop app, in the phone app, and in a browser while OpenDual is open in a tab. Allow notifications in **Settings → Appearance** in the browser, and in the phone app's settings. Phone notifications can come several minutes late, because Android decides when the app may look. While a bot is proactive or an automation is on, closing the window keeps OpenDual running; choose **Quit** from its icon by the clock to stop it. Nothing is checked while the computer sleeps, so use a server to hear about email at any hour.
+
 To hear about a change on a web page, ask for that: "tell me when this price goes under ₹50,000", with the address. OpenDual checks the page every hour, or as often as every 15 minutes, and writes in the chat only when what you asked about changes. While the page stays the same, a check uses no tokens. It works on pages anyone can open, and on pages that bot's browser is signed in to. If a page can't be read, the automation says why, and after five tries in a row the bot tells you.
 
 Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
@@ -163,7 +167,7 @@ A server can also be used in a browser such as Chrome, with the same screens and
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Work that a new email starts is different, because anyone can send you one. Your Dual reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. That goes for the whole chat, also after you reply in it, since the email is still there. The chat of a meeting works the same way. To have a bot work without these questions, start a new chat. While it waits for your answer, up to a day for each question, newer email waits too. To have new email start work, look in **Settings → Apps**, under **Watch apps**.
+Work that a new email starts is different, because anyone can send you one. The bot reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. That goes for the whole chat, also after you reply in it, since the email is still there. The chat of a meeting works the same way. To have a bot work without these questions, start a new chat. To have a bot look at new email, turn on **Proactive** in its **Abilities**.
 
 Add more tools by asking in a chat, for example "add the Context7 MCP server", or in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.
 
