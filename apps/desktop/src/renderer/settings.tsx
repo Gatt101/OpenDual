@@ -337,6 +337,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     }
   }
 
+  /** A server from before bots were proactive, which still has one switch for new email. */
+  const [older, setOlder] = useState(false);
+  useEffect(() => { void api.proactive().then((state) => setOlder(state === null)).catch(() => {}); }, [api]);
+
   /** Watches save at once, from the settings last loaded or saved, so edits left unsaved on other tabs stay out. */
   async function saveWatches(change: NonNullable<Settings["watches"]>) {
     if (!saved) return;
@@ -423,7 +427,9 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           <AppsSection api={api} server={server} />
           {settings && <fieldset disabled={busy}>
             <legend>Watch apps</legend>
-            <p className="settings-note">To hear about email that needs you, open a bot’s Abilities and choose Tell me or Prepare under Proactive.</p>
+            {older ? <label className="switch-row">Start work when new email arrives in Gmail<input type="checkbox" role="switch" className="switch" checked={Boolean(settings.watches?.email)}
+              onChange={(event) => void saveWatches({ email: event.target.checked })} /></label>
+              : <p className="settings-note">To hear about email that needs you, open a bot’s Abilities and choose Tell me or Prepare under Proactive.</p>}
             <label className="switch-row">Prepare for meetings on Google Calendar<input type="checkbox" role="switch" className="switch" checked={Boolean(settings.watches?.calendar)}
               onChange={(event) => void saveWatches({ calendar: event.target.checked })} /></label>
             {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}
