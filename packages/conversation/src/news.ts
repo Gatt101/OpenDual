@@ -8,11 +8,15 @@ export function newsSince(before: Inbox, now: Inbox) {
   const newest = Math.max(0, ...before.recent.map(({ finishedAt }) => finishedAt));
   // ponytail: a second question asked within one poll of answering the first is missed; compare approval ids if that matters.
   const waiting = now.active.filter(({ state, conversationId }) => state === "waiting" && !wasWaiting.has(conversationId))
-    .map((item) => ({ ...item, what: "Needs approval" }));
+    .map((item) => ({ ...item, what: "Needs approval", alert: undefined }));
   // The list is short, so deleting a chat brings older work back into it: that is not news. Neither is what the owner stopped.
   const finished = now.recent.filter(({ runId, finishedAt, outcome, live }) => !known.has(runId) && finishedAt >= newest && outcome !== "stopped" && !live)
     .map((item) => ({ ...item, what: endingText(item.outcome) }));
-  return [...waiting, ...finished]
+  // A pop-up says what happened, so its chat's own work finishing is no second one.
+  const toldBefore = new Set(before.alerts?.map(({ id }) => id));
+  const alerts = (now.alerts ?? []).filter(({ id, seen, quiet }) => !toldBefore.has(id) && !seen && !quiet);
+  const toldRuns = new Set(now.alerts?.map(({ runId }) => runId));
+  return [...waiting, ...alerts.map((alert) => ({ ...alert, title: "", what: alert.text, alert })), ...finished.filter(({ runId }) => !toldRuns.has(runId)).map((item) => ({ ...item, alert: undefined }))]
     .filter((item, index, all) => all.findIndex(({ conversationId }) => conversationId === item.conversationId) === index)
-    .map(({ counterpartId, conversationId, title, what }) => ({ counterpartId, conversationId, text: `${what} · ${title}` }));
+    .map(({ counterpartId, conversationId, title, what, alert }) => ({ counterpartId, conversationId, text: alert ? what : `${what} · ${title}`, ...(alert && { alert }) }));
 }
