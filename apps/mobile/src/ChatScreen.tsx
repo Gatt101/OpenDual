@@ -25,7 +25,7 @@ function explain(error: unknown, action: string): string {
   return error instanceof Error ? error.message : `Could not ${action}.`;
 }
 
-export function ChatScreen({ client, conversation, counterpart, firstDraft = "", firstAttachments = [], onBack, onUnpaired, onPart }: {
+export function ChatScreen({ client, conversation, counterpart, firstDraft = "", firstAttachments = [], onBack, onUnpaired, onPart, onUnsent }: {
   client: CompanionClient;
   conversation: Pick<Conversation, "id" | "title">;
   counterpart: PhoneCounterpart;
@@ -36,6 +36,8 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   onUnpaired: () => Promise<void>;
   /** Opens the chat where another bot does its part, handing over what is not sent yet. */
   onPart?: (part: TeamPart, unsent: { draft: string; attachments: Attachment[] }) => void;
+  /** Told what is written but not sent, as it changes. */
+  onUnsent?: (unsent: { draft: string; attachments: Attachment[] }) => void;
 }) {
   const { tokens } = useTheme();
   const id = conversation.id;
@@ -60,6 +62,8 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   /** Whether the end of the chat is in view, and so stays in view. Scrolling up to read stops it. */
   const following = useRef(true);
   const scrolledTo = useRef(0);
+
+  useEffect(() => { onUnsent?.({ draft, attachments }); });
 
   const load = async () => {
     try {

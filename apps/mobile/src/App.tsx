@@ -4,11 +4,12 @@ import { DMSans_600SemiBold } from "@expo-google-fonts/dm-sans/600SemiBold";
 import { DMSans_700Bold } from "@expo-google-fonts/dm-sans/700Bold";
 import { InstrumentSerif_400Regular } from "@expo-google-fonts/instrument-serif/400Regular";
 import type { CompanionClient } from "@opendual/companion-client";
+import type { Attachment } from "@opendual/protocol";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { CalendarClock, Inbox, MessagesSquare, Settings as SettingsIcon } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Linking, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AddBotScreen } from "./AddBotScreen";
@@ -21,6 +22,8 @@ import { Banner, BottomSheet, SkeletonRows } from "./components";
 import { ConversationsScreen, profileOf, useConversationsData, type OpenChat } from "./ConversationsScreen";
 import { InboxScreen } from "./InboxScreen";
 import { useKeyboardHeight } from "./keyboard";
+import type { Place } from "./news";
+import { useNews, useTappedNews } from "./notifications";
 import { fonts, ThemeProvider, useTheme } from "./theme";
 import { PairScreen } from "./PairScreen";
 import { clientFor, store } from "./session";
@@ -67,8 +70,10 @@ function TabBar({ tab, setTab, pending }: { tab: Tab; setTab: (tab: Tab) => void
   );
 }
 
-function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPairAgain }: {
+function PairedApp({ client, computer, computers, tapped, onOpened, onShow, onAdd, onRemove, onPairAgain }: {
   client: CompanionClient; computer: Computer; computers: Computers;
+  /** The chat of a notification the owner tapped, until it is opened. */
+  tapped?: Place; onOpened: () => void;
   onShow: (id: string) => void; onAdd: () => void; onRemove: () => Promise<void>; onPairAgain: () => Promise<void>;
 }) {
   const { tokens } = useTheme();
@@ -97,6 +102,21 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
     return () => back.remove();
   }, [chat, tab, settingUp, bot, form, usage]);
 
+  useNews();
+  /** What is written but not sent in the open chat, so a tapped notification does not lose it. */
+  const unsent = useRef<{ draft: string; attachments: Attachment[] }>(undefined);
+  useEffect(() => {
+    if (!tapped) return;
+    let current = true;
+    // A form that is open stays: it may hold what is not saved yet. The Inbox has the chat too.
+    if (settingUp || bot || form || chat?.conversation.id === tapped.conversationId) return onOpened();
+    void client.counterparts().then((people) => {
+      const counterpart = people?.counterparts.find(({ id }) => id === tapped.counterpartId);
+      if (current && counterpart) setChat({ conversation: { id: tapped.conversationId, title: tapped.title }, counterpart, from: chat ? { ...chat, ...unsent.current } : undefined });
+    }).catch(() => undefined).finally(() => { if (current) onOpened(); }); // unreachable: the chats say so
+    return () => { current = false; };
+  }, [tapped, client, chat, settingUp, bot, form, onOpened]);
+
   /** Goes straight to a new bot's own chat, with its first job written out. */
   async function openNew({ bot, draft }: SetupDone) {
     setSetup("later");
@@ -120,7 +140,7 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
     return (
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
         <ChatScreen key={chat.conversation.id} client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft} firstAttachments={chat.attachments}
-          onBack={() => setChat(chat.from ?? null)} onUnpaired={onPairAgain}
+          onBack={() => setChat(chat.from ?? null)} onUnpaired={onPairAgain} onUnsent={(now) => { unsent.current = now; }}
           onPart={(part, unsent) => setChat({
             conversation: { id: part.conversationId, title: part.title }, from: { ...chat, ...unsent },
             // A bot archived since is no longer listed, but its chat still opens.
@@ -166,6 +186,9 @@ function Shell({ fontsReady }: { fontsReady: boolean }) {
   /** Set while the owner pairs one more computer. */
   const [adding, setAdding] = useState<{ label?: string }>();
   const [openedLink, setOpenedLink] = useState<string>();
+  const [tapped, setTapped] = useState<Place>();
+  useTappedNews(setTapped);
+  const opened = useCallback(() => setTapped(undefined), []);
   const active = computers?.active ?? null;
   const client = useMemo(() => (active ? clientFor(active.pairing) : null), [active]);
 
@@ -200,6 +223,15 @@ function Shell({ fontsReady }: { fontsReady: boolean }) {
     void showComputer(store, id).catch(() => undefined); // only which one opens first next time is lost
   }
 
+  // A notification may be from another computer than the one on screen.
+  const elsewhere = tapped && computers && tapped.deviceId !== active?.pairing.deviceId;
+  useEffect(() => {
+    if (!elsewhere) return;
+    if (computers.all.some(({ pairing }) => pairing.deviceId === tapped.deviceId)) show(tapped.deviceId);
+    else opened(); // unpaired since
+    // show reads only what these say
+  }, [elsewhere, computers, tapped, opened]);
+
   async function remove(computer: Computer) {
     await removeComputer(store, computer.pairing.deviceId);
     setComputers(await loadComputers(store));
@@ -224,7 +256,7 @@ function Shell({ fontsReady }: { fontsReady: boolean }) {
     );
   } else {
     screen = <PairedApp key={active.pairing.deviceId} client={client} computer={active} computers={computers}
-      onShow={show} onAdd={() => setAdding({})} onRemove={() => remove(active)}
+      tapped={elsewhere ? undefined : tapped} onOpened={opened} onShow={show} onAdd={() => setAdding({})} onRemove={() => remove(active)}
       onPairAgain={async () => { await remove(active); setAdding({ label: active.label }); }} />;
   }
 
