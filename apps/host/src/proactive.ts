@@ -296,7 +296,12 @@ export function proactive(options: ProactiveOptions) {
         seen();
         if (verdict.tell) tell(bot, latest.level, email, verdict, account);
       }
-      if (unanswered.length && !answered) throw failures.at(-1);
+      if (unanswered.length && !answered) {
+        // Others go first next time. It is no try of these emails: the model may be down.
+        const latest = current();
+        if (latest) own.save(bot, { ...latest, failed: { ...latest.failed, ...Object.fromEntries(unanswered.map(({ email }) => [email.id, Math.max(1, tries(email.id))])) } });
+        throw failures.at(-1);
+      }
       for (const { email } of unanswered) {
         const latest = current();
         if (!latest) return;

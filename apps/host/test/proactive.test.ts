@@ -208,6 +208,20 @@ it("goes on past an email the model gives no answer about, and lists that one in
   expect(app.asked).toEqual([]);
 });
 
+it("gets past several emails in a row that the model gives no answer about", async () => {
+  const app = await setup();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  cleanup.push(() => warn.mockRestore());
+  app.on("tell");
+  const works = app.state.answer;
+  app.state.answer = (text) => { if (text.includes("Refused")) throw new Error("No answer"); return works(text); };
+  app.state.inbox = [mail("bad1", "Refused"), mail("bad2", "Refused"), mail("ok")];
+  await app.check();
+  expect(app.bots.alerts()).toEqual([]);
+  await app.check();
+  expect(app.bots.alerts().map(({ text }) => text)).toEqual(["Priya needs the form by 5 PM"]);
+});
+
 it("reads the accounts that work when one does not, and starts from now with one added later", async () => {
   const app = await setup();
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
