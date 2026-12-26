@@ -5,7 +5,7 @@ import {
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft, Check, ChevronDown, ChevronUp, Copy, FileText, Gauge, History, Image as ImageIcon, Plus, Send, Square, X } from "lucide-react-native";
+import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, Copy, FileText, Gauge, History, Image as ImageIcon, Plus, Square, X } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View,
@@ -235,6 +235,8 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   const latest = runs.at(-1);
   const unreachable = problem.includes("Cannot reach OpenDual");
   const statusText = unpaired ? "Not paired" : live ? "Live" : unreachable ? "Couldn’t reach OpenDual" : everLive ? "Reconnecting…" : "Connecting…";
+  const cannotSend = (!draft.trim() && !attachments.length) || sending || unpaired;
+  const round = { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" } as const;
   const follow = () => { if (following.current) list.current?.scrollToEnd({ animated: false }); };
 
   return (
@@ -247,19 +249,16 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           <Avatar profile={counterpart} size={34} state={active ? "working" : "idle"} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.bold }} numberOfLines={1}>{counterpart.name}</Text>
-            <Text style={{ color: tokens.text2, fontSize: 12, fontFamily: fonts.sans }} numberOfLines={1}>{conversation.title}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: live ? tokens.live : unreachable ? tokens.warn : tokens.lineStrong }} />
+              <Text style={{ flexShrink: 1, color: tokens.text2, fontSize: 12, fontFamily: fonts.sans }} numberOfLines={1}>{statusText} · {conversation.title}</Text>
+            </View>
           </View>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Activity" onPress={() => setTimeline(true)} disabled={!latest}
           style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center", opacity: latest ? 1 : 0.4 }}>
           <History size={21} color={tokens.text} />
         </Pressable>
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, minHeight: 48, backgroundColor: tokens.surface, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: live ? tokens.live : unreachable ? tokens.warn : tokens.lineStrong }} />
-        <Text style={{ flex: 1, color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{statusText}</Text>
-        {!unpaired && <ChatUsage key={`${id}:${modelChanges}`} client={client} conversationId={id} again={active?.id} />}
-        <ChatModel client={client} conversationId={id} name={counterpart.name} changed={() => setModelChanges((count) => count + 1)} />
       </View>
       {problem ? (
         <Banner tone={unpaired || unreachable ? "error" : "warn"} text={problem}
@@ -271,7 +270,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           ref={list}
           data={runs}
           keyExtractor={(run) => run.id}
-          contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
+          contentContainerStyle={{ padding: 16, gap: 24, paddingBottom: 16 }}
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={follow}
           onLayout={follow}
@@ -286,7 +285,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} team={<TeamCard client={client} runId={run.id} live={run.status !== "finished"} onPart={onPart && ((part) => onPart(part, { draft, attachments }))} />}
             resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
         />
-        <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
+        <View style={{ paddingHorizontal: 12, paddingTop: 6, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
           {attaching ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 8 }} accessibilityLiveRegion="polite">
               <ActivityIndicator size="small" color={tokens.text2} />
@@ -313,28 +312,34 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
               ))}
             </ScrollView>
           ) : null}
-          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" accessibilityState={{ disabled: attaching || unpaired }}
-              disabled={attaching || unpaired} onPress={() => setSheet(true)}
-              style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", borderColor: tokens.lineStrong, borderWidth: 1, backgroundColor: tokens.field, opacity: attaching || unpaired ? 0.45 : 1 }}>
-              <Plus size={20} color={tokens.text} />
-            </Pressable>
+          <View style={{ borderColor: tokens.lineStrong, borderWidth: 1, borderRadius: 20, backgroundColor: tokens.field }}>
             <TextInput
-              accessibilityLabel={`Message ${counterpart.name}`} style={{ flex: 1, borderColor: tokens.line, borderWidth: 1, borderRadius: 24, backgroundColor: tokens.field, paddingHorizontal: 16, paddingVertical: 11, fontSize: 16, fontFamily: fonts.sans, color: tokens.text, maxHeight: 140 }}
+              accessibilityLabel={`Message ${counterpart.name}`} style={{ minHeight: 48, maxHeight: 140, paddingHorizontal: 16, paddingTop: 13, paddingBottom: 6, fontSize: 16, lineHeight: 22, fontFamily: fonts.sans, color: tokens.text, textAlignVertical: "top" }}
               value={draft} onChangeText={setDraft} placeholder={`Message ${counterpart.name}…`}
               placeholderTextColor={tokens.text3} multiline maxLength={16_000} editable={!unpaired}
             />
-            {active ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Stop run" onPress={() => void stop(active)}
-                style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", borderColor: tokens.lineStrong, borderWidth: 1, backgroundColor: tokens.field }}>
-                <Square size={16} color={tokens.text} fill={tokens.text} />
+            <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 4, paddingBottom: 2 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" accessibilityState={{ disabled: attaching || unpaired }}
+                disabled={attaching || unpaired} onPress={() => setSheet(true)}
+                style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center", opacity: attaching || unpaired ? 0.45 : 1 }}>
+                <Plus size={20} color={tokens.text2} />
               </Pressable>
-            ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: (!draft.trim() && !attachments.length) || sending || unpaired }}
-              disabled={(!draft.trim() && !attachments.length) || sending || unpaired} onPress={() => void send()}
-              style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: tokens.primary, opacity: (!draft.trim() && !attachments.length) || sending || unpaired ? 0.45 : 1 }}>
-              {sending ? <ActivityIndicator size="small" color={tokens.onPrimary} /> : <Send size={20} color={tokens.onPrimary} />}
-            </Pressable>
+              <View style={{ flex: 1, flexDirection: "row", alignItems: "center" }}>
+                <ChatModel client={client} conversationId={id} name={counterpart.name} changed={() => setModelChanges((count) => count + 1)} />
+                {!unpaired && <ChatUsage key={`${id}:${modelChanges}`} client={client} conversationId={id} again={active?.id} />}
+              </View>
+              {active ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Stop run" onPress={() => void stop(active)} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
+                  <View style={[round, { borderColor: tokens.lineStrong, borderWidth: 1 }]}><Square size={14} color={tokens.text} fill={tokens.text} /></View>
+                </Pressable>
+              ) : null}
+              <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: cannotSend }}
+                disabled={cannotSend} onPress={() => void send()} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
+                <View style={[round, { backgroundColor: cannotSend && !sending ? tokens.raised : tokens.primary }]}>
+                  {sending ? <ActivityIndicator size="small" color={tokens.onPrimary} /> : <ArrowUp size={20} color={cannotSend ? tokens.text3 : tokens.onPrimary} />}
+                </View>
+              </Pressable>
+            </View>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -363,7 +368,7 @@ function CopyButton({ text }: { text: string }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={copied ? "Copied" : "Copy message"}
       onPress={() => { void Clipboard.setStringAsync(text).then(() => setCopied(true)).catch(() => undefined); }}
-      style={{ minHeight: 40, minWidth: 40, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, alignSelf: "flex-start" }}>
+      style={{ minHeight: 48, minWidth: 48, flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start" }}>
       {copied ? <Check size={15} color={tokens.success} /> : <Copy size={15} color={tokens.text3} />}
       <Text style={{ color: copied ? tokens.success : tokens.text3, fontSize: 13, fontFamily: fonts.sans }}>{copied ? "Copied" : "Copy"}</Text>
     </Pressable>
@@ -515,7 +520,7 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
             <View key={message.id} style={{ alignSelf: "flex-end", gap: 8, maxWidth: "88%" }}>
               {message.attachments?.length ? <UserAttachments attachments={message.attachments} /> : null}
               {message.text ? (
-                <View style={{ backgroundColor: tokens.userBubble, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10 }}>
+                <View style={{ backgroundColor: tokens.userBubble, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 }}>
                   <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.sans, lineHeight: 22 }}>{message.text}</Text>
                 </View>
               ) : null}
@@ -526,11 +531,10 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
       {askedTeam(thread.events, run.id) && team}
       {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={name} decide={decide} />)}
       {reply ? (
-        <View style={{ alignSelf: "flex-start", maxWidth: "92%", gap: 2 }}>
-          <View style={{ backgroundColor: tokens.surface, borderColor: tokens.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10 }}>
-            <Markdown text={reply} />
-          </View>
-          <CopyButton text={reply} />
+        // The answer has the width of the screen to itself, as on the desktop. It can be copied once it is whole.
+        <View style={{ gap: 2 }}>
+          <Markdown text={reply} />
+          {run.status === "finished" && <CopyButton text={reply} />}
         </View>
       ) : null}
       {offers.length > 0 && (

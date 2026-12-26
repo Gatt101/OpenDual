@@ -110,7 +110,7 @@ export function ChatModel({ client, conversationId, name, changed }: {
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 48, maxWidth: "60%", flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: 12 },
+  button: { minHeight: 48, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 4 },
   name: { flexShrink: 1 },
   small: { fontSize: 13, lineHeight: 19, fontFamily: fonts.sans },
   chip: { minHeight: 48, justifyContent: "center", borderWidth: 1, borderRadius: 24, paddingHorizontal: 16 },
