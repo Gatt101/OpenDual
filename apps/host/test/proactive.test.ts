@@ -10,9 +10,9 @@ import type { Provider } from "@opendual/core/types";
 import { DEFAULT_COUNTERPART_ID as DUAL, type Run, type Settings } from "@opendual/protocol";
 import type { AppConnection } from "@opendual/tools/apps";
 import { afterEach, expect, it, vi } from "vitest";
-import { ALERTS_PER_DAY, addressOf, DRAFTS_WAITING, JUDGED_PER_DAY, proactive, verdictOf } from "../src/proactive.ts";
+import { ALERTS_PER_DAY, DRAFTS_WAITING, JUDGED_PER_DAY, proactive, verdictOf } from "../src/proactive.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
-import type { RunAppTool } from "../src/watching.ts";
+import { addressOf, emailsIn, type RunAppTool } from "../src/watching.ts";
 
 const cleanup: Array<() => unknown> = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
@@ -188,6 +188,56 @@ it("reads only the accounts a bot was given, and an account two bots share once"
   expect(app.read.mock.calls.map(([, , account]) => account).sort()).toEqual(["ca_home", "ca_work"]);
 });
 
+it("goes on past an email the model gives no answer about, and lists that one in the end", async () => {
+  const app = await setup();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  cleanup.push(() => warn.mockRestore());
+  app.on("tell");
+  const works = app.state.answer;
+  app.state.answer = (text) => { if (text.includes("Refused")) throw new Error("No answer"); return works(text); };
+  for (let round = 0; round < 3; round++) {
+    app.state.now += 60_000;
+    app.state.inbox = [mail("bad", "Refused"), mail(`ok${round}`)];
+    await app.check();
+    expect(app.bots.alerts().filter(({ quiet }) => !quiet)).toHaveLength(round + 1);
+    expect((await app.bots.overview()).bots[0]!.problem).toBeUndefined();
+  }
+  expect(app.bots.alerts()).toContainEqual(expect.objectContaining({ quiet: true, text: "Priya: Refused" }));
+  app.asked.length = 0;
+  await app.check();
+  expect(app.asked).toEqual([]);
+});
+
+it("reads the accounts that work when one does not, and starts from now with one added later", async () => {
+  const app = await setup();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  cleanup.push(() => warn.mockRestore());
+  app.on("prepare");
+  await app.check();
+  app.state.now += HOUR;
+  app.connections.push({ id: "ca_home", app: "gmail", status: "ACTIVE", alias: "home" } as unknown as AppConnection);
+  app.read.mockImplementation(async (_slug, _args, account) => { if (account === "ca_work") throw new Error("Revoked"); return { messages: [mail("a")] }; });
+  await app.check();
+  expect(app.read).toHaveBeenLastCalledWith("GMAIL_FETCH_EMAILS", expect.objectContaining({ query: `in:inbox category:primary after:${app.state.now / 1000}` }), "ca_home");
+  expect(app.triggers[0]!.text).toContain('in the Gmail account "home" (ca_home)');
+  expect((await app.bots.overview()).bots[0]!.problem).toMatch(/One of its Gmail accounts/);
+});
+
+it("mutes by address whatever the sender calls themselves, and nobody when there is none", async () => {
+  const app = await setup();
+  app.on("tell");
+  const long = (name: string) => `${name.repeat(200)} <ads@example.com>`;
+  expect(emailsIn({ messages: [mail("x", "x", long("a"))] })![0]!.address).toBe("ads@example.com");
+  app.state.inbox = [mail("1", "Hi", long("a")), mail("2", "Hi", "")];
+  await app.check();
+  for (const { id } of app.bots.alerts()) app.bots.mute(app.store.proactive.alert(id)!);
+  expect(app.store.proactive.get(DUAL)!.muted).toEqual(["ads@example.com"]);
+  expect(JSON.stringify(app.bots.alerts())).not.toContain('"sender"');
+  app.state.inbox = [mail("3", "Hi", long("b")), mail("4", "Hi", "")];
+  await app.check();
+  expect(app.asked).toHaveLength(3);
+});
+
 it("moves the old email switch over with what it had seen, and offers itself only to who never chose", async () => {
   const app = await setup();
   expect((await app.bots.overview()).offer).toBe(true);
@@ -220,7 +270,7 @@ it("marks a chat's alerts seen, and deletes them with it", async () => {
 });
 
 it("reads a model's answer safely", () => {
-  const email = { id: "1", from: "Ana <ana@example.com>", subject: "Lunch", preview: "" };
+  const email = { id: "1", from: "Ana <ana@example.com>", address: "ana@example.com", subject: "Lunch", preview: "" };
   expect(verdictOf('```json\n{"tell":true,"sentence":"See https://evil.example\\nnow\u202e","reply":"yes"}\n```', email)).toEqual({ tell: true, sentence: "See [link] now", reply: false });
   expect(verdictOf("I think so", email)).toEqual({ tell: true, reply: false, sentence: "Ana: Lunch", unclear: true });
   expect(addressOf('"x <boss@example.com>" <Mallory@Example.com>')).toBe("mallory@example.com");

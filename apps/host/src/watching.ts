@@ -17,7 +17,8 @@ const SEEN_LIMIT = 1_600;
 
 export type RunAppTool = (slug: string, args: Record<string, unknown>, account?: string) => Promise<unknown>;
 
-export interface Email { id: string; from: string; subject: string; preview: string }
+/** `address` is the sender's, taken before anything is cut, since the name before it is theirs to choose. Empty when Gmail gave none. */
+export interface Email { id: string; from: string; address: string; subject: string; preview: string }
 
 const text = (value: unknown, limit: number) => typeof value === "string" ? value.slice(0, limit) : "";
 const record = (value: unknown) => value && typeof value === "object" ? value as Record<string, unknown> : undefined;
@@ -38,6 +39,9 @@ function body(data: unknown): Record<string, unknown> | undefined {
 // ponytail: Composio documents these tools' inputs but not their outputs, so each field is read from the names
 // Gmail and Composio are known to use. A shape matching none of them is reported, never guessed at.
 
+/** Who an email is from, for telling senders apart. */
+export const addressOf = (from: string) => (/<([^<>\s]+@[^<>\s]+)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase().slice(0, 200);
+
 /** The emails in a GMAIL_FETCH_EMAILS answer, or undefined when the answer has an unknown shape. */
 export function emailsIn(data: unknown): Email[] | undefined {
   const messages = body(data)?.messages;
@@ -47,9 +51,9 @@ export function emailsIn(data: unknown): Email[] | undefined {
     const preview = record(message?.preview);
     const id = text(message?.messageId ?? message?.id, 200);
     if (!id) return [];
+    const from = text(message?.sender ?? message?.from, 10_000);
     return [{
-      id,
-      from: text(message?.sender ?? message?.from, 200),
+      id, from: from.slice(0, 200), address: addressOf(from),
       subject: text(message?.subject ?? preview?.subject, 200),
       preview: text(message?.messageText ?? preview?.body ?? message?.snippet, 500),
     }];
