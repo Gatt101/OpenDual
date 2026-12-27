@@ -19,11 +19,6 @@ export function ProviderPicker({ value, pick, press, only, mine = [], computer =
 }) {
   const name = useId();
   const details = useRef<HTMLDivElement>(null);
-  const last = useRef(value);
-  useEffect(() => {
-    if (last.current !== value) details.current?.scrollIntoView({ block: "nearest" });
-    last.current = value;
-  }, [value]);
   const adding: Record<PresetGroup, string> = { subscription: "Add a subscription", key: "Add with an API key", local: `Add a model on ${computer}` };
   const shown = [
     { id: "mine", label: "Your providers", items: mine.flatMap((id) => presets.filter((preset) => preset.id === id)) },
@@ -31,12 +26,20 @@ export function ProviderPicker({ value, pick, press, only, mine = [], computer =
       id, label: mine.length ? adding[id] : label, items: presets.filter((preset) => groupOf(preset) === id && !mine.includes(preset.id)),
     })),
   ].filter(({ items }) => items.length);
+  // The settings move with the choice, and again when a provider that was just set up joins "Your providers".
+  const place = `${shown.find(({ items }) => items.some((preset) => preset.id === value))?.id} ${value}`;
+  const last = useRef(place);
+  useEffect(() => {
+    if (last.current !== place) details.current?.scrollIntoView({ block: "nearest" });
+    last.current = place;
+  }, [place]);
   return <div className="providers" role="radiogroup" aria-label="Provider">
     {shown.map(({ id, label, items }) => <div key={id} role="group" aria-label={label}>
       {!only && <h4>{label}</h4>}
       <div className="provider-grid">
         {items.map((preset) => <label key={preset.id} onClick={(event) => { if (event.detail > 0) press?.(preset.id); }}>
-          <input type="radio" name={name} value={preset.id} checked={preset.id === value} onChange={() => pick(preset.id)} />
+          <input type="radio" name={name} value={preset.id} checked={preset.id === value} onChange={() => pick(preset.id)}
+            onKeyDown={(event) => { if (children && event.key === "Enter") event.preventDefault(); /* choosing is not saving */ }} />
           <Logo id={preset.id} name={preset.name} {...(preset.id === "custom" && { icon: Server })} />
           <span>{preset.name}{preset.id === mine[0] && <small>Default</small>}</span>
         </label>)}
