@@ -49,7 +49,7 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
   const here = () => state.meeting ? { in_meeting: true, meeting_id: state.meeting } : { in_meeting: false };
   const task = ({ task_id: id }: Args) => state.tasks.find((item) => item.task_id === id)!;
   const news = (item: (typeof state.tasks)[number]) => ({ task_id: item.task_id, status: item.status, messages: item.messages.splice(0) });
-  const tools: Record<string, { input?: string[]; run: (args: Args) => Promise<object> | object }> = {
+  const tools: Record<string, { input?: string[]; run: (args: Args, gone: () => boolean) => Promise<object> | object }> = {
     join_meeting: { input: ["meeting_url"], run: () => { state.meeting = "m1"; return { ...here(), status: "joining" }; } },
     leave_meeting: { run: async () => {
       Object.assign(state, { meeting: undefined, left: true });
@@ -61,8 +61,9 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
       return { captions: state.captions, status: "failed", reason: "timeout_exceeded_waiting_room" };
     } },
     get_decisions: { run: () => ({ decisions: [{ text: "Ship on Friday" }] }) },
-    wait_for_question: { input: ["seconds"], run: async ({ seconds }) => {
+    wait_for_question: { input: ["seconds"], run: async ({ seconds }, gone) => {
       for (let wait = 0; seconds && wait < 10 && !state.question && !state.messages.length; wait++) await new Promise((resolve) => setTimeout(resolve, 10));
+      if (gone()) return {}; // As in OpenMeet, a caller that hung up takes nothing with it.
       return { question: null, ...here(), recent_captions: state.captions, ...state.question, messages: state.messages.splice(0), task_news: state.taskNews.splice(0) };
     } },
     request_to_speak: { input: ["text", "question_id", "request_id", ...(current ? ["private"] : [])], run: (args) => {
@@ -102,7 +103,7 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
     }
     if (method !== "tools/call") return response.writeHead(202).end();
     try {
-      answer({ content: [{ type: "text", text: JSON.stringify(await tools[params!.name]!.run(params!.arguments)) }] });
+      answer({ content: [{ type: "text", text: JSON.stringify(await tools[params!.name]!.run(params!.arguments, () => response.destroyed)) }] });
     } catch (error) {
       answer({ content: [{ type: "text", text: (error as Error).message }], isError: true });
     }
