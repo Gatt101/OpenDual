@@ -58,6 +58,8 @@ export class RunGuards {
   private refusing = false;
   private progressed = false;
   private readonly calls = new Map<string, Repeats>();
+  /** Calls that reach other people and ended without a clear answer. Each may have gone through, so none is made again in this run. */
+  readonly unclear = new Set<string>();
   private readonly deadlineAt: number;
   private readonly limits: Limits;
   private readonly now: () => number;
@@ -90,7 +92,7 @@ export class RunGuards {
     for (const [known, seen] of this.calls) if (seen.forgets && this.made - seen.at > REPEAT_WINDOW) this.calls.delete(known);
     const seen = this.calls.get(key) ?? { count: 0, total: 0, at: 0, forgets };
     this.calls.set(key, { ...seen, forgets, count: seen.count + 1, total: seen.total + 1, at: this.made });
-    const over = seen.count >= this.limits.maxRepeatCalls || seen.total >= this.limits.maxRepeatCalls * POLLING_FACTOR;
+    const over = this.unclear.has(key) || seen.count >= this.limits.maxRepeatCalls || seen.total >= this.limits.maxRepeatCalls * POLLING_FACTOR;
     if (over) {
       this.refused += 1;
       this.refusing = true;

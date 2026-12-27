@@ -4,7 +4,7 @@ import { gate, DEFAULT_POLICY, type Approver, type Policy } from "./policy.ts";
 import { historyChars } from "./attachments.ts";
 import { callKey, pause, ProviderBreaker, RunGuards, untilAborted, whenAborted } from "./guards.ts";
 import type { CallRecord, ReplyChecker } from "./reply-checks.ts";
-import { toolSpec, type Tool } from "./tools.ts";
+import { toolSpec, ToolFailed, type Tool } from "./tools.ts";
 
 const ACTION_CLASSES = new Set<unknown>(["read", "write", "external", "commitment"]);
 import {
@@ -103,7 +103,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   /** The reply a check held back, the note about it, and how many messages the run had added by then. */
   let held: { reply: MessageParam; note: MessageParam; at: number } | undefined;
 
-  const before = new Map<string, { input: unknown; entry: CallRecord }>();
+  const before = new Map<string, { input: unknown; entry: CallRecord; key?: string }>();
   for (const event of options.resumed ?? []) {
     if (event.type === "model.response") {
       guards.steps += 1;
@@ -119,9 +119,14 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       call.entry.changes = event.actionClass !== "read";
       const outward = event.actionClass === "external" || event.actionClass === "commitment";
       if (outward && !tools.get(event.tool)?.repeatable) guards.repeated(callKey(event.tool, call.input), false);
+      if (reachesOut(tools.get(event.tool), event.actionClass)) {
+        call.key = callKey(event.tool, call.input);
+        guards.unclear.add(call.key); // until its result says otherwise
+      }
     } else if (event.type === "tool.result") {
       const call = before.get(event.callId);
       if (call) call.entry.ok = !event.isError;
+      if (call?.key && !event.isError) guards.unclear.delete(call.key);
     }
   }
 
@@ -386,7 +391,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const key = callKey(call.name, call.input);
       const reads = actionClass === "read" || tool.repeatable === true;
       if (guards.repeated(key, reads || actionClass === "write")) {
-        done(call, index, "Not run: this exact call was already made several times. Use what it returned, or go about it another way.", true, started);
+        done(call, index, guards.unclear.has(key) ? HELD_BACK
+          : "Not run: this exact call was already made several times. Use what it returned, or go about it another way.", true, started);
         continue;
       }
       const careful = outsideSeen && options.outsideText?.asks(tool.name, parsed.data);
@@ -413,10 +419,12 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         }
       }
       entry.changes = actionClass !== "read";
-      const running = execute(tool, parsed.data).then(({ content, isError }) => {
+      const running = execute(tool, parsed.data).then(({ content, isError, unclear }) => {
         entry.ok = !isError;
         if (reads && !isError) guards.answered(key, content, tool.advances);
-        done(call, index, content, isError, started);
+        const mayHaveGone = unclear && reachesOut(tool, actionClass);
+        if (mayHaveGone) guards.unclear.add(key);
+        done(call, index, mayHaveGone && content !== INTERRUPTED_CALL ? `${content}\n${MAY_HAVE_GONE}` : content, isError, started);
       });
       pending.push(running);
       if (alone) await running;
@@ -428,7 +436,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     return { results, tripped: guards.stuck() ?? tripped };
   }
 
-  async function execute(tool: Tool, input: unknown): Promise<{ content: string; isError: boolean }> {
+  async function execute(tool: Tool, input: unknown): Promise<{ content: string; isError: boolean; unclear?: boolean }> {
     const timeoutMs = tool.timeoutMs ?? limits.toolTimeoutMs;
     const timeout = AbortSignal.timeout(timeoutMs);
     const toolSignal = AbortSignal.any([signal, timeout]);
@@ -441,9 +449,11 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       }), aborted]);
       return { content, isError: false };
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) return { content: `Timed out after ${timeoutMs} ms.`, isError: true };
-      if (signal.aborted) return { content: INTERRUPTED_CALL, isError: true };
-      return { content: `Error: ${error instanceof Error ? error.message : String(error)}`, isError: true };
+      if (timeout.aborted && !signal.aborted) return { content: `Timed out after ${timeoutMs} ms.`, isError: true, unclear: true };
+      if (signal.aborted) return { content: INTERRUPTED_CALL, isError: true, unclear: true };
+      const reason = error instanceof Error ? error.message : String(error);
+      // A service can also pass on that something behind it never answered.
+      return { content: `Error: ${reason}`, isError: true, unclear: !(error instanceof ToolFailed) || NO_ANSWER.test(reason) };
     }
   }
 }
@@ -451,6 +461,15 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
 /** The result of a call that was under way when the run stopped. The model must not take it for a plain failure. */
 export const INTERRUPTED_CALL = "Interrupted: OpenDual stopped before this tool reported a result. It may or may not have run. "
   + "Check whether it took effect before doing it again.";
+
+/** Whether a call reaches other people or services, so making it twice shows. Not when the owner answers for each one. */
+const reachesOut = (tool: Tool | undefined, actionClass: string) => (actionClass === "external" || actionClass === "commitment")
+  && !tool?.repeatable && !tool?.looksUp && tool?.alwaysAsk !== "owner";
+
+const NO_ANSWER = /time[ds]?[ -]?out|ECONNRESET|socket hang up|fetch failed|connection (?:reset|closed)|\b50[0234]\b/i;
+const MAY_HAVE_GONE = "It may or may not have gone through. Check whether it did before you say so or do anything like it again.";
+const HELD_BACK = "Not run: this exact call was already made and ended without a clear answer, so it may have gone through. Check whether it did. "
+  + "If it did not, or you cannot tell, say so to the owner, who can ask you to try again. Do not make it again in other words.";
 
 const WRAP_UP_TOKENS = 16_000;
 

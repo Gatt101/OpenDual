@@ -4,7 +4,7 @@ import { runAgent, type RunOptions } from "../src/loop.ts";
 import { ProviderBreaker } from "../src/guards.ts";
 import { DEFAULT_POLICY } from "../src/policy.ts";
 import { replyChecker } from "../src/reply-checks.ts";
-import { defineTool } from "../src/tools.ts";
+import { defineTool, ToolFailed } from "../src/tools.ts";
 import type { MessageParam, RunEvent } from "../src/types.ts";
 import { call, say, scriptedProvider, type ScriptedTurn } from "../src/providers/scripted.ts";
 
@@ -600,5 +600,54 @@ describe("the order of calls in one turn", () => {
     expect(result.outcome).toBe("stopped");
     expect(log).not.toContain("b+");
     expect(JSON.stringify(result.added[1])).toContain("Not run: the run was stopped");
+  });
+});
+
+describe("a send that ended without a clear answer", () => {
+  const policy = { ...DEFAULT_POLICY, autoApprove: true };
+  const sender = (fail: () => Promise<string> | string, extra: object = {}) => {
+    const sent: string[] = [];
+    const tool = defineTool({ name: "send", description: "Send", actionClass: "external", timeoutMs: 20, input: z.object({ to: z.string() }), ...extra,
+      run: ({ to }) => { sent.push(to); return fail(); } });
+    return { sent, tool };
+  };
+  const to = (name: string) => call({ name: "send", input: { to: name } });
+  const never = () => new Promise<string>(() => {});
+
+  it.each([["times out", never], ["loses its connection", () => { throw new TypeError("fetch failed"); }],
+    ["reports a time-out of its own", () => { throw new ToolFailed("GMAIL_SEND failed: upstream request timed out"); }],
+    ["reports a lost connection behind it", () => { throw new ToolFailed("GMAIL_SEND failed: read ECONNRESET"); }], ["reports a bad gateway", () => { throw new ToolFailed("GMAIL_SEND failed: 502 Bad Gateway"); }]] as const)("is not made again when it %s", async (_how, fail) => {
+    const { sent, tool } = sender(fail);
+    const { result } = await run([to("asha"), to("asha"), to("ravi"), to("asha"), say("I could not tell whether it went out.")], { tools: [tool], policy });
+    expect(sent).toEqual(["asha", "ravi"]);
+    expect(result.outcome).toBe("done");
+    const results = JSON.stringify(result.added);
+    expect(results).toContain("It may or may not have gone through");
+    expect(results).toContain("Not run: this exact call was already made");
+  });
+
+  it("holds back the second of two in the same turn", async () => {
+    const { sent, tool } = sender(never);
+    const twice = { name: "send", input: { to: "asha" } };
+    await run([call(twice, twice), say("ok")], { tools: [tool], policy });
+    expect(sent).toEqual(["asha"]);
+  });
+
+  it("may be tried again when the service said it failed, or when nothing is sent", async () => {
+    for (const [fail, extra] of [[() => { throw new ToolFailed("rate limited"); }, {}], [never, { looksUp: true }], [never, { actionClass: "read" }], [never, { repeatable: true }],
+      [never, { alwaysAsk: "owner" }]] as const) {
+      const { sent, tool } = sender(fail, extra);
+      await run([to("asha"), to("asha"), say("ok")], { tools: [tool], policy, approver: async () => true });
+      expect(sent).toEqual(["asha", "asha"]);
+    }
+  });
+
+  it("is still held back after a restart, whether it was cut off or had failed", async () => {
+    const { sent, tool } = sender(never);
+    const first = await run([to("asha"), say("x")], { tools: [tool], policy });
+    for (const resumed of [first.events, first.events.filter(({ type }) => type !== "tool.result")]) {
+      await run([to("asha"), say("ok")], { tools: [tool], policy, resumed });
+    }
+    expect(sent).toEqual(["asha"]);
   });
 });

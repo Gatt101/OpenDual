@@ -34,6 +34,12 @@ export interface Tool<I = unknown> {
   run(input: I, context: ToolContext): Promise<string> | string;
 }
 
+/**
+ * The service itself said the call failed, or it was never sent, so the same call may be tried again. After any other
+ * error a call that reaches other people may have gone through, and the loop does not repeat it.
+ */
+export class ToolFailed extends Error {}
+
 /** Keeps the input type tied to the schema. */
 export function defineTool<S extends z.ZodType>(tool: Omit<Tool<z.infer<S>>, "input"> & { input: S }): Tool {
   return tool as unknown as Tool;

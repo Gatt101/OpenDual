@@ -2,7 +2,7 @@
 // ponytail: only the client side of tools. Resources, prompts, sampling and server-sent GET streams are not used.
 import { spawn } from "node:child_process";
 import type { ActionClass } from "@opendual/core/types";
-import { defineTool, type Tool } from "@opendual/core/tools";
+import { defineTool, ToolFailed, type Tool } from "@opendual/core/tools";
 import { z } from "zod";
 import { childEnv, killTree } from "./shell.ts";
 
@@ -160,7 +160,7 @@ export function httpTransport(server: HttpServer): McpTransport {
         session = response.headers.get("mcp-session-id") ?? session;
         if (!response.ok) {
           await response.body?.cancel();
-          throw new Error(`The MCP server answered HTTP ${response.status}.`);
+          throw new (response.status < 500 && response.status !== 408 ? ToolFailed : Error)(`The MCP server answered HTTP ${response.status}.`);
         }
         const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
         if (type === "text/event-stream") await readEvents(response, transport.receive);
@@ -313,7 +313,7 @@ export class McpClient {
     const parts = result.content.map((block) => block.type === "text" ? block.text ?? "" : `[${block.type} content not shown]`);
     if (!parts.length && result.structuredContent !== undefined) parts.push(JSON.stringify(result.structuredContent));
     const text = parts.join("\n") || "(no content)";
-    if (result.isError) throw new Error(text);
+    if (result.isError) throw new ToolFailed(text);
     return text;
   }
 

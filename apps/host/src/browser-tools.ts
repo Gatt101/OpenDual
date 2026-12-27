@@ -264,7 +264,7 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
       })(context),
     }),
     defineTool({
-      name: "browser_file", actionClass: "external", description: "Read a file your browser downloaded: text, PDF, Word, Excel or PowerPoint. A long file comes in parts: use fromLine for the next one.",
+      name: "browser_file", actionClass: "external", looksUp: true, description: "Read a file your browser downloaded: text, PDF, Word, Excel or PowerPoint. A long file comes in parts: use fromLine for the next one.",
       input: z.strictObject({ name: z.string().min(1).max(200).describe("The file's name, as the page result gave it"), fromLine: z.int().min(1).optional() }),
       run: async ({ name, fromLine = 1 }, { signal, runId }) => {
         const folder = browsers.filesFolder(botOf(runId));
