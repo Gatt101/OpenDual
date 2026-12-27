@@ -1,6 +1,6 @@
 name: Release
 
-# A pushed v* tag builds the Windows installer into a draft release. An owner reviews the draft and publishes it.
+# A pushed v* tag builds the Windows installer and the Android app into a draft release. An owner reviews the draft and publishes it.
 on:
   push:
     tags: ['v*']
@@ -28,10 +28,17 @@ jobs:
         run: |
           $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
           if ($env:TAG -ne "v$version") { throw "Tag $env:TAG does not match apps/desktop/package.json version $version." }
+          $phone = (Get-Content apps/mobile/app.json -Raw | ConvertFrom-Json).expo.version
+          if ($phone -ne $version) { throw "apps/mobile/app.json has version $phone, not $version. Raise its versionCode too." }
           if (-not (Test-Path "docs/releases/$env:TAG.md")) { throw "Write docs/releases/$env:TAG.md first." }
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+
+  android-app:
+    needs: verify
+    uses: ./.github/workflows/android.yml
+    secrets: inherit # without this, the job that signs gets no key
 
   windows:
     needs: verify
@@ -76,3 +83,28 @@ jobs:
           # A tag such as v0.2.0-beta.1 is a beta, which never becomes the latest release or the servers' "latest" image.
           $beta = @(if ($env:TAG -like "*-*") { "--prerelease" })
           gh release create $env:TAG @beta --draft --verify-tag --title "OpenDual $env:TAG" --notes-file notes.md $installer.FullName "$($installer.FullName).sha256"
+
+  # After the installer, which makes the draft. If the phone app fails, the draft still has the installer.
+  android:
+    needs: [windows, android-app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: opendual-android
+      - name: Add the app to the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          app="OpenDual-${TAG#v}-android.apk"
+          mv OpenDual.apk "$app"
+          sha256sum "$app" > "$app.sha256"
+          gh release view "$TAG" --json body --jq .body > notes.md
+          printf '\n**SHA-256** `%s`: `%s`\n' "$app" "$(cut -d' ' -f1 "$app.sha256")" >> notes.md
+          gh release upload "$TAG" "$app" "$app.sha256" --clobber
+          gh release edit "$TAG" --notes-file notes.md
