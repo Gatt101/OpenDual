@@ -435,16 +435,48 @@ describe("long tasks", () => {
       expect(result.added).toHaveLength(1);
     });
 
+    it("asks for full answers again once the conversation is shorter", async () => {
+      const both: ScriptedTurn = { error: "400: maximum context length is 128000 tokens. You requested 194000 (130000 in the messages, 64000 in the completion).", transient: false };
+      const { result, provider } = await run([both, both, both, say("ok")], { history: async ({ maxChars }) => maxChars ? user : long });
+      expect(result.outcome).toBe("done");
+      expect(provider.requests.map(({ maxTokens }) => maxTokens)).toEqual([64_000, 16_000, 4_000, 64_000]);
+    });
+
+    it("tries again right after an outage too", async () => {
+      let time = 0;
+      const breaker = new ProviderBreaker(1, 1_000, () => time);
+      breaker.failure();
+      time = 2_000;
+      const { result } = await run([tooLong, say("ok")], { breaker, history: async ({ maxChars }) => maxChars ? user : long });
+      expect(result.outcome).toBe("done");
+    });
+
+    it("clears a half-shown reply before it starts again", async () => {
+      const inner = scriptedProvider([say("ok")]);
+      let first = true;
+      const { result, events } = await run([], { onText: () => {}, history: async ({ maxChars }) => maxChars ? user : long, provider: { ...inner, turn: async (request) => {
+        if (!first) return inner.turn(request);
+        first = false;
+        request.onText?.("Half a rep");
+        throw new ProviderError("Reached context length", false);
+      } } });
+      expect(result.text).toBe("ok");
+      expect(events.filter(({ type }) => type === "run.started")).toHaveLength(2);
+    });
+
     it("tells that error from others", () => {
       for (const message of [
         "413: Request too large", "400: This model's maximum context length is 8192 tokens.", "Your input exceeds the context window of this model. (context_length_exceeded)",
         "400: the request exceeds the available context size, try increasing it", "400: The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).",
         "400: Prompt contains 40000 tokens, too large for model with 32768 maximum context length", "400: Input is too long for requested model.",
         "400: This model's maximum prompt length is 131072 but the request contains 200000 tokens.", "400: Please reduce the length of the messages or completion.",
+        "400: Invalid request: Your request exceeded model token limit: 131072", "400: Prompt exceeds max length", "400: Range of input length should be [1, 98304]",
+        "400: prompt token count of 70000 exceeds the limit of 64000", "422: `inputs` tokens + `max_new_tokens` must be <= 4096. Given: 5000",
       ]) expect(isTooLong(new ProviderError(message, false)), message).toBe(true);
       for (const message of [
         "401: invalid key", "503: overloaded", "429: This request would exceed your rate limit of 30,000 input tokens per minute",
         "400: messages.0: image exceeds 5 MB maximum", "400: tools.3.name: String too long",
+        "504: The request took too long to process", "400: Invalid 'input[2].call_id': string too long. Expected a string with maximum length 64",
       ]) expect(isTooLong(new Error(message)), message).toBe(false);
     });
   });

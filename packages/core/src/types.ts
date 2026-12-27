@@ -42,8 +42,9 @@ export class ProviderError extends Error {
 
 /** How servers word it when a request is longer than the model can take in. There is no shared error code. */
 const TOO_LONG = new RegExp([
-  "^413\\b", "context.?(?:length|window|size|limit)", "(?:prompt|input|request)\\b.{0,40}\\btoo (?:long|large)",
-  "maximum (?:prompt|input) length", "exceeds the maximum number of tokens", "reduce the length",
+  "^413\\b", "context.?(?:length|window|size|limit)", "(?:prompt|input|request)(?: is| was)? too (?:long|large)",
+  "maximum (?:prompt|input) length", "exceeds the maximum number of tokens", "reduce the length", "exceeded model token limit",
+  "prompt exceeds max", "input length should be", "prompt token count of .{1,20} exceeds", "max_new_tokens\\W+must be",
 ].join("|"), "i");
 
 /** Whether the model refused a request for its length, so a shorter one can work. */

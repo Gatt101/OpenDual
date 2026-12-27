@@ -214,3 +214,37 @@ it("shortens a chat that was already summarized in the background", async () => 
   expect(await app.history("b")).toContain("Sent rows 1 to 3.");
   expect(app.store.memory.latestCompaction("b")).toMatchObject({ throughRunId: "a", summary: "Sent rows 1 to 3." });
 });
+
+it("cuts results short before it leaves out a chat it cannot summarize", async () => {
+  const app = await setup();
+  app.begin("a", "Read my mail");
+  app.work("a", 1);
+  app.save("a", "finished");
+  const model = smallModel(60_000, undefined, false);
+  expect(await send(app, "b", "hello?", model.provider)).toMatchObject({ outcome: "done" });
+  const seen = JSON.stringify(model.taken[0]!.messages);
+  expect(seen).toContain("Read my mail");
+  expect(seen).not.toContain("left out");
+});
+
+it("never cuts the record of what a continued task has done", async () => {
+  const app = await setup();
+  app.begin("a", "Email every row");
+  app.work("a", 1);
+  const last = app.store.historyRows("a").at(-1)!.id;
+  app.store.memory.saveRunSummary("a", last, Array.from({ length: 1_200 }, (_, n) => `Sent row ${n}, it went through.`).join("\n"));
+  app.save("a", "finished");
+  const model = smallModel(30_000, undefined, false);
+  expect(await send(app, "b", CONTINUE_TEXT, model.provider)).toMatchObject({ outcome: "provider_error" });
+  expect(model.taken).toHaveLength(0);
+});
+
+it("summarizes in words when the provider's own way is refused for its length", async () => {
+  const app = await setup();
+  app.begin("a", "Read my mail");
+  app.work("a", 1);
+  app.save("a", "finished");
+  const model = smallModel(30_000);
+  await send(app, "b", "hello?", { ...model.provider, compact: async () => { throw new ProviderError("413: Request too large", false); } });
+  expect(JSON.stringify(model.taken[0]!.messages)).toContain(`Summary ${model.summaries.length}.`);
+});

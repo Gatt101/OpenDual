@@ -212,6 +212,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const prepared = await prepare(Math.ceil(size / 2));
       if (historyChars(prepared) > size * 0.9) return false;
       adopt(prepared);
+      answerTokens = limits.maxTokensPerTurn;
       return true;
     };
     const used = (message: Message) => {
@@ -295,13 +296,14 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       } catch (error) {
         const aborted = interrupted();
         if (aborted) return aborted;
-        const shorter = shorterAnswer(error, answerTokens);
-        if (shorter) {
-          answerTokens = shorter;
-          continue;
-        }
         if (isTooLong(error)) {
-          if (await shorten()) continue;
+          breaker.success(); // The model is up: it read the request and turned it down.
+          const shorter = shorterAnswer(error, answerTokens);
+          if (shorter) answerTokens = shorter;
+          if (shorter || await shorten()) {
+            if (streamedText) emit({ type: "run.started", provider: options.provider.id });
+            continue;
+          }
           const stopped = interrupted();
           if (stopped) return stopped;
         } else if (!(error instanceof ProviderError && !error.transient)) {
