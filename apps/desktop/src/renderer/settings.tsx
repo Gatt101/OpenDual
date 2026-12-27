@@ -308,8 +308,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     }
     // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
     const model = preset.provider === "codex" ? "default" : "";
-    const address = id === "custom" ? settings.baseUrl : preset.baseUrl;
-    setSettings({ ...rest, provider: preset.provider, model, ...(address && { baseUrl: address }) });
+    setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl && { baseUrl: preset.baseUrl }) });
   }
 
   /** Bumped when the tested choice changes, so a late result is ignored. */
@@ -511,6 +510,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
               {(custom || presetOf(settings).id === "custom") && <div className="settings-grid"><label>Server URL
                 <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
                   onChange={(event) => {
+                    setCustom(true); // an address that is empty, or a known provider's, is still being typed here
                     setKey("");
                     const { baseUrl: _, ...rest } = settings;
                     setSettings(event.target.value ? { ...rest, baseUrl: event.target.value } : rest);
