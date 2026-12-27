@@ -447,6 +447,7 @@ export function attendMeetings({ store, servers, now, redact }: MeetingOptions) 
     if (!own) return;
     await pause(SLOW_MS);
     if (stopping.signal.aborted || store.getRun(own.id)?.status === "finished") return;
+    if (store.watches.get(stateOf(server))?.meetingId !== meetingId) return; // It would be listed in the meeting going on now.
     const line = (taskOf(own.id) ?? "Background work").split("\n")[0]!;
     const title = line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
     await report(server, saveJob(server, { id: own.id, meetingId, title, runId: own.id, aloud }));
@@ -492,10 +493,12 @@ export function attendMeetings({ store, servers, now, redact }: MeetingOptions) 
   async function listen(server: LoadedServer): Promise<void> {
     let retry = RETRY_MS;
     let handled: string | undefined;
+    let seconds = 0; // The first answer comes at once, so work a restart cut off is reported while its meeting is still on.
     while (!stopping.signal.aborted) {
       try {
         const before = store.watches.get(stateOf(server));
-        const heard = heardSchema.parse(await call(server, "wait_for_question", { seconds: WAIT_SECONDS }));
+        const heard = heardSchema.parse(await call(server, "wait_for_question", { seconds }));
+        seconds = WAIT_SECONDS;
         retry = RETRY_MS;
         // Gone since the wait began, unless joining another meeting already closed it.
         if (before && before.meetingId !== heard.meeting_id && store.watches.get(stateOf(server))?.meetingId === before.meetingId) await wrapUp(server, before);
@@ -505,13 +508,15 @@ export function attendMeetings({ store, servers, now, redact }: MeetingOptions) 
         }
         const meeting = enter(server, heard.meeting_id);
         // Only in the meeting it came from: OpenMeet lists work it does not know yet under the call going on now.
-        for (const job of jobsOf(server)) if (job.meetingId === heard.meeting_id && !job.taskId && !reported.has(job.id)) track(report(server, job));
+        const again = jobsOf(server).filter((job) => job.meetingId === heard.meeting_id && !job.taskId && !reported.has(job.id)).map((job) => report(server, job));
+        again.forEach(track);
         if (heard.question_id !== undefined && heard.question_id !== handled) {
           handled = heard.question_id;
           await respond(server, meeting, questionRequest(heard, meeting.brief), heard.question_id);
         } else if (heard.question_id !== undefined) {
           await pause(IDLE_MS); // OpenMeet turned the answer down, and lets go of the question by itself.
         }
+        await Promise.allSettled(again); // What people asked for comes only once, and needs the task ID to find its job.
         for (const news of heard.task_news) hearAbout(server, news);
         for (const text of heard.messages) await respond(server, meeting, messageRequest(text));
       } catch (error) {
