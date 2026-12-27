@@ -46,13 +46,13 @@
 
 ### Download for Windows
 
-Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and run it. There is no account to create. On first run, OpenDual asks for your name, helps you connect a model and lets you choose a project folder, then suggests a first task. You won't need a terminal. [Install OpenDual on Windows](docs/install.md) covers updates, uninstalling, where your data lives and how to report a problem. The [guide](docs/guide.md) covers each feature; your Dual reads the same text when you ask it how to do something. The first beta installer is not published yet. Until it is, run OpenDual from source.
+Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and run it. There is no account to create. On first run, OpenDual asks for your name, helps you connect a model and lets you choose a project folder, then suggests a first task. You won't need a terminal. [Install OpenDual on Windows](docs/install.md) covers updates, uninstalling, where your data lives and how to report a problem. The [guide](docs/guide.md) covers each feature; your Dual reads the same text when you ask it how to do something. OpenDual is in beta: pick the newest version on that page, and read its notes for what works and what it does without asking.
 
 On a Mac there is no download yet. You can build the app yourself; it is not signed by an Apple developer. See [On a Mac](docs/install.md#on-a-mac).
 
 ### Install on a server
 
-Run OpenDual on your own server, so automations keep running when your computer is off. With Docker, start it from two files (the image is not published yet, so for now you build it from this repository), then add the server in the desktop app and set it up there, or use it in your browser with the same screens. See [Run OpenDual on a server with Docker](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
+Run OpenDual on your own server, so automations keep running when your computer is off. With Docker, start it from two files, then add the server in the desktop app and set it up there, or use it in your browser with the same screens. See [Run OpenDual on a server with Docker](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
 
 ### From source
 
