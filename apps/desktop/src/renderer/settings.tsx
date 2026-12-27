@@ -160,6 +160,10 @@ function AppearanceSection({ api }: { api: DesktopApi }) {
   </>);
 }
 
+/** What Save sends. About you saves only the owner, so a provider that was just being looked at does not become the default. */
+export const toSave = (tab: SettingsTab, settings: Settings, saved: Settings | undefined): Settings =>
+  tab === "you" && saved ? { ...saved, owner: settings.owner } : settings;
+
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -333,30 +337,31 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     }
     setBusy(true);
     setFeedback(undefined);
+    const keep = (next: Settings) => {
+      setSaved(next);
+      setSettings((current) => tab === "you" && current ? { ...current, owner: next.owner, ownerNotesShared: next.ownerNotesShared } : next);
+    };
     try {
       // A key pasted but not saved yet belongs to the chosen provider. It goes first, and the settings follow only if that works.
-      const withKey = Boolean(key.trim()) && provider !== "codex" && !unaddressed;
+      const withKey = tab === "model" && Boolean(key.trim()) && provider !== "codex" && !unaddressed;
       if (withKey) {
         setCredential(await api.saveKey(provider, key.trim(), settings.baseUrl));
         tests.current += 1;
         setCheck(undefined);
         setKey("");
       }
-      const { fastModel: input, embeddings: memory, owner: you, ...rest } = settings;
+      const { fastModel: input, embeddings: memory, owner: you, ...rest } = toSave(tab, settings, saved);
       const owner = you?.name.trim() ? { ...you, name: you.name.trim() } : undefined;
       const fastModel = input?.trim();
       // An empty embeddings model turns search by meaning off.
       const embeddings = memory?.model.trim() ? { ...memory, model: memory.model.trim() } : undefined;
       const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
-      setSettings(next);
-      setSaved(next);
+      keep(next);
       // Notes written before the app could edit them reach every counterpart only once saved here, from this section.
       if (notes && (notes.text !== notes.saved || (tab === "you" && !next.ownerNotesShared && notes.text.trim()))) {
         const text = await api.saveOwnerProfile(notes.text);
         setNotes({ text, saved: text });
-        const shared = { ...next, ownerNotesShared: true };
-        setSettings(shared);
-        setSaved(shared);
+        keep({ ...next, ownerNotesShared: true });
       }
       setFeedback({ text: withKey ? "Settings and API key saved. OpenDual restarted." : "Settings saved." });
     } catch (error) {
