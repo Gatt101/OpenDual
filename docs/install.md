@@ -8,7 +8,7 @@ On a Mac there is no download yet: see [On a Mac](#on-a-mac).
 
 1. Download `OpenDual-Setup-<version>-x64.exe` from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases). Each release lists the file's SHA-256 checksum, so you can check the download wasn't corrupted. The checksum isn't proof of who built the file; a code signature will be, once the installer is signed.
 2. Run it. It installs for your Windows account only, so it needs no administrator rights. You can choose the folder.
-3. If Windows SmartScreen says it protected your PC, the installer isn't code-signed yet. Choose **More info**, check that the publisher and file name match the release, then choose **Run anyway**. The [code signing policy](code-signing-policy.md) says how releases are built and approved.
+3. If Windows SmartScreen says it protected your PC, the installer isn't code-signed yet. It shows "Unknown publisher". Choose **More info**, check that the file name matches the release, then choose **Run anyway**. The [code signing policy](code-signing-policy.md) says how releases are built and approved.
 4. Open **OpenDual** from the Start menu.
 
 ## First run
