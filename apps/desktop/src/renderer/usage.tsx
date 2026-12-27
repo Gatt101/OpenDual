@@ -9,33 +9,57 @@ import { Logo } from "./logo.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
 import { costText } from "./spending.tsx";
 
+/** How much of each limit is left, as bars that run down. */
+function Limits({ usage, now }: { usage: ServiceUsage; now: number }) {
+  return <div className="usage-limits">{usage.limits.map((limit, index) => {
+    const name = limitName(limit.minutes);
+    const left = 100 - Math.round(limit.usedPercent);
+    return <div className="usage-limit" key={index}>
+      <p><span>{name}</span><span>{left}% left</span></p>
+      <div className={`usage-bar ${left <= 20 ? "usage-bar-low" : ""}`} role="meter" aria-label={`${name}, ${usage.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={left} aria-valuetext={`${left}% left`}><span style={{ width: `${left}%` }} /></div>
+      {limit.resetsAt !== null && <small>{resetText(limit.resetsAt, now)}</small>}
+    </div>;
+  })}</div>;
+}
+
 /** One service: its limits as bars, its credits, and what OpenDual used of it. */
 export function UsageCard({ usage, now }: { usage: ServiceUsage; now: number }) {
   return <article className="usage-card">
     <div className="usage-head"><Logo id={usage.id} name={usage.name} /><strong>{usage.name}</strong></div>
-    {usage.limits.map((limit, index) => {
-      const name = limitName(limit.minutes);
-      return <div className="usage-limit" key={index}>
-        <p><span>{name}</span><span>{Math.round(limit.usedPercent)}% used</span></p>
-        <meter min={0} max={100} high={80} value={limit.usedPercent} aria-label={name} />
-        {limit.resetsAt !== null && <small>{resetText(limit.resetsAt, now)}</small>}
-      </div>;
-    })}
+    {usage.limits.length > 0 && <Limits usage={usage} now={now} />}
     {usage.amounts.length > 0 && <dl className="usage-amounts">{usage.amounts.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
     {usage.note && <p className="settings-note">{usage.note}</p>}
     <p className="settings-note">OpenDual: {tokensText(usage.tokens)}</p>
   </article>;
 }
 
-/** A button beside the message box that opens what is left of the service this chat uses. */
-export function UsageNow({ usage, cost, open }: { usage: ServiceUsage; cost?: string; open: () => void }) {
+/** One service in the list the button opens: bars for a plan, else its credits or what was used today. */
+function UsageItem({ usage, cost, here }: { usage: ServiceUsage; cost?: string; here?: boolean }) {
+  const now = Date.now();
+  return <li>
+    <div className="usage-head"><Logo id={usage.id} name={usage.name} /><strong>{usage.name}</strong>{here && <small>This chat</small>}</div>
+    {usage.limits.length ? <Limits usage={usage} now={now} />
+      : <dl className="usage-amounts">{usageRows(usage, now, cost).map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+  </li>;
+}
+
+/**
+ * A button beside the message box that opens what is left: first of the service this chat uses, then of every other one.
+ * `others` is undefined until they are read, which `load` does each time it opens.
+ */
+export function UsageNow({ usage, cost, others, problem, load, open }: {
+  usage: ServiceUsage; cost?: string; others?: ServiceUsage[]; problem?: boolean; load?: () => void; open: () => void;
+}) {
   const id = useId();
   const low = usageLow(usage);
   return <>
     <button type="button" className={`icon-button composer-usage ${low ? "composer-usage-low" : ""}`} popoverTarget={id} title="Usage" aria-label={low ? "Usage, running low" : "Usage"}><Gauge aria-hidden="true" /></button>
-    <div id={id} popover="auto" className="usage-popover" role="group" aria-label={`${usage.name} usage`}>
-      <strong>{usage.name}</strong>
-      <dl className="usage-amounts">{usageRows(usage, Date.now(), cost).map(({ label, value, note }, index) => <div key={index}><dt>{label}{note && <small>{note}</small>}</dt><dd>{value}</dd></div>)}</dl>
+    <div id={id} popover="auto" className="usage-popover" role="group" aria-label="Usage" onToggle={(event) => { if (event.newState === "open") load?.(); }}>
+      <ul>
+        <UsageItem usage={usage} {...(cost && { cost })} here />
+        {others?.filter(({ id: other }) => other !== usage.id).map((item) => <UsageItem key={item.id} usage={item} />)}
+      </ul>
+      {!others && (problem ? <p className="settings-note">Could not load your other services.</p> : <SkeletonRows rows={1} compact label="Loading your other services" />)}
       <button type="button" className="link-button" popoverTarget={id} popoverTargetAction="hide" onClick={open}>See all usage</button>
     </div>
   </>;
@@ -45,6 +69,7 @@ const USAGE_MS = 5 * 60_000;
 /** Reads one service's usage when a chat opens, when its work starts or ends, and every few minutes while the window shows. */
 export function ComposerUsage({ api, service, working, open }: { api: DesktopApi; service: string; working: boolean; open: () => void }) {
   const [shown, setShown] = useState<{ usage: ServiceUsage; cost?: string }>();
+  const [all, setAll] = useState<{ others?: ServiceUsage[]; problem?: boolean }>({});
   useEffect(() => {
     let current = true;
     const read = async () => {
@@ -60,7 +85,13 @@ export function ComposerUsage({ api, service, working, open }: { api: DesktopApi
     const timer = setInterval(() => { if (!document.hidden) attempt(); }, USAGE_MS);
     return () => { current = false; clearInterval(timer); };
   }, [api, service, working]);
-  return shown?.usage.id === service ? <UsageNow {...shown} open={open} /> : null;
+  // Asked only when the owner opens it: each service is one more request to someone's server. The last answer shows meanwhile.
+  const load = () => void api.serviceUsage().then((items) => {
+    setAll({ others: items ?? [] });
+    const mine = items?.find(({ id }) => id === service);
+    if (mine) setShown((last) => last?.usage.id === service ? { ...last, usage: keepLimits(last.usage, mine, Date.now()) } : last);
+  }).catch(() => setAll((last) => ({ ...last, problem: true })));
+  return shown?.usage.id === service ? <UsageNow {...shown} {...all} load={load} open={open} /> : null;
 }
 
 /** What is left of every AI service that is set up, read when the page opens and on Refresh. */
