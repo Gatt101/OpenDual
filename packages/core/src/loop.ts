@@ -8,7 +8,7 @@ import { toolSpec, ToolFailed, type Tool } from "./tools.ts";
 
 const ACTION_CLASSES = new Set<unknown>(["read", "write", "external", "commitment"]);
 import {
-  DAILY_LIMIT, DEFAULT_LIMITS, ProviderError, TASK_PAUSED,
+  DAILY_LIMIT, DEFAULT_LIMITS, isTooLong, ProviderError, shorterAnswer, TASK_PAUSED,
   type EventSink, type Limits, type Message, type MessageParam, type Outcome, type Provider, type RunEvent,
   type ToolResultBlock, type ToolUseBlock, type TurnRequest,
 } from "./types.ts";
@@ -21,7 +21,8 @@ export interface RunOptions {
   system: string;
   /**
    * The conversation through the latest user message. A function is called again when the conversation has grown past
-   * `maxHistoryChars`, and must then include every message this run has added (see `onMessage`).
+   * `maxHistoryChars` or the model says it is too long, and must then include every message this run has added (see
+   * `onMessage`).
    */
   history: readonly MessageParam[] | ((request: HistoryRequest) => Promise<readonly MessageParam[]>);
   tools?: readonly Tool[];
@@ -67,6 +68,8 @@ export interface OutsideText {
 /** What a history function gets: the run's prompt and tools, its signal, and `spend` to count model calls it makes. */
 export interface HistoryRequest extends Pick<TurnRequest, "system" | "tools" | "signal"> {
   spend(outputTokens: number): void;
+  /** Set when the model refused the conversation for its length: about how many characters to bring it down to. */
+  maxChars?: number;
 }
 
 export interface RunResult {
@@ -179,6 +182,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     let kept = 0;
     let refreshAt = limits.maxHistoryChars;
     let retries = 0;
+    let answerTokens = limits.maxTokensPerTurn;
     const messages = () => [...(history ?? []), ...(held && held.at >= kept
       ? [...added.slice(kept, held.at), held.reply, held.note, ...added.slice(held.at)] : added.slice(kept))];
     /** Waits before trying the model again. False when nothing is under way yet or the tries are used up. */
@@ -187,6 +191,27 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       if (delay === undefined) return false;
       retries += 1;
       await pause(delay, signal);
+      return true;
+    };
+    // Tokens spent preparing history (compaction) count toward this run's budget.
+    const prepare = async (maxChars?: number) => typeof options.history === "function" ? options.history({
+      system: options.system, tools: specs, signal, spend: (tokens) => { guards.outputTokens += tokens; }, ...(maxChars && { maxChars }),
+    }) : options.history;
+    const adopt = (prepared: readonly MessageParam[]) => {
+      history = prepared;
+      kept = added.length;
+      // Reasoning is only valid after the exact conversation it was written in.
+      if (held?.reply.role === "assistant" && Array.isArray(held.reply.content)) {
+        held.reply = { role: "assistant", content: held.reply.content.filter((block) => block.type !== "thinking" && block.type !== "redacted_thinking") };
+      }
+    };
+    /** Makes a conversation the model has no room for clearly shorter. False when it cannot be. */
+    const shorten = async () => {
+      if (typeof options.history !== "function") return false;
+      const size = historyChars(messages());
+      const prepared = await prepare(Math.ceil(size / 2));
+      if (historyChars(prepared) > size * 0.9) return false;
+      adopt(prepared);
       return true;
     };
     const used = (message: Message) => {
@@ -205,13 +230,11 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       if (options.wrapUp && (added.length || options.resumed)) {
         try {
           // A task taken up again can be over its limit before its first turn. It must still see its own work.
-          if (!history && typeof options.history === "function") {
-            history = await options.history({ system: options.system, tools: specs, signal, spend: (tokens) => { guards.outputTokens += tokens; } });
-          }
+          history ??= await prepare();
           const limit = AbortSignal.any([signal, AbortSignal.timeout(limits.turnTimeoutMs)]);
           const message = await untilAborted(() => options.provider.turn({
             system: options.system, messages: [...messages(), { role: "user", content: stopNote(tripped.guard) }], tools: specs,
-            maxTokens: WRAP_UP_TOKENS, signal: limit, session, onText: options.onText && ((delta) => { if (!signal.aborted) options.onText?.(delta); }),
+            maxTokens: Math.min(WRAP_UP_TOKENS, answerTokens), signal: limit, session, onText: options.onText && ((delta) => { if (!signal.aborted) options.onText?.(delta); }),
           }), limit);
           used(message);
           const text = textOf(message.content);
@@ -239,17 +262,9 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
 
       const size = history ? historyChars(messages()) : Infinity;
       if (typeof options.history === "function" && size >= refreshAt) {
-        // Tokens spent preparing history (compaction) count toward this run's budget.
-        const prepared = await options.history({ system: options.system, tools: specs, signal, spend: (tokens) => { guards.outputTokens += tokens; } });
+        const prepared = await prepare();
         const length = historyChars(prepared);
-        if (!history || length < size) {
-          history = prepared;
-          kept = added.length;
-          // Reasoning is only valid after the exact conversation it was written in.
-          if (held?.reply.role === "assistant" && Array.isArray(held.reply.content)) {
-            held.reply = { role: "assistant", content: held.reply.content.filter((block) => block.type !== "thinking" && block.type !== "redacted_thinking") };
-          }
-        }
+        if (!history || length < size) adopt(prepared);
         // When it could not be made shorter, try again only once there is clearly more to summarize.
         refreshAt = Math.max(limits.maxHistoryChars, Math.min(length, size) * 1.1);
         const cancelled = interrupted();
@@ -267,7 +282,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
           messages: messages(),
           tools: specs,
           // A run that can check in goes a little over instead: a turn cut short could lose the file it was writing.
-          maxTokens: options.wrapUp ? limits.maxTokensPerTurn : Math.min(limits.maxTokensPerTurn, limits.maxOutputTokens - guards.outputTokens),
+          maxTokens: options.wrapUp ? answerTokens : Math.min(answerTokens, limits.maxOutputTokens - guards.outputTokens),
           signal: turn, session,
           onText: options.onText && ((delta) => {
             if (!delta || signal.aborted || guards.deadline()) return;
@@ -280,7 +295,16 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       } catch (error) {
         const aborted = interrupted();
         if (aborted) return aborted;
-        if (!(error instanceof ProviderError && !error.transient)) {
+        const shorter = shorterAnswer(error, answerTokens);
+        if (shorter) {
+          answerTokens = shorter;
+          continue;
+        }
+        if (isTooLong(error)) {
+          if (await shorten()) continue;
+          const stopped = interrupted();
+          if (stopped) return stopped;
+        } else if (!(error instanceof ProviderError && !error.transient)) {
           // Once per run: tries of one task must not shut out the other chats on this provider.
           if (!retries) breaker.failure();
           if (await retry()) {
@@ -290,7 +314,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
           }
         }
         const detail = error instanceof Error ? error.message : String(error);
-        return finish("provider_error", options.redactProviderError?.(detail) ?? detail);
+        const shown = options.redactProviderError?.(detail) ?? detail;
+        return finish("provider_error", isTooLong(error) ? `${NO_ROOM} (${shown})` : shown);
       }
 
       const tooLate = interrupted();
@@ -300,6 +325,15 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const calls = message.content.filter((block): block is ToolUseBlock => block.type === "tool_use");
       const stop = message.stop_reason;
       if (stop === "refusal") return finish("refused");
+      if (stop === "model_context_window_exceeded") {
+        if (await shorten()) {
+          // The reply starts again, so whoever shows it live drops what they have.
+          if (streamedText) emit({ type: "run.started", provider: options.provider.id });
+          continue;
+        }
+        const stopped = interrupted();
+        if (stopped) return stopped;
+      }
       const truncated = stop === "max_tokens" || stop === "model_context_window_exceeded";
       // A cut-off tool call cannot be answered. Keep complete blocks on all other turns.
       if (truncated && calls.length) return finish("truncated");
@@ -472,6 +506,9 @@ const HELD_BACK = "Not run: this exact call was already made and ended without a
   + "If it did not, or you cannot tell, say so to the owner, who can ask you to try again. Do not make it again in other words.";
 
 const WRAP_UP_TOKENS = 16_000;
+
+/** What the owner reads when a conversation does not fit the model and cannot be made shorter. */
+const NO_ROOM = "This is more than the chosen model can take in at once. Choose a model with more room, or send less at a time.";
 
 /** Asks for a last word when a run has to stop itself. It is sent with that turn only and never saved. */
 function stopNote(guard: Outcome): string {

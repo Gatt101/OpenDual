@@ -5,7 +5,7 @@ import { ProviderBreaker } from "../src/guards.ts";
 import { DEFAULT_POLICY } from "../src/policy.ts";
 import { replyChecker } from "../src/reply-checks.ts";
 import { defineTool, ToolFailed } from "../src/tools.ts";
-import type { MessageParam, RunEvent } from "../src/types.ts";
+import { isTooLong, ProviderError, type MessageParam, type RunEvent } from "../src/types.ts";
 import { call, say, scriptedProvider, type ScriptedTurn } from "../src/providers/scripted.ts";
 
 const echo = defineTool({
@@ -390,6 +390,63 @@ describe("long tasks", () => {
     const ids = last.flatMap((message) => Array.isArray(message.content) ? message.content.flatMap((block) => block.type === "tool_use" ? [block.id] : []) : []);
     expect(new Set(ids).size).toBe(ids.length);
     expect(last.at(-1)).toEqual(result.added.at(-2));
+  });
+
+  describe("when the model says it is too long", () => {
+    const tooLong: ScriptedTurn = { error: "400: prompt is too long: 210000 tokens > 200000 maximum", transient: false };
+    const long: MessageParam[] = [{ role: "user", content: "x".repeat(1_000) }];
+
+    it("shortens the conversation until the model takes it", async () => {
+      const rooms: Array<number | undefined> = [];
+      const breaker = new ProviderBreaker();
+      const { result, provider } = await run([...steps(1), tooLong, tooLong, say("ok")], {
+        breaker, history: async ({ maxChars }) => { rooms.push(maxChars); return maxChars ? [{ role: "user", content: "x".repeat(maxChars) }] : long; },
+      });
+      expect(result).toMatchObject({ outcome: "done", text: "ok" });
+      expect(rooms[0]).toBeUndefined();
+      expect(rooms).toHaveLength(3);
+      expect(rooms[2]).toBeLessThan(rooms[1]!);
+      expect(provider.requests.at(-1)!.messages).toEqual([{ role: "user", content: "x".repeat(rooms[2]!) }]);
+    });
+
+    it("ends with a plain reason when nothing more can go", async () => {
+      const { result, provider } = await run([tooLong, say("never")], { history: async () => long });
+      expect(result.outcome).toBe("provider_error");
+      expect(result.error).toContain("Choose a model with more room");
+      expect(provider.requests).toHaveLength(1);
+    });
+
+    it("first asks for a shorter answer when the answer is what does not fit", async () => {
+      let prepared = 0;
+      const { result, provider } = await run([
+        { error: "400: This model's maximum context length is 32768 tokens. However, you requested 70000 tokens (6000 in the messages, 64000 in the completion).", transient: false },
+        say("ok"),
+      ], { history: async () => { prepared++; return long; } });
+      expect(result.outcome).toBe("done");
+      expect(prepared).toBe(1);
+      expect(provider.requests[1]!.maxTokens).toBeLessThan(provider.requests[0]!.maxTokens);
+    });
+
+    anthropicOnly("starts the reply again when the model ran out of room while writing it", async () => {
+      const { result } = await run([{ text: "Half a rep", stop: "model_context_window_exceeded" }, say("ok")], {
+        history: async ({ maxChars }) => maxChars ? user : long,
+      });
+      expect(result).toMatchObject({ outcome: "done", text: "ok" });
+      expect(result.added).toHaveLength(1);
+    });
+
+    it("tells that error from others", () => {
+      for (const message of [
+        "413: Request too large", "400: This model's maximum context length is 8192 tokens.", "Your input exceeds the context window of this model. (context_length_exceeded)",
+        "400: the request exceeds the available context size, try increasing it", "400: The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).",
+        "400: Prompt contains 40000 tokens, too large for model with 32768 maximum context length", "400: Input is too long for requested model.",
+        "400: This model's maximum prompt length is 131072 but the request contains 200000 tokens.", "400: Please reduce the length of the messages or completion.",
+      ]) expect(isTooLong(new ProviderError(message, false)), message).toBe(true);
+      for (const message of [
+        "401: invalid key", "503: overloaded", "429: This request would exceed your rate limit of 30,000 input tokens per minute",
+        "400: messages.0: image exceeds 5 MB maximum", "400: tools.3.name: String too long",
+      ]) expect(isTooLong(new Error(message)), message).toBe(false);
+    });
   });
 });
 
