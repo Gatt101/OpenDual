@@ -30,7 +30,7 @@ void runWorker({
       controls: Object.fromEntries(Object.keys(controlResults).map((method) =>
         [method, (...args: unknown[]) => ask("control", [{ method, args }], CONTROL_MS)])) as unknown as OwnerControls,
       restart: () => ask("restart", [], CONTROL_MS),
-      isOwnFolder: (path) => isInside(realpathSync.native(hostData), path),
+      isOwnFolder: (path) => isInside(realpathSync(hostData), path),
     },
   }),
   run: (web, command) => {

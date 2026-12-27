@@ -27,7 +27,8 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       // A server runs them in its own host.
       controls: () => supervisor.remote?.name ?? own,
       restarted: (before) => supervisor.restarted(before),
-      isOwnFolder: (path) => !supervisor.remote && isInside(realpathSync.native(supervisor.dataDirectory), path),
+      // Resolved as the host resolves its folder: native would spell a short name or a mapped drive another way.
+      isOwnFolder: (path) => !supervisor.remote && isInside(realpathSync(supervisor.dataDirectory), path),
     }),
     remote: () => supervisor.servers,
     async connectRemote(input: unknown) {
