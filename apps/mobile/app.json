@@ -4,13 +4,13 @@
     "slug": "opendual",
     "owner": "gatt101-2",
     "scheme": "opendual",
-    "version": "0.1.0-beta.1",
+    "version": "0.1.0-beta.2",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
     "android": {
       "package": "si.opendual.app",
-      "versionCode": 1,
+      "versionCode": 2,
       "permissions": ["android.permission.CAMERA"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
