@@ -153,14 +153,15 @@ Open the link on the same computer, in Chrome, Edge or Firefox. The page is serv
 - **We collect nothing.** There is no OpenDual account, no analytics and no tracking, in the apps or in the installers. We run no server that your chats, files or keys pass through.
 - **Downloading tells us nothing about you.** GitHub hosts the downloads, and shows us how many there were, not who made them.
 - **No cryptocurrency.** OpenDual has no coin, no token, no wallet and no mining. Anything sold as an "OpenDual coin" is not ours.
-- **It is stored where you run it.** Chats, memory and settings stay on your computer or server. The desktop app encrypts your saved keys. A server keeps them in a file that only the account running OpenDual can read.
-- **You choose what leaves.** What a bot reads to answer you goes to the model provider you picked. Requests to connected apps go through [Composio](https://composio.dev), and the web pages, MCP servers and meetings you use get what they need. With a model on your own computer, your chats don't go to a model provider at all.
+- **It is stored where you run it.** Chats, memory and settings stay on your computer or server. The desktop app encrypts your saved keys. Without it, on a server or started from a terminal, they are in a file that only the account running OpenDual can read.
+- **You choose what leaves.** What a bot reads to answer you goes to the model provider you picked. Requests to connected apps go through [Composio](https://composio.dev), and the web pages, MCP servers and meetings you use get what they need. Search by meaning is off until you name a service for it, which then gets what your bots remember. With a model on your own computer, your chats don't go to a model provider at all.
 
 You don't have to take our word for it: all the code is in this repository.
 
 ## Safety by design
 
 - **You give access, bot by bot:** bots that work with files, and ones whose job you describe yourself, can read and save in the folder you choose, and everything else is off until you turn it on. You can switch any of it off, and a paired phone can never turn anything on. Tools you turned on run without asking, including ones that send or change things.
+- **Your Dual can run commands:** on your own computer, your main Dual has a command line. It runs with your account's rights, so it can reach files outside the project folder. On a server this is off.
 - **What others write is not your permission:** once a chat has read an email, an app, a web page or an MCP server's answer, the bot asks before it sends anything, runs a command, sets up an automation or changes its memory. Looking things up on the web still needs no question. You can allow everything for that chat.
 - **New bots need your yes:** a new bot suggested in chat always waits for your yes.
 - **Work that stops:** limits on tokens, time and repeated errors end a task that goes in circles. You can stop or pause any bot yourself.
