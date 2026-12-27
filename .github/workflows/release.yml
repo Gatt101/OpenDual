@@ -64,10 +64,12 @@ jobs:
         run: |
           pnpm --filter @opendual/desktop build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          # Signing needs electron-builder to edit the executable, which it skips by default for unsigned local builds.
-          $sign = if ($env:CSC_LINK) { "-c.win.signAndEditExecutable=true" } else { "-c.win.signAndEditExecutable=false" }
+          $sign = if ($env:CSC_LINK) { "-c.win.signExecutable=true" } else { "-c.win.signExecutable=false" }
           pnpm --filter @opendual/desktop exec electron-builder --win nsis --publish never $sign
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The app must carry its own name and icon, which go in together, and not Electron's.
+          $name = (Get-Item apps/desktop/dist/installer/win-unpacked/OpenDual.exe).VersionInfo.ProductName
+          if ($name -ne "OpenDual") { throw "OpenDual.exe says it is $name." }
       - name: Create the draft release
         shell: pwsh
         env:
