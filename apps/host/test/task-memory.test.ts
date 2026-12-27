@@ -123,3 +123,14 @@ it("summarizes a chat with a long task within bounds, and one failing chat does 
   await summarizer.kick();
   expect(app.seen).toHaveLength(3);
 });
+
+it("shortens a chat that was already summarized in the background", async () => {
+  const app = await setup();
+  app.begin("a", request);
+  app.work("a", 3);
+  app.save("a", "finished");
+  app.store.memory.saveChatSummary({ conversationId: "chat", throughRunId: "a", summary: "Idle summary", oneLine: "Idle", updatedAt: 1 });
+  app.begin("b", "What time is it?");
+  expect(await app.history("b")).toContain("Sent rows 1 to 3.");
+  expect(app.store.memory.latestCompaction("b")).toMatchObject({ throughRunId: "a", summary: "Sent rows 1 to 3." });
+});

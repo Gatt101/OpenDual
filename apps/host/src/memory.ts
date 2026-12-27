@@ -266,6 +266,9 @@ export class MemoryStore {
   }
 
   saveCompaction(compaction: Compaction): void {
+    // The chat may have been summarized in the background up to the same run. That summary never shortens it; this one does.
+    this.db.prepare("DELETE FROM memory_search WHERE kind = 'summary' AND ref = ?").run(compaction.throughRunId);
+    this.db.prepare("DELETE FROM history_compactions WHERE through_run_id = ?").run(compaction.throughRunId);
     this.db.prepare("INSERT INTO history_compactions (through_run_id, body) VALUES (?, ?)")
       .run(compaction.throughRunId, JSON.stringify(compaction));
     this.changed?.();
