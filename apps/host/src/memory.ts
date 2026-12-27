@@ -811,8 +811,10 @@ function newestThatFit(messages: MessageParam[]): MessageParam[] {
 const LEFT_OUT: MessageParam = {
   role: "user",
   content: "[Note from the OpenDual host, not a message from the owner] The earlier conversation is left out here: it is too long for this model "
-    + "and could not be summarized. Say so if the owner refers to it.",
+    + "and could not be summarized. Say so if the owner refers to it. Check what is already done before you send, create or change anything it was about.",
 };
+/** For a summary that was cut: it may have listed work that must not be done twice. */
+const CUT_SUMMARY = ". Finished steps may be missing here. Check what is already done before you send, create or change anything";
 
 /** Room for the note that stands in for what was cut. */
 const CUT_NOTE_CHARS = 70;
@@ -833,13 +835,13 @@ function cutToFit(messages: MessageParam[], maxChars: number, keepSummary: boole
     }
     left -= length;
   }
-  const cut = (text: string) => {
+  const cut = (text: string, warning = "") => {
     if (text.length <= most) return text;
-    const half = Math.floor((most - CUT_NOTE_CHARS) / 2);
-    return `${text.slice(0, half)}\n[${text.length - 2 * half} characters cut short to fit this model]\n${text.slice(-half)}`.toWellFormed();
+    const half = Math.floor((most - CUT_NOTE_CHARS - warning.length) / 2);
+    return `${text.slice(0, half)}\n[${text.length - 2 * half} characters cut short to fit this model${warning}]\n${text.slice(-half)}`.toWellFormed();
   };
   return messages.map((message) => typeof message.content === "string"
-    ? isSummary(message.content) ? { ...message, content: cut(message.content) } as MessageParam : message
+    ? isSummary(message.content) ? { ...message, content: cut(message.content, CUT_SUMMARY) } as MessageParam : message
     : { ...message, content: (message.content ?? []).map((block) => block.type === "tool_result" && typeof block.content === "string"
       ? { ...block, content: cut(block.content) } : block) } as MessageParam);
 }
@@ -982,7 +984,7 @@ export async function compactedHistory(
       compaction = { throughRunId, summary: native.block.content, native: { providerId: key, block: native.block } };
     } else {
       const summaryInput = [...earlierText, ...messages.slice(0, current)];
-      const result = await summarizeConversation(provider, summaryInput, signal, goesOn);
+      const result = await summarizeConversation(provider, summaryInput, signal, goesOn || task !== undefined); // The owner may go on in other words.
       request.spend(result.outputTokens);
       if (result.summary) compaction = { throughRunId, summary: result.summary };
     }

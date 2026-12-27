@@ -248,3 +248,14 @@ it("summarizes in words when the provider's own way is refused for its length", 
   await send(app, "b", "hello?", { ...model.provider, compact: async () => { throw new ProviderError("413: Request too large", false); } });
   expect(JSON.stringify(model.taken[0]!.messages)).toContain(`Summary ${model.summaries.length}.`);
 });
+
+it("says so when the record of finished steps had to be cut, however the owner asks to go on", async () => {
+  const app = await setup();
+  app.begin("a", "Email every row");
+  app.work("a", 1);
+  app.store.memory.saveRunSummary("a", app.store.historyRows("a").at(-1)!.id, Array.from({ length: 1_200 }, (_, n) => `Sent row ${n}, it went through.`).join("\n"));
+  app.save("a", "finished");
+  const model = smallModel(30_000, undefined, false);
+  expect(await send(app, "b", "Yes, go on with the rest", model.provider)).toMatchObject({ outcome: "done" });
+  expect(JSON.stringify(model.taken[0]!.messages)).toContain("Check what is already done before you send");
+});
