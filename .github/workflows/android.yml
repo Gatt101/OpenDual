@@ -1,11 +1,13 @@
-name: Android test app
+name: Android app
 
-# An APK to try on a phone, without using up an Expo build. It is signed with React Native's public test key, so it is
-# only for trying things out, and it does not install over an app that Expo built: uninstall that one first.
+# A pull request gets an APK to try on a phone, signed with React Native's public test key. A release, or a run by hand,
+# also gets one signed with OpenDual's own key. Android updates an app only with the same key, so uninstall one first
+# to change to the other.
 on:
   pull_request:
     paths: ['apps/mobile/**', '.github/workflows/android.yml']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -45,5 +47,39 @@ jobs:
         with:
           name: opendual-android-test
           path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  # Apart from the build, so no package that the build runs is near the key.
+  sign:
+    needs: apk
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: opendual-android-test
+      - name: Sign with OpenDual's key
+        shell: bash
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # The public half. An app signed with any other key could never update the ones people have.
+          CERTIFICATE: 63ccdd1be4962e41d670934853bb458d9bac5835b85bdce0f1450e6e222c0896
+        run: |
+          if [ -z "$ANDROID_KEYSTORE" ]; then echo "::error::The release environment has no ANDROID_KEYSTORE secret."; exit 1; fi
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          base64 -d <<< "$ANDROID_KEYSTORE" > "$RUNNER_TEMP/key.p12"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/key.p12" --ks-type PKCS12 --ks-key-alias opendual \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out OpenDual.apk app-release.apk
+          rm "$RUNNER_TEMP/key.p12"
+          signed=$("$tools/apksigner" verify --print-certs OpenDual.apk | grep -o 'certificate SHA-256 digest: .*' | sort -u)
+          echo "$signed"
+          if [ "$signed" != "certificate SHA-256 digest: $CERTIFICATE" ]; then echo "::error::Not signed with OpenDual's key."; exit 1; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: opendual-android
+          path: OpenDual.apk
           if-no-files-found: error
           retention-days: 14
