@@ -146,7 +146,7 @@ it("pops up only so often a day, asks the model only so often, and lists the res
   await app.check();
   expect(app.asked.length).toBeGreaterThan(JUDGED_PER_DAY);
   expect(app.store.schedule.limit(null, app.state.now - 25 * HOUR)).toBeUndefined(); // telling is not work
-});
+}, 30_000); // hundreds of emails, which take over 5 seconds on GitHub's Windows computers
 
 it("offers mail again after a failed check or a pause, and says what is wrong", async () => {
   const app = await setup();
