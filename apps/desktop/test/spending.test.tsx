@@ -44,9 +44,16 @@ it("opens from beside the message box what is left of a plan, or of an API key a
     limits: [{ minutes: 300, usedPercent: 41.6, resetsAt: null }, { minutes: 10_080, usedPercent: 7, resetsAt: null }] };
   const plan = renderToStaticMarkup(<UsageNow usage={usage} open={() => {}} />);
   expect(plan).toMatch(/popoverTarget="([^"]+)".*<div id="\1" popover="auto"/i);
-  for (const text of ["5-hour limit", "58% left", "Weekly limit", "93% left", "See all usage"]) expect(plan).toContain(text);
+  for (const text of ["5-hour limit", "58% left", "Weekly limit", "93% left", "This chat", "Loading your other services", "See all usage"]) expect(plan).toContain(text);
   expect(plan).not.toContain("composer-usage-low");
   expect(renderToStaticMarkup(<UsageNow usage={{ ...usage, limits: [{ minutes: 300, usedPercent: 88, resetsAt: null }] }} open={() => {}} />)).toContain("composer-usage-low");
+  const all = renderToStaticMarkup(<UsageNow usage={usage} open={() => {}} others={[usage, { ...usage, id: "deepseek", name: "DeepSeek", limits: [], amounts: [{ label: "Credits left", value: "$4.20" }] }]} />);
+  expect(all.match(/<li>/g)).toHaveLength(2);
+  expect(all).toMatch(/ChatGPT subscription.*This chat.*DeepSeek.*\$4\.20/);
+  expect(all).not.toContain("Loading your other services");
+  expect(renderToStaticMarkup(<UsageNow usage={usage} open={() => {}} problem />)).toContain("Could not load your other services.");
+  const failed = renderToStaticMarkup(<UsageNow usage={{ ...usage, limits: [], note: "Could not ask ChatGPT." }} open={() => {}} others={[]} problem />);
+  for (const text of ["Could not ask ChatGPT.", "these numbers may be old"]) expect(failed).toContain(text);
   const key = { ...usage, limits: [] };
   const rows = (of: Parameters<typeof usageRows>[0], cost?: string) => usageRows(of, 0, cost).map(({ label, value }) => `${label} ${value}`);
   expect(rows(key)).toEqual(["Used today 1.5K tokens"]);
@@ -62,6 +69,6 @@ it("shows a plan's limits, credits and tokens in words", () => {
   const now = new Date(2026, 11, 24, 9).getTime();
   const html = renderToStaticMarkup(<UsageCard now={now} usage={{ id: "codex", name: "ChatGPT subscription", note: null, tokens: { today: 1_500, month: 2_000_000 },
     limits: [{ minutes: 300, usedPercent: 41.6, resetsAt: now + 3_600_000 }, { minutes: 10_080, usedPercent: 7, resetsAt: now + 3 * 86_400_000 }], amounts: [{ label: "Extra credits", value: "12.5" }] }} />);
-  for (const text of ["5-hour limit", "42% used", "Resets at ", "Weekly limit", "Resets Sun", "Extra credits", "12.5", "1.5K tokens today · 2M in 30 days"]) expect(html).toContain(text);
+  for (const text of ["5-hour limit", "58% left", 'aria-valuenow="58"', "Resets at ", "Weekly limit", "Resets Sun", "Extra credits", "12.5", "1.5K tokens today · 2M in 30 days"]) expect(html).toContain(text);
   expect([1_440, 60, 4_320, null].map(limitName)).toEqual(["Daily limit", "Hourly limit", "3-day limit", "Limit"]);
 });

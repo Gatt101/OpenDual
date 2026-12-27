@@ -4,7 +4,7 @@
 export const topicIds = ["models", "apps", "meetings", "automations", "bots", "files", "web", "browser", "memory", "phone", "devices", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
 
 export const guide: readonly { id: (typeof topicIds)[number]; title: string; text: string }[] = [
-  { id: "models", title: "Choose a model", text: `1. Open **Settings → Model** and pick a provider.
+  { id: "models", title: "Choose a model", text: `1. Open **Settings → Model**, or choose **+** beside the models in a chat, and pick a provider.
 2. For a ChatGPT subscription, choose **Connect ChatGPT** and sign in on OpenAI's page. It needs OpenAI's Codex app. For other services, paste an API key. Ollama and LM Studio run on this computer and need no key.
 3. Pick a model from the list and save.
 
@@ -136,7 +136,7 @@ Once a bot has read something other people may have written, such as your email,
 Work that a new email starts is stricter, because anyone can send you one. The bot reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. That goes for the whole chat, also after you reply in it, since the email is still there. The chat of a meeting works the same way. To have a bot work without these questions, start a new chat. To have a bot look at new email, turn on **Proactive** in its **Abilities**.
 
 Add more tools by asking in a chat, for example "add the Context7 MCP server", or in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.` },
-  { id: "spending", title: "Usage, spending and limits", text: `**Usage**, in the sidebar and at the top of Chats on the phone, shows what is left: how much of a ChatGPT plan is used and when it starts over, and the credits behind a DeepSeek key or what an OpenRouter key has spent. Other services don't let OpenDual read your credits, so it shows the tokens it used there and you check the rest on their website. The same icon in a chat opens this for the service that chat uses: what is left of each limit, or your credits and what you used today.
+  { id: "spending", title: "Usage, spending and limits", text: `**Usage**, in the sidebar and at the top of Chats on the phone, shows what is left: how much of a ChatGPT plan is used and when it starts over, and the credits behind a DeepSeek key or what an OpenRouter key has spent. Other services don't let OpenDual read your credits, so it shows the tokens it used there and you check the rest on their website. The same icon in a chat shows it at once: first the service that chat uses, with what is left of each limit, or your credits and what you used today. On the computer, your other services follow below it.
 
 On the computer the same page, **Settings → Usage**, shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.` },
   { id: "privacy", title: "Where your data is", text: `Chats, memory, notes and settings stay on this computer, and API keys are encrypted for your account. What a Dual reads to answer you goes to the model provider you chose, and app requests go through Composio.
