@@ -459,13 +459,11 @@ it("lists work again after a restart when OpenMeet's answer got lost, but never 
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const openmeet = await fakeOpenMeet();
   const dataDir = await folder(openmeet.url);
+  let finish!: () => void;
+  let held = new Promise<void>((resolve) => { finish = resolve; });
   const brain: Brain = ({ system, last }) => {
     if (system.includes(live)) return last ? say("On it.") : call({ name: "hand_off", input: { task: "Compare <a> and <b>" } });
-    return async () => { // Real work takes longer than it takes to find its task again.
-      await until(() => openmeet.state.tasks[0]?.log.length || undefined).catch(() => {});
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      return { text: "Saved." };
-    };
+    return async () => { await held; return { text: "Saved." }; };
   };
   openmeet.set({ lost: true, meeting: "m1", question: { question_id: "q1", question: "One" } });
   const first = await dual(dataDir, brain);
@@ -474,16 +472,19 @@ it("lists work again after a restart when OpenMeet's answer got lost, but never 
   // Someone asked for a change meanwhile. OpenMeet tells that once, with the first wait.
   openmeet.set({ lost: false, taskNews: [{ task_id: one.task_id, status: "running", messages: ["Add <c>"] }] });
   const second = await dual(dataDir, brain);
+  await until(async () => (await Promise.all((await second.chats()).map(({ id }) => second.api<Array<{ text: string }>>(`conversations/${id}/messages`))))
+    .flat().some(({ text }) => /Add (<|&lt;)c>/.test(text)) || undefined);
+  finish();
   await until(() => one.status === "done" || undefined);
   expect(one).toMatchObject({ request: "Compare <a> and <b>", result: { result: "Saved." } });
-  const asked = (await Promise.all((await second.chats()).map(({ id }) => second.api<Array<{ text: string }>>(`conversations/${id}/messages`)))).flat();
-  expect(asked.some(({ text }) => text.includes("Add <c>") || text.includes("Add &lt;c>"))).toBe(true);
   expect(openmeet.state.tasks).toHaveLength(1);
 
   // The same again, but by the time the host is back the Dual is in another call.
+  held = new Promise((resolve) => { finish = resolve; });
   openmeet.set({ lost: true, question: { question_id: "q2", question: "Two" } });
   await until(() => openmeet.state.tasks[1]);
   await second.host.close();
+  finish();
   openmeet.state.tasks.pop(); // It never got there.
   openmeet.set({ lost: false, meeting: "m2", question: { question_id: "q3", question: "Hello?" } });
   const third = await dual(dataDir, ({ system }) => say(system.includes(live) ? "Hi." : "Done."));
