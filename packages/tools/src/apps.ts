@@ -1,6 +1,6 @@
 // Connected apps through Composio: the owner's own Composio key, browser sign-in for each app, and one tool-router
 // MCP server that gives the Dual a few meta-tools (find a tool, run it) instead of every app's schemas.
-import { defineTool, type Tool } from "@opendual/core/tools";
+import { defineTool, ToolFailed, type Tool } from "@opendual/core/tools";
 import { grantName, type ActionClass, type AppGrant } from "@opendual/protocol";
 import { z } from "zod";
 import type { HttpServer } from "./mcp.ts";
@@ -47,7 +47,9 @@ async function call<T>(key: string, path: string, schema: z.ZodType<T>, options:
   const value: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
     const detail = errorSchema.safeParse(value).data?.error?.message;
-    throw new Error(response.status === 401 ? "Composio did not accept the key." : `Composio answered HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : "."}`);
+    // Refused. From 500 on, or when it gave up waiting, the app may have acted all the same.
+    const Failure = response.status < 500 && response.status !== 408 ? ToolFailed : Error;
+    throw new Failure(response.status === 401 ? "Composio did not accept the key." : `Composio answered HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : "."}`);
   }
   return schema.parse(value);
 }
@@ -247,10 +249,10 @@ export function grantedAppTools(catalog: AppCatalog, grants: readonly AppGrant[]
     const grant = names.get(account)!;
     const live = (connections: readonly AppConnection[]) => connections.some((item) => item.id === grant.account && item.app === grant.app && item.status === "ACTIVE");
     const [tool, connected] = await Promise.all([catalog.tool(action), catalog.connections().then(live)]);
-    if (tool.app !== grant.app) throw new Error(`${action} is not an action of ${grant.app}.`);
+    if (tool.app !== grant.app) throw new ToolFailed(`${action} is not an action of ${grant.app}.`);
     // An account connected a moment ago is not in the remembered list yet.
     if (!connected && !live(await catalog.connections(true))) {
-      throw new Error(`${account} is not connected. The owner can reconnect it in Settings, Status.`);
+      throw new ToolFailed(`${account} is not connected. The owner can reconnect it in Settings, Status.`);
     }
     if (reading && !onlyReads(action, tool.readOnly)) {
       throw new Error(acting.includes(account) ? `${action} does more than read. Use act_in_app.` : `${action} does more than read, and ${account} is read-only for you.`);
@@ -310,7 +312,7 @@ export async function runAppTool(key: string, slug: string, args: Record<string,
       body: { user_id: APP_OWNER, ...(account && { connected_account_id: account }), arguments: args },
       signal, timeoutMs: RUN_MS,
     });
-  if (!result.successful) throw new Error(`${slug} failed${result.error ? `: ${result.error.slice(0, 200)}` : "."}`);
+  if (!result.successful) throw new ToolFailed(`${slug} failed${result.error ? `: ${result.error.slice(0, 200)}` : "."}`);
   return result.data;
 }
 

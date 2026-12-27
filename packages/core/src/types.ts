@@ -40,6 +40,27 @@ export class ProviderError extends Error {
   }
 }
 
+/** How servers word it when a request is longer than the model can take in. There is no shared error code. */
+const TOO_LONG = new RegExp([
+  "^413\\b", "context.?(?:length|window|size|limit)", "(?:prompt|input|request)(?: is| was)? too (?:long|large)",
+  "maximum (?:prompt|input) length", "exceeds the maximum number of tokens", "reduce the length", "exceeded model token limit",
+  "prompt exceeds max", "input length should be", "prompt token count of .{1,20} exceeds", "max_new_tokens\\W+must be",
+].join("|"), "i");
+
+/** Whether the model refused a request for its length, so a shorter one can work. */
+export function isTooLong(error: unknown): error is Error {
+  return error instanceof Error && TOO_LONG.test(error.message);
+}
+
+/** Below this, a shorter conversation helps more than a shorter answer. */
+const MIN_ANSWER_TOKENS = 4_000;
+
+/** The answer length to try next when a server counts it toward its limit. Undefined when the conversation has to be shorter. */
+export function shorterAnswer(error: unknown, maxTokens: number): number | undefined {
+  return isTooLong(error) && maxTokens > MIN_ANSWER_TOKENS && /max\w*_tokens|completion|output/i.test(error.message)
+    ? Math.max(MIN_ANSWER_TOKENS, Math.floor(maxTokens / 4)) : undefined;
+}
+
 /** One model call. Throws on failure; the provider breaker counts the transient failures. */
 export interface Provider {
   readonly id: string;

@@ -132,6 +132,7 @@ export function webFetchTool(options: WebFetchOptions = {}): Tool {
     description: "Fetch a public web page, or a PDF, Word, Excel or PowerPoint file, by its address with GET and return its text. Sends nothing but the URL. Local and private network addresses are refused.",
     // The URL itself leaves the machine, so this is not a plain read.
     actionClass: "external",
+    looksUp: true,
     input: z.object({ url: z.url({ protocol: /^https?$/ }).max(4000).describe("The full http or https URL") }),
     run: async ({ url }, { signal }) => {
       let target = new URL(url);

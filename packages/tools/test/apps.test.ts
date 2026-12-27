@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { accountNames, APP_OWNER, APP_TOOL_CLASSES, appCatalog, appToolClassifier, grantedAppTools, appsServer, connectApp, listAppTools, listConnections, nameConnection, runAppTool, searchApps } from "../src/apps.ts";
 import { loadTools } from "../src/config.ts";
+import { ToolFailed } from "@opendual/core/tools";
 
 const calls: { method: string; url: string; body?: unknown; key: string | null }[] = [];
 function stub(routes: Record<string, unknown>) {
@@ -110,6 +111,18 @@ describe("apps", () => {
     expect(calls[0]!.body).toEqual({ user_id: APP_OWNER, arguments: { max_results: 5 } });
     await expect(runAppTool("k", "GMAIL_BROKEN", {})).rejects.toThrow("GMAIL_BROKEN failed: Not connected");
     await expect(runAppTool("k", "../tools", {})).rejects.toThrow();
+  });
+
+  it("tells a refusal apart from a send nobody answered", async () => {
+    const failed = async (answer: () => Response) => {
+      vi.stubGlobal("fetch", async () => answer());
+      return runAppTool("k", "GMAIL_SEND_EMAIL", {}).then(() => undefined, (error: unknown) => error instanceof ToolFailed);
+    };
+    expect(await failed(() => Response.json({ data: {}, successful: false, error: "Rate limited" }))).toBe(true);
+    expect(await failed(() => Response.json({}, { status: 429 }))).toBe(true);
+    for (const status of [408, 502, 504]) expect(await failed(() => Response.json({}, { status }))).toBe(false);
+    expect(await failed(() => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); })).toBe(false);
+    expect(await failed(() => new Response("not json"))).toBe(false);
   });
 
   it("keeps connection management in Settings", async () => {

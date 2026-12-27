@@ -2,9 +2,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Message, MessageParam, Provider, TurnRequest } from "@opendual/core/types";
+import { runAgent } from "@opendual/core/loop";
+import { defineTool } from "@opendual/core/tools";
+import { ProviderError, type Message, type MessageParam, type Provider, type TurnRequest } from "@opendual/core/types";
 import { CONTINUE_TEXT, DEFAULT_COUNTERPART_ID, type Run } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { chatSummarizer, IDLE_SUMMARY_MS } from "../src/background-memory.ts";
 import { defaultSettings } from "../src/host.ts";
 import { compactedHistory, HISTORY_CHARS } from "../src/memory.ts";
@@ -122,4 +125,137 @@ it("summarizes a chat with a long task within bounds, and one failing chat does 
   await summarizer.kick();
   await summarizer.kick();
   expect(app.seen).toHaveLength(3);
+});
+
+/** A model with little room: it refuses what does not fit, the summary requests too. */
+function smallModel(room: number, answer: (request: TurnRequest) => Array<Record<string, unknown>> = () => [{ type: "text", text: "Hello." }], summarizes = true) {
+  const taken: TurnRequest[] = [];
+  const summaries: string[] = [];
+  let refused = 0;
+  const provider: Provider = { id: "small", turn: async (request) => {
+    const size = JSON.stringify([request.system, request.messages]).length;
+    if (size > room) {
+      refused++;
+      throw new ProviderError(`400: prompt is too long: ${size} tokens > ${room} maximum`, false);
+    }
+    const summary = request.system.startsWith("Summarize");
+    if (summary && !summarizes) throw new Error("no answer");
+    if (summary) summaries.push(JSON.stringify(request.messages));
+    else taken.push({ ...request, messages: [...request.messages] });
+    const content = summary ? [{ type: "text", text: `Summary ${summaries.length}.` }] : answer(request);
+    return { id: "m", type: "message", role: "assistant", model: "small", content, stop_reason: content.some(({ type }) => type === "tool_use") ? "tool_use" : "end_turn",
+      stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } as unknown as Message;
+  } };
+  return { provider, taken, summaries, refused: () => refused };
+}
+
+const readAll = defineTool({ name: "read", description: "Reads", actionClass: "read", input: z.object({ n: z.number() }), run: ({ n }) => `Email ${n}: ${"y".repeat(15_000)}` });
+
+const send = async (app: Awaited<ReturnType<typeof setup>>, id: string, text: string, provider: Provider) => {
+  app.begin(id, text);
+  const result = await runAgent({
+    runId: id, provider, system: "s", tools: [readAll], history: (request) => compactedHistory(app.store, id, provider, request),
+    onMessage: (message) => app.store.appendMessage(id, 1, message),
+  });
+  app.save(id, "finished");
+  return result;
+};
+
+it("keeps a long chat going on a model with little room", async () => {
+  const app = await setup();
+  app.begin("a", request);
+  app.store.appendMessage("a", 1, { role: "assistant", content: [{ type: "text", text: "First fact.", citations: null }] });
+  app.work("a", 1);
+  app.store.appendMessage("a", 1, { role: "assistant", content: [{ type: "text", text: "Last fact.", citations: null }] });
+  app.save("a", "finished");
+
+  // The chat sat idle first, so it already has a background summary up to the same message.
+  app.store.memory.saveChatSummary({ conversationId: "chat", throughRunId: "a", summary: "Idle summary", oneLine: "Idle", updatedAt: 1 });
+  const model = smallModel(30_000);
+  expect(await send(app, "b", "hello?", model.provider)).toMatchObject({ outcome: "done", text: "Hello." });
+  // Nothing was left out of the summary, though it took several requests.
+  expect(model.summaries.join()).toContain("First fact.");
+  expect(model.summaries.join()).toContain("Last fact.");
+  expect(JSON.stringify(model.taken[0]!.messages)).toContain(`Summary ${model.summaries.length}.`);
+
+  const before = [model.refused(), model.summaries.length];
+  expect(await send(app, "c", "and now?", model.provider)).toMatchObject({ outcome: "done" });
+  expect([model.refused(), model.summaries.length]).toEqual(before);
+});
+
+it("cuts long results short when the latest step alone is too long, and keeps them whole in the chat", async () => {
+  const app = await setup();
+  const model = smallModel(30_000, ({ messages }) => JSON.stringify(messages).includes("tool_result") ? [{ type: "text", text: "Read." }]
+    : [1, 2, 3].map((n) => ({ type: "tool_use", id: `t${n}`, name: "read", input: { n } })));
+  expect(await send(app, "a", "Read my mail", model.provider)).toMatchObject({ outcome: "done", text: "Read." });
+  const seen = JSON.stringify(model.taken.at(-1)!.messages);
+  for (const n of [1, 2, 3]) expect(seen).toContain(`Email ${n}:`);
+  expect(seen).toContain("cut short to fit this model");
+  expect(JSON.stringify(app.store.historyRows("a")).length).toBeGreaterThan(45_000);
+});
+
+it("still answers when the chat cannot be summarized", async () => {
+  const app = await setup();
+  app.begin("a", "Tell me a story");
+  app.store.appendMessage("a", 1, { role: "assistant", content: [{ type: "text", text: "z".repeat(60_000), citations: null }] });
+  app.save("a", "finished");
+  const model = smallModel(30_000, undefined, false);
+  expect(await send(app, "b", "hello?", model.provider)).toMatchObject({ outcome: "done", text: "Hello." });
+  expect(JSON.stringify(model.taken[0]!.messages)).toContain("left out");
+});
+
+it("shortens a chat that was already summarized in the background", async () => {
+  const app = await setup();
+  app.begin("a", request);
+  app.work("a", 3);
+  app.save("a", "finished");
+  app.store.memory.saveChatSummary({ conversationId: "chat", throughRunId: "a", summary: "Idle summary", oneLine: "Idle", updatedAt: 1 });
+  app.begin("b", "What time is it?");
+  expect(await app.history("b")).toContain("Sent rows 1 to 3.");
+  expect(app.store.memory.latestCompaction("b")).toMatchObject({ throughRunId: "a", summary: "Sent rows 1 to 3." });
+});
+
+it("cuts results short before it leaves out a chat it cannot summarize", async () => {
+  const app = await setup();
+  app.begin("a", "Read my mail");
+  app.work("a", 1);
+  app.save("a", "finished");
+  const model = smallModel(60_000, undefined, false);
+  expect(await send(app, "b", "hello?", model.provider)).toMatchObject({ outcome: "done" });
+  const seen = JSON.stringify(model.taken[0]!.messages);
+  expect(seen).toContain("Read my mail");
+  expect(seen).not.toContain("left out");
+});
+
+it("never cuts the record of what a continued task has done", async () => {
+  const app = await setup();
+  app.begin("a", "Email every row");
+  app.work("a", 1);
+  const last = app.store.historyRows("a").at(-1)!.id;
+  app.store.memory.saveRunSummary("a", last, Array.from({ length: 1_200 }, (_, n) => `Sent row ${n}, it went through.`).join("\n"));
+  app.save("a", "finished");
+  const model = smallModel(30_000, undefined, false);
+  expect(await send(app, "b", CONTINUE_TEXT, model.provider)).toMatchObject({ outcome: "provider_error" });
+  expect(model.taken).toHaveLength(0);
+});
+
+it("summarizes in words when the provider's own way is refused for its length", async () => {
+  const app = await setup();
+  app.begin("a", "Read my mail");
+  app.work("a", 1);
+  app.save("a", "finished");
+  const model = smallModel(30_000);
+  await send(app, "b", "hello?", { ...model.provider, compact: async () => { throw new ProviderError("413: Request too large", false); } });
+  expect(JSON.stringify(model.taken[0]!.messages)).toContain(`Summary ${model.summaries.length}.`);
+});
+
+it("says so when the record of finished steps had to be cut, however the owner asks to go on", async () => {
+  const app = await setup();
+  app.begin("a", "Email every row");
+  app.work("a", 1);
+  app.store.memory.saveRunSummary("a", app.store.historyRows("a").at(-1)!.id, Array.from({ length: 1_200 }, (_, n) => `Sent row ${n}, it went through.`).join("\n"));
+  app.save("a", "finished");
+  const model = smallModel(30_000, undefined, false);
+  expect(await send(app, "b", "Yes, go on with the rest", model.provider)).toMatchObject({ outcome: "done" });
+  expect(JSON.stringify(model.taken[0]!.messages)).toContain("Check what is already done before you send");
 });

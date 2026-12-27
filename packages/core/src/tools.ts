@@ -27,10 +27,18 @@ export interface Tool<I = unknown> {
   repeatable?: boolean;
   /** The same call moves on each time, such as a "Next" button, so it may go on for as long as each answer is one not seen before. */
   advances?: boolean;
+  /** Only looks something up, though its class is not read. Such calls run side by side; anything else beyond a read runs alone, in order. */
+  looksUp?: boolean;
   /** How long one call may take, when the usual limit is too short for it. */
   timeoutMs?: number;
   run(input: I, context: ToolContext): Promise<string> | string;
 }
+
+/**
+ * The service itself said the call failed, or it was never sent, so the same call may be tried again. After any other
+ * error a call that reaches other people may have gone through, and the loop does not repeat it.
+ */
+export class ToolFailed extends Error {}
 
 /** Keeps the input type tied to the schema. */
 export function defineTool<S extends z.ZodType>(tool: Omit<Tool<z.infer<S>>, "input"> & { input: S }): Tool {

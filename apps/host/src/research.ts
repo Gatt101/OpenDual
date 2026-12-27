@@ -64,6 +64,7 @@ export function researchTool({ store, settings, provider, tools, redact, now }: 
       + `Use it for three or more things instead of searching for each yourself. At most ${MAX_ITEMS} in one call; call it again for the rest. It takes some minutes, and each thing costs the owner a few searches. `
       + "The helpers see only what you write here. Leave out anything private: it leaves this computer.",
     actionClass: "external",
+    looksUp: true,
     timeoutMs: TABLE_MS + 30_000,
     input: z.strictObject({
       about: z.string().trim().min(3).max(500).describe("What the things are and what the owner wants to know, so a helper that sees only this and one name can look it up"),

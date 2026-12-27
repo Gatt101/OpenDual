@@ -4,8 +4,8 @@ import { runAgent, type RunOptions } from "../src/loop.ts";
 import { ProviderBreaker } from "../src/guards.ts";
 import { DEFAULT_POLICY } from "../src/policy.ts";
 import { replyChecker } from "../src/reply-checks.ts";
-import { defineTool } from "../src/tools.ts";
-import type { MessageParam, RunEvent } from "../src/types.ts";
+import { defineTool, ToolFailed } from "../src/tools.ts";
+import { isTooLong, ProviderError, type MessageParam, type RunEvent } from "../src/types.ts";
 import { call, say, scriptedProvider, type ScriptedTurn } from "../src/providers/scripted.ts";
 
 const echo = defineTool({
@@ -391,6 +391,95 @@ describe("long tasks", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(last.at(-1)).toEqual(result.added.at(-2));
   });
+
+  describe("when the model says it is too long", () => {
+    const tooLong: ScriptedTurn = { error: "400: prompt is too long: 210000 tokens > 200000 maximum", transient: false };
+    const long: MessageParam[] = [{ role: "user", content: "x".repeat(1_000) }];
+
+    it("shortens the conversation until the model takes it", async () => {
+      const rooms: Array<number | undefined> = [];
+      const breaker = new ProviderBreaker();
+      const { result, provider } = await run([...steps(1), tooLong, tooLong, say("ok")], {
+        breaker, history: async ({ maxChars }) => { rooms.push(maxChars); return maxChars ? [{ role: "user", content: "x".repeat(maxChars) }] : long; },
+      });
+      expect(result).toMatchObject({ outcome: "done", text: "ok" });
+      expect(rooms[0]).toBeUndefined();
+      expect(rooms).toHaveLength(3);
+      expect(rooms[2]).toBeLessThan(rooms[1]!);
+      expect(provider.requests.at(-1)!.messages).toEqual([{ role: "user", content: "x".repeat(rooms[2]!) }]);
+    });
+
+    it("ends with a plain reason when nothing more can go", async () => {
+      const { result, provider } = await run([tooLong, say("never")], { history: async () => long });
+      expect(result.outcome).toBe("provider_error");
+      expect(result.error).toContain("Choose a model with more room");
+      expect(provider.requests).toHaveLength(1);
+    });
+
+    it("first asks for a shorter answer when the answer is what does not fit", async () => {
+      let prepared = 0;
+      const { result, provider } = await run([
+        { error: "400: This model's maximum context length is 32768 tokens. However, you requested 70000 tokens (6000 in the messages, 64000 in the completion).", transient: false },
+        say("ok"),
+      ], { history: async () => { prepared++; return long; } });
+      expect(result.outcome).toBe("done");
+      expect(prepared).toBe(1);
+      expect(provider.requests[1]!.maxTokens).toBeLessThan(provider.requests[0]!.maxTokens);
+    });
+
+    anthropicOnly("starts the reply again when the model ran out of room while writing it", async () => {
+      const { result } = await run([{ text: "Half a rep", stop: "model_context_window_exceeded" }, say("ok")], {
+        history: async ({ maxChars }) => maxChars ? user : long,
+      });
+      expect(result).toMatchObject({ outcome: "done", text: "ok" });
+      expect(result.added).toHaveLength(1);
+    });
+
+    it("asks for full answers again once the conversation is shorter", async () => {
+      const both: ScriptedTurn = { error: "400: maximum context length is 128000 tokens. You requested 194000 (130000 in the messages, 64000 in the completion).", transient: false };
+      const { result, provider } = await run([both, both, both, say("ok")], { history: async ({ maxChars }) => maxChars ? user : long });
+      expect(result.outcome).toBe("done");
+      expect(provider.requests.map(({ maxTokens }) => maxTokens)).toEqual([64_000, 16_000, 4_000, 64_000]);
+    });
+
+    it("tries again right after an outage too", async () => {
+      let time = 0;
+      const breaker = new ProviderBreaker(1, 1_000, () => time);
+      breaker.failure();
+      time = 2_000;
+      const { result } = await run([tooLong, say("ok")], { breaker, history: async ({ maxChars }) => maxChars ? user : long });
+      expect(result.outcome).toBe("done");
+    });
+
+    it("clears a half-shown reply before it starts again", async () => {
+      const inner = scriptedProvider([say("ok")]);
+      let first = true;
+      const { result, events } = await run([], { onText: () => {}, history: async ({ maxChars }) => maxChars ? user : long, provider: { ...inner, turn: async (request) => {
+        if (!first) return inner.turn(request);
+        first = false;
+        request.onText?.("Half a rep");
+        throw new ProviderError("Reached context length", false);
+      } } });
+      expect(result.text).toBe("ok");
+      expect(events.filter(({ type }) => type === "run.started")).toHaveLength(2);
+    });
+
+    it("tells that error from others", () => {
+      for (const message of [
+        "413: Request too large", "400: This model's maximum context length is 8192 tokens.", "Your input exceeds the context window of this model. (context_length_exceeded)",
+        "400: the request exceeds the available context size, try increasing it", "400: The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).",
+        "400: Prompt contains 40000 tokens, too large for model with 32768 maximum context length", "400: Input is too long for requested model.",
+        "400: This model's maximum prompt length is 131072 but the request contains 200000 tokens.", "400: Please reduce the length of the messages or completion.",
+        "400: Invalid request: Your request exceeded model token limit: 131072", "400: Prompt exceeds max length", "400: Range of input length should be [1, 98304]",
+        "400: prompt token count of 70000 exceeds the limit of 64000", "422: `inputs` tokens + `max_new_tokens` must be <= 4096. Given: 5000",
+      ]) expect(isTooLong(new ProviderError(message, false)), message).toBe(true);
+      for (const message of [
+        "401: invalid key", "503: overloaded", "429: This request would exceed your rate limit of 30,000 input tokens per minute",
+        "400: messages.0: image exceeds 5 MB maximum", "400: tools.3.name: String too long",
+        "504: The request took too long to process", "400: Invalid 'input[2].call_id': string too long. Expected a string with maximum length 64",
+      ]) expect(isTooLong(new Error(message)), message).toBe(false);
+    });
+  });
 });
 
 describe("stop reasons", () => {
@@ -538,5 +627,137 @@ describe("reply checks", () => {
     const empty = await run([say("Saved."), say("")], correct);
     expect(empty.result).toMatchObject({ outcome: "done", text: "Saved." });
     expect(empty.result.added).toHaveLength(1);
+  });
+});
+
+it("asks for risky calls from the turn after outside text came in, never for reads, and still refuses what is denied", async () => {
+  const text = (value: string) => ({ text: value });
+  const asked: string[] = [];
+  const { result } = await run([
+    // The model wrote both calls before it saw what the first one returned.
+    call({ name: "echo", input: text("mail") }, { name: "save", input: text("same turn") }),
+    call({ name: "save", input: text("later") }), call({ name: "echo", input: text("again") }), say("ok"),
+  ], {
+    policy: { ...DEFAULT_POLICY, autoApprove: true },
+    outsideText: { seen: false, from: (tool) => tool === "echo", asks: (tool) => tool === "save" },
+    approver: async ({ input }) => { asked.push((input as { text: string }).text); return true; },
+  });
+  expect(result.outcome).toBe("done");
+  expect(asked).toEqual(["later"]);
+
+  const denied = await run([call({ name: "save", input: text("x") }), say("ok")], {
+    policy: { ...DEFAULT_POLICY, autoApprove: true, tools: { save: "deny" } },
+    outsideText: { seen: true, from: () => true, asks: () => true }, approver: async () => true,
+  });
+  expect(JSON.stringify(denied.result.added)).toContain("Not run: denied");
+});
+
+describe("the order of calls in one turn", () => {
+  const input = z.object({ id: z.string() });
+  function traced() {
+    const log: string[] = [];
+    const tool = (name: string, extra: object) => defineTool({
+      name, description: name, actionClass: "read", input, ...extra,
+      run: async ({ id }) => {
+        log.push(`${id}+`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        log.push(`${id}-`);
+        return id;
+      },
+    });
+    return { log, tools: [tool("look", {}), tool("search", { actionClass: "external", looksUp: true }), tool("change", { actionClass: "write" }), tool("send", { actionClass: "external" })] };
+  }
+  const policy = { ...DEFAULT_POLICY, autoApprove: true };
+
+  it("runs changes alone and in order, and lookups between them together", async () => {
+    const { log, tools } = traced();
+    const { result } = await run([call(
+      { name: "look", input: { id: "a" } }, { name: "search", input: { id: "b" } }, { name: "change", input: { id: "c" } },
+      { name: "send", input: { id: "d" } }, { name: "look", input: { id: "e" } }, { name: "search", input: { id: "f" } },
+    ), say("ok")], { tools, policy });
+    expect(log.slice(0, 2)).toEqual(["a+", "b+"]);
+    expect(log.slice(4, 8)).toEqual(["c+", "c-", "d+", "d-"]);
+    expect(log.slice(8, 10)).toEqual(["e+", "f+"]);
+    expect((result.added[1]!.content as Array<{ content: string }>).map(({ content }) => content)).toEqual(["a", "b", "c", "d", "e", "f"]);
+  });
+
+  it("does not start a change that was waiting when the run stopped, and says so", async () => {
+    const { log, tools } = traced();
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 5);
+    const { result } = await run([call({ name: "look", input: { id: "a" } }, { name: "change", input: { id: "b" } })], { tools, policy, signal: stop.signal });
+    expect(result.outcome).toBe("stopped");
+    expect(log).not.toContain("b+");
+    expect(JSON.stringify(result.added[1])).toContain("Not run: the run was stopped");
+  });
+});
+
+describe("a send that ended without a clear answer", () => {
+  const policy = { ...DEFAULT_POLICY, autoApprove: true };
+  const sender = (fail: () => Promise<string> | string, extra: object = {}) => {
+    const sent: string[] = [];
+    const tool = defineTool({ name: "send", description: "Send", actionClass: "external", timeoutMs: 20, input: z.object({ to: z.string() }), ...extra,
+      run: ({ to }) => { sent.push(to); return fail(); } });
+    return { sent, tool };
+  };
+  const to = (name: string) => call({ name: "send", input: { to: name } });
+  const never = () => new Promise<string>(() => {});
+
+  it.each([["times out", never], ["loses its connection", () => { throw new TypeError("fetch failed"); }],
+    ["reports a time-out of its own", () => { throw new ToolFailed("GMAIL_SEND failed: upstream request timed out"); }],
+    ["reports a lost connection behind it", () => { throw new ToolFailed("GMAIL_SEND failed: read ECONNRESET"); }], ["reports a bad gateway", () => { throw new ToolFailed("GMAIL_SEND failed: 502 Bad Gateway"); }]] as const)("is not made again when it %s", async (_how, fail) => {
+    const { sent, tool } = sender(fail);
+    const { result } = await run([to("asha"), to("asha"), to("ravi"), to("asha"), say("I could not tell whether it went out.")], { tools: [tool], policy });
+    expect(sent).toEqual(["asha", "ravi"]);
+    expect(result.outcome).toBe("done");
+    const results = JSON.stringify(result.added);
+    expect(results).toContain("It may or may not have gone through");
+    expect(results).toContain("Not run: this exact call was already made");
+  });
+
+  it("holds back the second of two in the same turn", async () => {
+    const { sent, tool } = sender(never);
+    const twice = { name: "send", input: { to: "asha" } };
+    await run([call(twice, twice), say("ok")], { tools: [tool], policy });
+    expect(sent).toEqual(["asha"]);
+  });
+
+  it("may be tried again when the service said it failed, or when nothing is sent", async () => {
+    for (const [fail, extra] of [[() => { throw new ToolFailed("rate limited"); }, {}], [never, { looksUp: true }], [never, { actionClass: "read" }], [never, { repeatable: true }],
+      [never, { alwaysAsk: "owner" }]] as const) {
+      const { sent, tool } = sender(fail, extra);
+      await run([to("asha"), to("asha"), say("ok")], { tools: [tool], policy, approver: async () => true });
+      expect(sent).toEqual(["asha", "asha"]);
+    }
+  });
+
+  it("may be made after a restart when the service had said it failed, or it never began", async () => {
+    const { sent, tool } = sender(() => { throw new ToolFailed("rate limited"); });
+    const failed = await run([to("asha"), say("x")], { tools: [tool], policy });
+    await run([to("asha"), say("ok")], { tools: [tool], policy, resumed: failed.events });
+    expect(sent).toEqual(["asha", "asha"]);
+
+    const stop = new AbortController();
+    const waits = defineTool({ name: "waits", description: "Reads", actionClass: "read", input: z.object({}), run: () => { stop.abort(); return never(); } });
+    const other = sender(() => "sent");
+    const cut = await run([call({ name: "waits", input: {} }, { name: "send", input: { to: "ravi" } })], { tools: [waits, other.tool], policy, signal: stop.signal });
+    expect(other.sent).toEqual([]);
+    await run([to("ravi"), say("ok")], { tools: [waits, other.tool], policy, resumed: cut.events });
+    expect(other.sent).toEqual(["ravi"]);
+  });
+
+  it("keeps its warning when the error is very long", async () => {
+    const { tool } = sender(() => { throw new Error("x".repeat(500)); });
+    const { result } = await run([to("asha"), say("ok")], { tools: [tool], policy, limits: { maxToolResultChars: 200 } });
+    expect(JSON.stringify(result.added)).toContain("It may or may not have gone through");
+  });
+
+  it("is still held back after a restart, whether it was cut off or had failed", async () => {
+    const { sent, tool } = sender(never);
+    const first = await run([to("asha"), say("x")], { tools: [tool], policy });
+    for (const resumed of [first.events, first.events.filter(({ type }) => type !== "tool.result")]) {
+      await run([to("asha"), say("ok")], { tools: [tool], policy, resumed });
+    }
+    expect(sent).toEqual(["asha"]);
   });
 });

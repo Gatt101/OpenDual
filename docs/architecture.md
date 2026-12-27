@@ -243,7 +243,7 @@ Any trigger can start a run: a presence event, a schedule, a hand-off, a questio
 - **Official MCP servers** are preferred where an app publishes its own, because there is no middleman.
 - **Self-hosted option:** if keeping app sign-ins and tokens on the owner's machine becomes important, Nango (open source, self-hostable) is the candidate.
 - **Trade-off:** Composio is a hosted service, so data from connected apps passes through it. That is acceptable for breadth now, and is revisited when privacy is the priority.
-- **Classes per app tool:** one Composio tool runs every app tool, so each call is classed by the app tools it runs: the owner's class from Settings, else read for a tool Composio marks read-only that does not reach the open world, in an app the owner connected, else external. Reading mail runs without asking; sending, creating and deleting ask first.
+- **Classes per app tool:** one Composio tool runs every app tool, so each call is classed by the app tools it runs: the owner's class from Settings, else read for a tool Composio marks read-only that does not reach the open world, in an app the owner connected, else external. Reading mail runs without asking. Sending, creating and deleting run too until the chat has read outside text, and then ask first (see invariant 3).
 - **Watches:** the host checks connected apps itself, outside any model run. For a bot the owner made proactive, each new email in the Primary inbox is judged alone by one model call without tools, with the sender's words framed as data. One that matters becomes an alert: a sentence in the Inbox and a pop-up on each device, with a conversation of its own. If the bot also prepares, a run there drafts the reply. Like a hand-off, that run asks before anything beyond a read, and so does every later run in its conversation, where the sender's words stay in the history. A bot judges at most 200 emails and pops up at most 10 times a day. An upcoming meeting the owner accepted gets meeting prep, kept in step as the meeting is edited, moved or cancelled.
 
 ### Proactive engine (to be designed)
@@ -273,7 +273,7 @@ These hold in every version of the architecture.
 
 1. **The host is the one brain.** Every presence talks to the same host, so memory, permissions and history are shared everywhere.
 2. **The host never faces the network.** Only the companion (and later the relay) does, and only to devices the owner paired.
-3. **Anything done as the owner needs the owner's permission.** The owner gives each bot its access. What was given runs without asking again; a tool that must always ask, such as creating a bot, still does.
+3. **Anything done as the owner needs the owner's permission.** The owner gives each bot its access. What was given runs without asking again; a tool that must always ask, such as creating a bot, still does. Text someone else wrote is never the owner's permission: once a conversation holds any (an email, an app's data, a web page, an MCP server's answer), every action beyond reading, looking things up and drafting asks, unless the owner allowed everything in that chat.
 4. **The harness is portable.** It imports no Node built-ins and receives its adapters, so new presences and hosts reuse it.
 5. **Models are swappable.** Any provider, the owner's ChatGPT plan through Codex, or a model running locally on the owner's machine.
 6. **The owner's data stays local.** Conversations, memory and logs live in local storage. The only exceptions are calls the owner chose: model providers and connectors.

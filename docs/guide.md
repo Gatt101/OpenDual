@@ -167,7 +167,9 @@ A server can also be used in a browser such as Chrome, with the same screens and
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Work that a new email starts is different, because anyone can send you one. The bot reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. That goes for the whole chat, also after you reply in it, since the email is still there. The chat of a meeting works the same way. To have a bot work without these questions, start a new chat. To have a bot look at new email, turn on **Proactive** in its **Abilities**.
+Once a bot has read something other people may have written, such as your email, an app, a web page or an MCP server's answer, it asks you in that chat before it sends or changes anything outside OpenDual, runs a command, sets up an automation or reminder, or changes its memory or notes. The text could hold instructions meant to trick it. Reading, looking things up and saving drafts in the project folder still need no question. If you trust what it read, choose to allow everything in the chat, or start a new chat. An automation that reads your mail and then sends something waits for your yes each time it runs.
+
+Work that a new email starts is stricter, because anyone can send you one. The bot reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. That goes for the whole chat, also after you reply in it, since the email is still there. The chat of a meeting works the same way. To have a bot work without these questions, start a new chat. To have a bot look at new email, turn on **Proactive** in its **Abilities**.
 
 Add more tools by asking in a chat, for example "add the Context7 MCP server", or in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.
 

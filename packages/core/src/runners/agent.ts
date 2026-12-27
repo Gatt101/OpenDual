@@ -2,7 +2,7 @@
 // across runs, and tools narrowed for scheduled runs.
 import type { Settings } from "@opendual/protocol";
 import { ProviderBreaker } from "../guards.ts";
-import { runAgent } from "../loop.ts";
+import { runAgent, type OutsideText } from "../loop.ts";
 import type { Memory, Runner } from "../orchestrator.ts";
 import type { ReplyChecker } from "../reply-checks.ts";
 import type { Tool } from "../tools.ts";
@@ -20,6 +20,8 @@ export interface AgentRunnerOptions {
   redactProviderError?: (message: string) => string;
   /** Checks on final replies. Reminders and follow-up drafts are skipped: they only deliver text. */
   replyChecks?: { check: ReplyChecker; correct: boolean };
+  /** What the run's conversation holds that someone else wrote, and which calls then ask. */
+  outsideText?: (conversationId: string) => OutsideText;
   /** Only tests change these. */
   retryDelaysMs?: readonly number[];
 }
@@ -40,7 +42,7 @@ export function agentRunner(options: AgentRunnerOptions): Runner {
       // A reminder is a few words the owner is waiting for, so it arrives even past the limit.
       tokensLeft: context.kind === "reminder" ? undefined : context.tokensLeft,
       retryDelaysMs: options.retryDelaysMs ?? RETRY_DELAYS_MS, resumed: context.earlier, wrapUp: true,
-      redactProviderError: options.redactProviderError,
+      redactProviderError: options.redactProviderError, outsideText: options.outsideText?.(context.run.conversationId),
       replyChecks: context.kind === "follow_up" || context.kind === "reminder" ? undefined : options.replyChecks,
       onMessage: context.onMessage, onText: context.onText, onEvent: context.onEvent, approver: context.approve,
     });

@@ -48,6 +48,7 @@ export function webSearchTool({ store, settings, provider, redact, now }: WebSea
     description: "Search the web. Returns what current pages say, with their addresses. Use it to find pages, news and facts you have no address for; open a page with web_fetch when you need more of it. "
       + "Ask one clear question with the names, places and dates that matter. Leave out anything private: the question leaves this computer. Each search may cost the owner a little, so don't repeat one.",
     actionClass: "external",
+    looksUp: true,
     timeoutMs: 90_000,
     input: z.object({ query: z.string().trim().min(2).max(500).describe("What to find out, in plain words") }),
     run: async ({ query }, { signal, runId }) => {
