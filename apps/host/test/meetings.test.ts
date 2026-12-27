@@ -33,9 +33,13 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
     question: undefined as { question_id: string; question: string; answering_for?: { person: string; limits: string } } | undefined,
     messages: [] as string[],
     /** The list of tasks, with what people said about each that the agent has not heard yet. */
-    tasks: [] as Array<{ task_id: string; title: string; worker?: string; private: boolean; status: string; log: string[]; messages: string[]; result?: Args }>,
+    tasks: [] as Array<{ task_id: string; key: string; title: string; request: string; worker?: string; private: boolean; status: string; log: string[]; messages: string[]; result?: Args }>,
     /** OpenMeet cannot be reached for the end of a task. */
     down: false,
+    /** What people asked for about a task, told once. */
+    taskNews: [] as object[],
+    /** It lists a task, but its answer gets lost. */
+    lost: false,
     captions: [{ at: 65, speaker: "Sam", text: "We ship on Friday." }],
     /** What the agent said or wrote, in order. */
     said: [] as Array<{ tool: string } & Args>,
@@ -57,9 +61,9 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
       return { captions: state.captions, status: "failed", reason: "timeout_exceeded_waiting_room" };
     } },
     get_decisions: { run: () => ({ decisions: [{ text: "Ship on Friday" }] }) },
-    wait_for_question: { input: ["seconds"], run: async () => {
-      for (let wait = 0; wait < 10 && !state.question && !state.messages.length; wait++) await new Promise((resolve) => setTimeout(resolve, 10));
-      return { question: null, ...here(), recent_captions: state.captions, ...state.question, messages: state.messages.splice(0) };
+    wait_for_question: { input: ["seconds"], run: async ({ seconds }) => {
+      for (let wait = 0; seconds && wait < 10 && !state.question && !state.messages.length; wait++) await new Promise((resolve) => setTimeout(resolve, 10));
+      return { question: null, ...here(), recent_captions: state.captions, ...state.question, messages: state.messages.splice(0), task_news: state.taskNews.splice(0) };
     } },
     request_to_speak: { input: ["text", "question_id", "request_id", ...(current ? ["private"] : [])], run: (args) => {
       if (args.question_id && args.question_id !== state.question?.question_id) throw new Error("Nobody is waiting for that answer any more.");
@@ -68,9 +72,12 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
       return { status: "queued" };
     } },
     message_operator: { input: ["text"], run: (args) => { state.said.push({ tool: "message_operator", ...args }); return { sent: true }; } },
-    report_task: { input: ["title", "request", "private", "request_id", "worker"], run: ({ title, worker, private: held }) => {
-      state.tasks.push({ task_id: `t${state.tasks.length + 1}`, title, worker, private: held, status: "running", log: [], messages: [] } as (typeof state.tasks)[number]);
-      return news(state.tasks.at(-1)!);
+    report_task: { input: ["title", "request", "private", "request_id", "worker"], run: ({ title, request, worker, private: held, request_id: key }) => {
+      // As in OpenMeet, this needs a meeting, and the same request ID gives the first task again.
+      if (!state.meeting) throw new Error("You are not in a meeting. Call join_meeting first.");
+      const known = state.tasks.find((item) => item.key === key);
+      if (!known) state.tasks.push({ task_id: `t${state.tasks.length + 1}`, key, title, request, worker, private: held, status: "running", log: [], messages: [] } as unknown as (typeof state.tasks)[number]);
+      return state.lost ? new Promise<object>(() => {}) : news(known ?? state.tasks.at(-1)!);
     } },
     update_task: { input: ["task_id", "progress"], run: (args) => {
       if (args.progress) task(args).log.push(String(args.progress));
@@ -436,6 +443,7 @@ it("reports slow work of its own, hears a stop from OpenMeet, and reports after 
 
   openmeet.set({ question: { question_id: "q2", question: "Two" } });
   const two = await until(() => openmeet.state.tasks[1]);
+  await until(() => two.log.length || undefined); // Progress is told only once the task ID is saved.
   await first.host.close();
   openmeet.set({ down: true });
   const second = await dual(dataDir, brain);
@@ -445,6 +453,44 @@ it("reports slow work of its own, hears a stop from OpenMeet, and reports after 
   openmeet.set({ down: false, meeting: undefined }); // the call is over by now
   await until(() => two.status === "done" || undefined);
   expect(two.result).toMatchObject({ result: "Saved.", failed: false });
+});
+
+it("lists work again after a restart when OpenMeet's answer got lost, but never in another meeting", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const openmeet = await fakeOpenMeet();
+  const dataDir = await folder(openmeet.url);
+  let finish!: () => void;
+  let held = new Promise<void>((resolve) => { finish = resolve; });
+  const brain: Brain = ({ system, last }) => {
+    if (system.includes(live)) return last ? say("On it.") : call({ name: "hand_off", input: { task: "Compare <a> and <b>" } });
+    return async () => { await held; return { text: "Saved." }; };
+  };
+  openmeet.set({ lost: true, meeting: "m1", question: { question_id: "q1", question: "One" } });
+  const first = await dual(dataDir, brain);
+  const one = await until(() => openmeet.state.tasks[0]);
+  await first.host.close();
+  // Someone asked for a change meanwhile. OpenMeet tells that once, with the first wait.
+  openmeet.set({ lost: false, taskNews: [{ task_id: one.task_id, status: "running", messages: ["Add <c>"] }] });
+  const second = await dual(dataDir, brain);
+  await until(async () => (await Promise.all((await second.chats()).map(({ id }) => second.api<Array<{ text: string }>>(`conversations/${id}/messages`))))
+    .flat().some(({ text }) => /Add (<|&lt;)c>/.test(text)) || undefined);
+  finish();
+  await until(() => one.status === "done" || undefined);
+  expect(one).toMatchObject({ request: "Compare <a> and <b>", result: { result: "Saved." } });
+  expect(openmeet.state.tasks).toHaveLength(1);
+
+  // The same again, but by the time the host is back the Dual is in another call.
+  held = new Promise((resolve) => { finish = resolve; });
+  openmeet.set({ lost: true, question: { question_id: "q2", question: "Two" } });
+  await until(() => openmeet.state.tasks[1]);
+  await second.host.close();
+  finish();
+  openmeet.state.tasks.pop(); // It never got there.
+  openmeet.set({ lost: false, meeting: "m2", question: { question_id: "q3", question: "Hello?" } });
+  const third = await dual(dataDir, ({ system }) => say(system.includes(live) ? "Hi." : "Done."));
+  await until(() => openmeet.state.said.find(({ question_id: id }) => id === "q3"));
+  await until(async () => (await Promise.all((await third.chats()).map(({ id }) => third.runs(id)))).flat().every(({ status }) => status === "finished") || undefined);
+  expect(openmeet.state.tasks).toHaveLength(1);
 });
 
 it("keeps the chat of a meeting that is going on, and lets it be deleted once the notes are written", async () => {

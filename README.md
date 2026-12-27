@@ -11,38 +11,71 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#what-works-today">What works today</a> ·
-  <a href="#choose-your-model">Models</a> ·
-  <a href="#how-it-fits-together">Architecture</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#where-you-use-it">Screens</a> ·
+  <a href="#get-started">Get started</a> ·
+  <a href="#your-data-stays-with-you">Privacy</a> ·
   <a href="#safety-by-design">Safety</a> ·
-  <a href="#development">Development</a>
+  <a href="#choose-your-model">Models</a>
 </p>
 
 ---
 
 <img src="docs/assets/logo.svg" alt="" width="56" align="left">
 
-**OpenDual is your open-source digital counterpart.** It is a personal AI agent that runs on your own machine. It does real work with tools, remembers what matters to you, keeps track of what you promised, and uses only what you gave it. You talk to it from the desktop, the terminal or your phone, and you choose the model it thinks with.
+**OpenDual is your open-source digital counterpart.** It is a personal AI agent that runs on your own computer or server. It does real work with tools, remembers what matters to you, keeps track of what you promised, and uses only what you gave it.
 
 <br clear="left">
 
-## What works today
+<p align="center">
+  <img src="docs/assets/screens/desktop.png" alt="The desktop app. A bot called Remy read two feedback files, wrote a summary and answered with a table. The panel on the right shows what Remy may use: the project folder and the web." width="100%">
+</p>
 
-| | |
-|---|---|
-| 💬 **Chat that gets things done** | A desktop app and a terminal client. Replies stream in, and a run timeline shows every tool call, decision and outcome. |
-| 🧑‍💼 **One Dual, bots for each part of your work** | Say what you do, such as senior engineer, founder or sales. Your Dual takes on your standards and voice, and its bots each do one job: a code reviewer, a status reporter, an inbox sorter. |
-| ✋ **You choose what each bot can use** | A new bot that works with files, or whose job you describe yourself, can read and save in the one folder you choose. Apps, the web and a browser stay off until you turn them on. It uses what it has without asking again, until it has read something others wrote, such as an email. Then it asks before it sends anything, though it can still look things up on the web. Its activity shows everything it did. |
-| 🎙️ **Takes part in meetings** | Through [OpenMeet](https://github.com/Chirag363/OpenMeet), which you run yourself, your Dual joins Google Meet and Zoom calls. It answers aloud when someone says its name, and writes notes when the call ends. You choose whether it asks you before it speaks. [How to set it up](docs/guide.md#join-meetings) |
-| 🧠 **Personal memory** | An editable `owner.md` profile, facts it remembers, recalls and forgets on request, and automatic compaction of long conversations. |
-| ⏰ **Reminders and follow-ups** | "Remind me at…", scheduled routines, and a ledger of the commitments you made, with follow-up drafts for you to approve. |
-| 🛠️ **Tools and MCP** | A project folder you choose, for reading and saving files and reviewing code changes. Web search through your own model when it has one, web pages by address, a private browser you can watch and take over, a desktop shell tool, and any MCP server you add in Settings. |
-| 📱 **Your phone, paired** | An Android app reaches your desktop over an end-to-end encrypted channel after a QR pairing. You can set up your Dual, chat with any of your bots, add and change them, run your automations, and see who is working or waiting for you. |
-| 🔌 **Any model** | Claude, OpenAI, a dozen OpenAI-compatible services, local models through Ollama or LM Studio, or **your ChatGPT subscription**. |
-| 🧪 **Evals** | Scripted scenarios cover every guard and policy outcome. A real run can be turned into a redacted regression test. |
+## What it does
 
-## Quick start
+- **A team that knows your work.** Say what you do, such as founder, senior engineer or sales. Your Dual takes on your standards and voice, and its bots each do one job: sort the inbox, review code, write the status note. A bot can share out a bigger task to the others.
+- **Real work, in the open.** Bots read and save files in the folder you choose, read PDF, Word, Excel and PowerPoint, search the web, and use the apps you connect, such as Gmail and Calendar. Every step shows in the chat.
+- **A browser of its own.** For sites that need clicking or a form, a bot uses a private browser that you can watch and take over. You type passwords yourself, and the bot never sees them.
+- **Work that runs on its own.** Reminders, routines and follow-ups on what you promised. If you turn it on, a bot tells you about the emails that matter and drafts a reply.
+- **It joins your meetings.** Through [OpenMeet](https://github.com/Chirag363/OpenMeet), which you run yourself, your Dual joins Google Meet and Zoom calls, answers aloud when someone says its name, and writes the notes. [How to set it up](docs/guide.md#join-meetings)
+- **Memory you can read.** See what it remembers about you, and delete what you don't want kept.
+- **Any model.** Claude, OpenAI, Gemini and more with your own key, your ChatGPT subscription, or a model that runs on your computer.
+
+The [guide](docs/guide.md) covers each feature, and what OpenDual can't do yet.
+
+## Where you use it
+
+Each of these reaches the same bots, chats and memory. The pictures show an invented company and sample answers.
+
+**On your computer**, plan what runs on its own, and when:
+
+<img src="docs/assets/screens/automations.png" alt="The Automations window with a week of planned work: a weekly plan on Monday, a daily overview each weekday and customer feedback on Wednesday." width="100%">
+
+**In a browser**, use the same screens for the OpenDual on your computer or server:
+
+<img src="docs/assets/screens/browser.png" alt="OpenDual in a browser, in dark colours. A bot called Sol wrote a short status note after reading the launch plan." width="100%">
+
+**On your Android phone**, chat with any bot, answer its questions, and see who is working or waiting for you. The phone pairs with a QR code, and the connection is end-to-end encrypted.
+
+**In a terminal**, talk to the same bots:
+
+```text
+$ pnpm chat --list
+Personal Dual (default) · Founder, Juniper Studio · Ready
+
+Customers
+Iris · Inbox sorter · Ready
+Otto · Outreach writer · Ready
+
+Running the company
+Wren · Weekly planner · Ready
+Sol · Status reporter · Ready
+
+Market
+Remy · Research analyst · Ready
+```
+
+## Get started
 
 ### Download for Windows
 
@@ -59,6 +92,9 @@ The phone app works with OpenDual on your computer or server. On a 64-bit phone,
 Run OpenDual on your own server, so automations keep running when your computer is off. With Docker, start it from two files, then add the server in the desktop app and set it up there, or use it in your browser with the same screens. See [Run OpenDual on a server with Docker](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
 
 ### From source
+
+<details>
+<summary><b>Run or build it yourself</b></summary>
 
 You need [Node.js](https://nodejs.org) 24 or later and [pnpm](https://pnpm.io).
 
@@ -110,6 +146,27 @@ pnpm web      # terminal 2: builds the page and prints a link that signs you in 
 
 Open the link on the same computer, in Chrome, Edge or Firefox. The page is served to that computer only. Whoever is signed in there can do what you can, and have your bots run commands on that computer.
 
+</details>
+
+## Your data stays with you
+
+- **We collect nothing.** There is no OpenDual account, no analytics and no tracking, in the apps or in the installers. We run no server that your chats, files or keys pass through.
+- **Downloading tells us nothing about you.** GitHub hosts the downloads, and shows us how many there were, not who made them.
+- **No cryptocurrency.** OpenDual has no coin, no token, no wallet and no mining. Anything sold as an "OpenDual coin" is not ours.
+- **It is stored where you run it.** Chats, memory and settings stay on your computer or server. The desktop app encrypts your saved keys. Without it, on a server or started from a terminal, they are in a file that only the account running OpenDual can read.
+- **You choose what leaves.** What a bot reads to answer you goes to the model provider you picked. Requests to connected apps go through [Composio](https://composio.dev), and the web pages, MCP servers and meetings you use get what they need. Search by meaning is off until you name a service for it, which then gets what your bots remember. With a model on your own computer, your chats don't go to a model provider at all.
+
+You don't have to take our word for it: all the code is in this repository.
+
+## Safety by design
+
+- **You give access, bot by bot:** bots that work with files, and ones whose job you describe yourself, can read and save in the folder you choose, and everything else is off until you turn it on. You can switch any of it off, and a paired phone can never turn anything on. Tools you turned on run without asking, including ones that send or change things.
+- **Your Dual can run commands:** on your own computer, your main Dual has a command line. It runs with your account's rights, so it can reach files outside the project folder. On a server this is off.
+- **What others write is not your permission:** once a chat has read an email, an app, a web page or an MCP server's answer, the bot asks before it sends anything, runs a command, sets up an automation or changes its memory. Looking things up on the web still needs no question. You can allow everything for that chat.
+- **New bots need your yes:** a new bot suggested in chat always waits for your yes.
+- **Work that stops:** limits on tokens, time and repeated errors end a task that goes in circles. You can stop or pause any bot yourself.
+- **Closed to the network:** the part that holds your data listens only on the machine it runs on. Phones reach it through a separate, encrypted channel.
+
 ## Choose your model
 
 Pick a provider in **Settings**. The model list shows the models that provider offers.
@@ -122,7 +179,7 @@ Pick a provider in **Settings**. The model list shows the models that provider o
 | **On your computer** | Ollama and LM Studio, with no key |
 | **Anything else** | Any server that speaks OpenAI chat completions |
 
-- **Keys:** each server keeps its own key, encrypted on your device. A key is sent only to the server it was saved for, and only over https unless that server runs on your machine.
+- **Keys:** each service has its own key. A key is sent only to the service it was saved for, and only over https unless that service runs on your machine.
 - **OpenAI:** OpenAI itself is called through its current Responses API. Every other service uses chat completions.
 
 <details>
@@ -150,72 +207,6 @@ Choose **ChatGPT subscription**, then **Connect ChatGPT**. Your browser opens Op
 Claude subscriptions are not supported: Anthropic does not allow other apps to offer Claude account sign-in without its approval. Claude works with an API key.
 </details>
 
-## How it fits together
-
-```mermaid
-flowchart LR
-  subgraph you["You"]
-    D["Desktop app"]
-    C["Terminal client"]
-    P["Android app"]
-  end
-  P -- "end-to-end encrypted, paired by QR" --> K["Companion"]
-  D -- "loopback + token" --> H
-  C -- "loopback + token" --> H
-  K -- "loopback + token" --> H
-  subgraph machine["Your machine"]
-    H["Host<br/>agent loop · approvals · memory · scheduler"]
-    S[("SQLite")]
-    H --- S
-  end
-  H --> M["Model providers<br/>Claude · OpenAI · ChatGPT plan · compatible · local"]
-  H --> T["Tools<br/>workspace · web · shell · MCP"]
-  H --> O["OpenMeet<br/>Google Meet · Zoom"]
-```
-
-For the full design, including where OpenDual is heading, see [docs/architecture.md](docs/architecture.md).
-
-The **host** listens only on your own machine. Phones never reach it directly: a separate **companion** process faces the network, and it speaks to paired phones over an encrypted channel.
-
-<details>
-<summary><b>Repository layout</b></summary>
-
-| Path | What it is |
-|---|---|
-| `packages/core` | The portable agent loop, guards, policy and model providers |
-| `packages/protocol` | Shared schemas for the host API and events |
-| `packages/tools` | Workspace, web and shell tools, and the MCP client |
-| `packages/secure-channel` | The encrypted channel used for paired phones |
-| `packages/conversation` | Conversation state shared by the desktop and the phone |
-| `packages/host-client`, `packages/companion-client` | Clients for the host and the companion |
-| `apps/host` | The local host: storage, runs, approvals, memory, scheduling, Codex |
-| `apps/desktop` | The Electron desktop app |
-| `apps/cli` | The terminal client |
-| `apps/companion` | The process that lets paired phones reach the host |
-| `apps/mobile` | The Android app (React Native and Expo) |
-</details>
-
-## Safety by design
-
-- **You give access, bot by bot:** bots that work with files, and ones whose job you describe yourself, can read and save in the folder you choose, and everything else is off until you turn it on. You can switch any of it off, and a paired phone can never turn anything on. Tools you turned on run without asking, including ones that send or change things.
-- **What others write is not your permission:** once a chat has read an email, an app, a web page or an MCP server's answer, the bot asks before it sends anything, runs a command, sets up an automation or changes its memory. Looking things up on the web still needs no question. You can allow everything for that chat.
-- **New bots need your yes:** a new bot suggested in chat always waits for your yes.
-- **Bounded runs:** every run has guards for step limits, token budgets, deadlines, repeated calls and error streaks, plus a provider circuit breaker.
-- **Local and private:** the host listens only on loopback, keys are encrypted with the operating system's credential store, and provider errors are redacted before they are saved or shown.
-- **Your data stays yours:** conversations, memory and logs live in a local SQLite database and data folder that only you can read.
-
-## Development
-
-```sh
-pnpm test            # unit and integration tests
-pnpm lint            # oxlint
-pnpm typecheck       # TypeScript, including the mobile app
-pnpm eval            # scripted evaluation scenarios, report in eval-report.md
-pnpm desktop:smoke   # end-to-end check of the desktop app
-```
-
-The stack is TypeScript (ESM) on Node.js 24, with pnpm workspaces, vitest, oxlint and zod. The core imports no Node built-ins, so it also runs in Electron and React Native.
-
 ## The vision
 
 Beyond a meeting assistant. Beyond a chatbot.
@@ -225,11 +216,17 @@ OpenDual brings the autonomy of personal AI agents like OpenManus, OpenClaw and 
 - **Proactive in the call:** it speaks up when it has something the discussion needs, not only when asked.
 - **Intelligent follow-ups:** it acts on the next steps you approve, straight from its notes.
 
-## Status
+## Development
 
-OpenDual is in early development and is built in public. Everything under [What works today](#what-works-today) runs now. [The vision](#the-vision) describes where it is going.
+```sh
+pnpm test            # unit and integration tests
+pnpm lint            # code style
+pnpm typecheck       # types, including the mobile app
+pnpm eval            # scripted evaluation scenarios, report in eval-report.md
+pnpm desktop:smoke   # end-to-end check of the desktop app
+```
 
-⭐ Star the repository to follow the journey.
+[docs/architecture.md](docs/architecture.md) explains how the parts fit together. OpenDual is in beta and built in public: report a problem in [Issues](https://github.com/Gatt101/OpenDual/issues), and ⭐ star the repository to follow along.
 
 ## License
 
