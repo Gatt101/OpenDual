@@ -52,6 +52,8 @@ it("opens from beside the message box what is left of a plan, or of an API key a
   expect(all).toMatch(/ChatGPT subscription.*This chat.*DeepSeek.*\$4\.20/);
   expect(all).not.toContain("Loading your other services");
   expect(renderToStaticMarkup(<UsageNow usage={usage} open={() => {}} problem />)).toContain("Could not load your other services.");
+  const failed = renderToStaticMarkup(<UsageNow usage={{ ...usage, limits: [], note: "Could not ask ChatGPT." }} open={() => {}} others={[]} problem />);
+  for (const text of ["Could not ask ChatGPT.", "these numbers may be old"]) expect(failed).toContain(text);
   const key = { ...usage, limits: [] };
   const rows = (of: Parameters<typeof usageRows>[0], cost?: string) => usageRows(of, 0, cost).map(({ label, value }) => `${label} ${value}`);
   expect(rows(key)).toEqual(["Used today 1.5K tokens"]);

@@ -40,6 +40,7 @@ function UsageItem({ usage, cost, here }: { usage: ServiceUsage; cost?: string; 
     <div className="usage-head"><Logo id={usage.id} name={usage.name} /><strong>{usage.name}</strong>{here && <small>This chat</small>}</div>
     {usage.limits.length ? <Limits usage={usage} now={now} />
       : <dl className="usage-amounts">{usageRows(usage, now, cost).map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+    {!usage.limits.length && !usage.amounts.length && usage.note && <p className="settings-note">{usage.note}</p>}
   </li>;
 }
 
@@ -59,7 +60,8 @@ export function UsageNow({ usage, cost, others, problem, load, open }: {
         <UsageItem usage={usage} {...(cost && { cost })} here />
         {others?.filter(({ id: other }) => other !== usage.id).map((item) => <UsageItem key={item.id} usage={item} />)}
       </ul>
-      {!others && (problem ? <p className="settings-note">Could not load your other services.</p> : <SkeletonRows rows={1} compact label="Loading your other services" />)}
+      {problem ? <p className="settings-note" role="status">{others ? "Could not refresh, so these numbers may be old." : "Could not load your other services."}</p>
+        : !others && <SkeletonRows rows={1} compact label="Loading your other services" />}
       <button type="button" className="link-button" popoverTarget={id} popoverTargetAction="hide" onClick={open}>See all usage</button>
     </div>
   </>;

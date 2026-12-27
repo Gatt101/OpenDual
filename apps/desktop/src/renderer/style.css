@@ -328,6 +328,7 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .usage-popover li { display: grid; gap: 10px; }
 .usage-popover li + li { padding-top: 14px; border-top: 1px solid var(--line); }
 .usage-popover dl { display: grid; gap: 6px; margin: 0; }
+.usage-popover li > p { margin: 0; }
 .usage-popover > :is(p, .skeleton-list) { margin: 0 0 12px; }
 .usage-popover .usage-head { gap: 8px; font-size: 13px; }
 .usage-popover .usage-head small { margin-inline-start: auto; color: var(--text-3); font-size: 12px; }
