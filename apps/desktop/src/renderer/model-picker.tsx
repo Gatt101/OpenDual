@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, serviceOf, type ConfiguredModel, type Conversation, type CounterpartProfile, type ModelOption, type ModelService, type Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText, presetOf } from "../shared/model-setup.ts";
@@ -13,6 +13,10 @@ export function modelChoices(models: ModelOption[], service: string, selectedSer
   if (service === selectedService && selectedId && !options.some((item) => item.id === selectedId)) options.unshift({ id: selectedId });
   return options.filter((item) => `${item.name ?? ""} ${item.id}`.toLowerCase().includes(query.toLowerCase().trim()));
 }
+
+/** Whether an id only repeats the name, as "gpt-6.2-sol" does for "GPT-6.2-Sol". */
+export const sameWords = (name: string, id: string) => plain(name) === plain(id);
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** What a server from before chats could choose a service takes: a provider, without an address. */
 function providersOnly(settings: Settings): ModelService[] {
@@ -119,12 +123,14 @@ export function ModelPicker({ api, profile, chat, settings, working, savedChat, 
         <div className="model-providers" role="group" aria-label="Provider">
           {services?.map((item) => <button type="button" key={item.id} className="model-provider" aria-label={item.name} title={item.name} aria-pressed={service === item.id}
             onClick={() => { setService(item.id); setQuery(""); setProblem(""); }}><Logo id={item.id} name={item.name} /></button>)}
+          <button type="button" className="model-provider model-provider-add" aria-label="Add a provider" title="Add a provider" onClick={() => { setOpen(false); openSettings(); }}><span className="app-icon"><Plus aria-hidden="true" /></span></button>
         </div>
         <div className="model-choices" aria-label={`${(shown ?? selectedService).name} models`}>
+          <h4>{(shown ?? selectedService).name}</h4>
           {visible.map((item) => <button type="button" key={item.id} className="model-choice" disabled={busy || !shown || (scope === "counterpart" && profile.id === DEFAULT_COUNTERPART_ID)}
             aria-pressed={service === scopeService && item.id === scopeId}
             onClick={() => void save({ kind: "configured", provider: shown!.provider, modelId: item.id, ...(shown!.baseUrl && { baseUrl: shown!.baseUrl }) })}>
-            <span>{item.name && item.name !== item.id ? <>{item.name}<small>{item.id}</small></> : item.id}</span>
+            <span>{item.name && item.name !== item.id ? <>{item.name}{!sameWords(item.name, item.id) && <small>{item.id}</small>}</> : item.id}</span>
             {service === scopeService && item.id === scopeId && <Check aria-hidden="true" />}
           </button>)}
           {!visible.length && <p className="model-menu-note">{listing || (query ? "No models match your search." : "No models available for this provider.")}</p>}
@@ -138,7 +144,6 @@ export function ModelPicker({ api, profile, chat, settings, working, savedChat, 
         {currentOverride && <button type="button" className="quiet-button" disabled={busy} onClick={() => void save(null)}>{scope === "chat" ? `Use ${profile.name}'s model` : "Use default model"}</button>}
         {scope === "counterpart" && working && <p className="model-menu-note">Changing the counterpart model stops its current work.</p>}
         {problem && <p role="alert" className="inline-error">{problem}</p>}
-        <button type="button" className="link-button" onClick={() => { setOpen(false); openSettings(); }}>Manage providers in Settings</button>
       </div>
     </div>}
   </div>;

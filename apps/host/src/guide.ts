@@ -4,7 +4,7 @@
 export const topicIds = ["models", "apps", "meetings", "automations", "bots", "files", "web", "browser", "memory", "phone", "devices", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
 
 export const guide: readonly { id: (typeof topicIds)[number]; title: string; text: string }[] = [
-  { id: "models", title: "Choose a model", text: `1. Open **Settings → Model** and pick a provider.
+  { id: "models", title: "Choose a model", text: `1. Open **Settings → Model**, or choose **+** beside the models in a chat, and pick a provider.
 2. For a ChatGPT subscription, choose **Connect ChatGPT** and sign in on OpenAI's page. It needs OpenAI's Codex app. For other services, paste an API key. Ollama and LM Studio run on this computer and need no key.
 3. Pick a model from the list and save.
 

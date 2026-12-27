@@ -4,7 +4,7 @@ How to use OpenDual, in the same words your Dual reads when you ask it.
 
 ## Choose a model
 
-1. Open **Settings → Model** and pick a provider.
+1. Open **Settings → Model**, or choose **+** beside the models in a chat, and pick a provider.
 2. For a ChatGPT subscription, choose **Connect ChatGPT** and sign in on OpenAI's page. It needs OpenAI's Codex app. For other services, paste an API key. Ollama and LM Studio run on this computer and need no key.
 3. Pick a model from the list and save.
 
