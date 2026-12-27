@@ -150,13 +150,17 @@ Open the link on the same computer, in Chrome, Edge or Firefox. The page is serv
 
 ## Your data stays with you
 
-- **We collect nothing.** There is no OpenDual account, no analytics and no tracking, in the apps or in the installers. We run no server that your chats, files or keys pass through.
+- **We collect nothing.** There is no OpenDual account, and we run no analytics and no tracking, in the apps or in the installers. We run no server that your chats, files or keys pass through. A few parts made by others contact their own makers; the [privacy policy](docs/code-signing-policy.md#privacy-policy) names them.
 - **Downloading tells us nothing about you.** GitHub hosts the downloads, and shows us how many there were, not who made them.
 - **No cryptocurrency.** OpenDual has no coin, no token, no wallet and no mining. Anything sold as an "OpenDual coin" is not ours.
 - **It is stored where you run it.** Chats, memory and settings stay on your computer or server. The desktop app encrypts your saved keys. Without it, on a server or started from a terminal, they are in a file that only the account running OpenDual can read.
 - **You choose what leaves.** What a bot reads to answer you goes to the model provider you picked. Requests to connected apps go through [Composio](https://composio.dev), and the web pages, MCP servers and meetings you use get what they need. Search by meaning is off until you name a service for it, which then gets what your bots remember. With a model on your own computer, your chats don't go to a model provider at all.
 
 You don't have to take our word for it: all the code is in this repository.
+
+### Code signing policy
+
+The Windows installer isn't signed yet. We are applying for free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The [code signing policy](docs/code-signing-policy.md) says who approves a release, how it is built, and what the app sends and to whom.
 
 ## Safety by design
 

@@ -79,6 +79,7 @@ jobs:
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
           "$hash  $($installer.Name)" | Out-File -Encoding ascii "$($installer.FullName).sha256"
           Copy-Item "docs/releases/$env:TAG.md" notes.md
+          Add-Content notes.md "`n[Code signing policy](https://github.com/$env:GH_REPO/blob/main/docs/code-signing-policy.md)"
           Add-Content notes.md "`n**SHA-256** ``$($installer.Name)``: ``$hash``"
           # A tag such as v0.2.0-beta.1 is a beta, which never becomes the latest release or the servers' "latest" image.
           $beta = @(if ($env:TAG -like "*-*") { "--prerelease" })
