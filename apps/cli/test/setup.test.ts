@@ -133,7 +133,7 @@ it("asks a person which service and model, and lets them put it off", async () =
 it("connects a ChatGPT plan with a code, and needs no key or model", async () => {
   const log = join(dataDir, "codex-log");
   writeFileSync(`${log}.account`, "null");
-  setTimeout(() => writeFileSync(`${log}.sign-in`, ""), 1_500);
+  setTimeout(() => writeFileSync(`${log}.sign-in`, ""), 5_000); // Late enough that a busy computer has shown the code.
   const shown = await run([], { answers: ["1"] });
   expect(shown).toContain("https://auth.openai.com/codex/device");
   expect(shown).toContain("ABCD-1234");
