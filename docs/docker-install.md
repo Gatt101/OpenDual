@@ -2,7 +2,7 @@
 
 This puts OpenDual on your own Linux server (a VPS or a computer at home), so your bots and automations keep running when your own computer is off. You start it with three commands, then set it up from the desktop app, [in your browser](#use-it-in-your-browser) or with one command on the server.
 
-**The image is not published yet.** Until it is, [build it yourself](#build-the-image-yourself) in place of step 1.
+**OpenDual is in beta.** There is no full release yet, so step 1 has one extra command that chooses the beta.
 
 You need:
 
@@ -11,6 +11,14 @@ You need:
 - SSH access to the server, and the OpenDual desktop app or a browser on your computer.
 
 ## 1. Start it on the server
+
+In a new folder, choose the beta. [Releases](https://github.com/Gatt101/OpenDual/releases) lists newer ones:
+
+```sh
+echo OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0-beta.1 > .env
+```
+
+Then download two files and start it:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/docker/compose.yaml
@@ -84,7 +92,7 @@ sudo docker compose exec web opendual-web browsers
 sudo docker compose exec web opendual-web sign-out all
 ```
 
-To get links that open your address and sign in by themselves, put the address in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_WEB_URL=https://my-server.tail1234.ts.net`, and run `sudo docker compose up -d`.
+To get links that open your address and sign in by themselves, add the address to the file named `.env` beside `compose.yaml`, for example `OPENDUAL_WEB_URL=https://my-server.tail1234.ts.net`, and run `sudo docker compose up -d`.
 
 Some things still need the desktop app or the server itself: switching between several servers, and opening the files your bots save.
 
@@ -113,7 +121,7 @@ sudo chown -R 10001:10001 /srv/opendual/my-project
 
 ## Update
 
-Back up first, then:
+Back up first. On a beta, change the version in `.env` to the newer one. Then:
 
 ```sh
 sudo docker compose pull
@@ -122,7 +130,7 @@ sudo docker compose up -d
 
 If there is no `seccomp.json` beside your `compose.yaml`, download both files again as in step 1 before you update. Your bots' browser needs them. If you changed `compose.yaml` yourself, make the same changes again.
 
-To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0`. Betas are only installed this way: an update never moves a server to one.
+To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0-beta.1`. Betas are only installed this way: an update never moves a server to one.
 
 ## Back up and restore
 
