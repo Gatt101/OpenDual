@@ -731,6 +731,27 @@ describe("a send that ended without a clear answer", () => {
     }
   });
 
+  it("may be made after a restart when the service had said it failed, or it never began", async () => {
+    const { sent, tool } = sender(() => { throw new ToolFailed("rate limited"); });
+    const failed = await run([to("asha"), say("x")], { tools: [tool], policy });
+    await run([to("asha"), say("ok")], { tools: [tool], policy, resumed: failed.events });
+    expect(sent).toEqual(["asha", "asha"]);
+
+    const stop = new AbortController();
+    const waits = defineTool({ name: "waits", description: "Reads", actionClass: "read", input: z.object({}), run: () => { stop.abort(); return never(); } });
+    const other = sender(() => "sent");
+    const cut = await run([call({ name: "waits", input: {} }, { name: "send", input: { to: "ravi" } })], { tools: [waits, other.tool], policy, signal: stop.signal });
+    expect(other.sent).toEqual([]);
+    await run([to("ravi"), say("ok")], { tools: [waits, other.tool], policy, resumed: cut.events });
+    expect(other.sent).toEqual(["ravi"]);
+  });
+
+  it("keeps its warning when the error is very long", async () => {
+    const { tool } = sender(() => { throw new Error("x".repeat(500)); });
+    const { result } = await run([to("asha"), say("ok")], { tools: [tool], policy, limits: { maxToolResultChars: 200 } });
+    expect(JSON.stringify(result.added)).toContain("It may or may not have gone through");
+  });
+
   it("is still held back after a restart, whether it was cut off or had failed", async () => {
     const { sent, tool } = sender(never);
     const first = await run([to("asha"), say("x")], { tools: [tool], policy });

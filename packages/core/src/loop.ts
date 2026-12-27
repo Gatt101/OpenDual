@@ -129,7 +129,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     } else if (event.type === "tool.result") {
       const call = before.get(event.callId);
       if (call) call.entry.ok = !event.isError;
-      if (call?.key && !event.isError) guards.unclear.delete(call.key);
+      if (call?.key && (!event.isError || event.unclear === false)) guards.unclear.delete(call.key);
     }
   }
 
@@ -383,17 +383,17 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     const errors: Array<boolean | undefined> = [];
     const notRun = (call: ToolUseBlock, index: number, why: string, started: number) => {
       results[index] = { type: "tool_result", tool_use_id: call.id, content: `Not run: ${why}.`, is_error: true };
-      emit({ type: "tool.result", callId: call.id, tool: call.name, isError: true, ms: now() - started, truncated: false });
+      emit({ type: "tool.result", callId: call.id, tool: call.name, isError: true, ms: now() - started, truncated: false, unclear: false });
     };
 
-    const done = (call: ToolUseBlock, index: number, content: string, isError: boolean, started: number) => {
+    const done = (call: ToolUseBlock, index: number, content: string, isError: boolean, started: number, unclear = false) => {
       const cut = content.length > limits.maxToolResultChars;
       const text = cut
         ? `${content.slice(0, limits.maxToolResultChars)}\n[truncated: ${content.length - limits.maxToolResultChars} more characters]`
         : content;
       results[index] = { type: "tool_result", tool_use_id: call.id, content: text, ...(isError ? { is_error: true } : {}) };
       errors[index] = isError;
-      emit({ type: "tool.result", callId: call.id, tool: call.name, isError, ms: now() - started, truncated: cut });
+      emit({ type: "tool.result", callId: call.id, tool: call.name, isError, ms: now() - started, truncated: cut, ...(isError && { unclear }) });
     };
 
     // Gate one call at a time, so the owner sees one question at a time. Reads and lookups run together. A change waits
@@ -458,9 +458,9 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const running = execute(tool, parsed.data).then(({ content, isError, unclear }) => {
         entry.ok = !isError;
         if (reads && !isError) guards.answered(key, content, tool.advances);
-        const mayHaveGone = unclear && reachesOut(tool, actionClass);
+        const mayHaveGone = unclear === true && reachesOut(tool, actionClass);
         if (mayHaveGone) guards.unclear.add(key);
-        done(call, index, mayHaveGone && content !== INTERRUPTED_CALL ? `${content}\n${MAY_HAVE_GONE}` : content, isError, started);
+        done(call, index, mayHaveGone && content !== INTERRUPTED_CALL ? `${MAY_HAVE_GONE}\n${content}` : content, isError, started, mayHaveGone);
       });
       pending.push(running);
       if (alone) await running;
