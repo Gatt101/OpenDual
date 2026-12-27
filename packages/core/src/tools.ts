@@ -27,6 +27,8 @@ export interface Tool<I = unknown> {
   repeatable?: boolean;
   /** The same call moves on each time, such as a "Next" button, so it may go on for as long as each answer is one not seen before. */
   advances?: boolean;
+  /** Only looks something up, though its class is not read. Such calls run side by side; anything else beyond a read runs alone, in order. */
+  looksUp?: boolean;
   /** How long one call may take, when the usual limit is too short for it. */
   timeoutMs?: number;
   run(input: I, context: ToolContext): Promise<string> | string;

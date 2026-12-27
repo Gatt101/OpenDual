@@ -2,6 +2,9 @@ import { linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runAgent } from "@opendual/core/loop";
+import { DEFAULT_POLICY } from "@opendual/core/policy";
+import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import type { Tool } from "@opendual/core/tools";
 import { DEFAULT_LIMITS } from "@opendual/core/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -143,4 +146,16 @@ describe("workspace tools", () => {
     expect(workspaceParts("a//b/./c")).toEqual(["a", "b", "c"]);
     expect(workspaceParts(".")).toEqual([]);
   });
+});
+
+it("keeps both edits of one file made in the same turn, and reads back what was just saved", async () => {
+  const root = await mkdtemp(join(base, "order-"));
+  writeFileSync(join(root, "a.md"), "one\ntwo\n");
+  const edit = (find: string) => ({ name: "write_file", input: { path: "a.md", edits: [{ find, replace: find.toUpperCase() }] } });
+  const { added } = await runAgent({
+    system: "", policy: { ...DEFAULT_POLICY, autoApprove: true }, tools: workspaceTools(root), history: [{ role: "user", content: "x" }],
+    provider: scriptedProvider([call(edit("one"), edit("two"), { name: "read_file", input: { path: "a.md" } }), say("ok")]),
+  });
+  expect(await readFile(join(root, "a.md"), "utf8")).toBe("ONE\nTWO\n");
+  expect(JSON.stringify(added[1]!.content)).toMatch(/ONE.*TWO/);
 });

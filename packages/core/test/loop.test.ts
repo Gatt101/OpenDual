@@ -562,3 +562,43 @@ it("asks for risky calls from the turn after outside text came in, never for rea
   });
   expect(JSON.stringify(denied.result.added)).toContain("Not run: denied");
 });
+
+describe("the order of calls in one turn", () => {
+  const input = z.object({ id: z.string() });
+  function traced() {
+    const log: string[] = [];
+    const tool = (name: string, extra: object) => defineTool({
+      name, description: name, actionClass: "read", input, ...extra,
+      run: async ({ id }) => {
+        log.push(`${id}+`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        log.push(`${id}-`);
+        return id;
+      },
+    });
+    return { log, tools: [tool("look", {}), tool("search", { actionClass: "external", looksUp: true }), tool("change", { actionClass: "write" }), tool("send", { actionClass: "external" })] };
+  }
+  const policy = { ...DEFAULT_POLICY, autoApprove: true };
+
+  it("runs changes alone and in order, and lookups between them together", async () => {
+    const { log, tools } = traced();
+    const { result } = await run([call(
+      { name: "look", input: { id: "a" } }, { name: "search", input: { id: "b" } }, { name: "change", input: { id: "c" } },
+      { name: "send", input: { id: "d" } }, { name: "look", input: { id: "e" } }, { name: "search", input: { id: "f" } },
+    ), say("ok")], { tools, policy });
+    expect(log.slice(0, 2)).toEqual(["a+", "b+"]);
+    expect(log.slice(4, 8)).toEqual(["c+", "c-", "d+", "d-"]);
+    expect(log.slice(8, 10)).toEqual(["e+", "f+"]);
+    expect((result.added[1]!.content as Array<{ content: string }>).map(({ content }) => content)).toEqual(["a", "b", "c", "d", "e", "f"]);
+  });
+
+  it("does not start a change that was waiting when the run stopped, and says so", async () => {
+    const { log, tools } = traced();
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 5);
+    const { result } = await run([call({ name: "look", input: { id: "a" } }, { name: "change", input: { id: "b" } })], { tools, policy, signal: stop.signal });
+    expect(result.outcome).toBe("stopped");
+    expect(log).not.toContain("b+");
+    expect(JSON.stringify(result.added[1])).toContain("Not run: the run was stopped");
+  });
+});

@@ -355,7 +355,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       emit({ type: "tool.result", callId: call.id, tool: call.name, isError, ms: now() - started, truncated: cut });
     };
 
-    // Gate one call at a time, so the owner sees one question at a time; run the allowed ones together.
+    // Gate one call at a time, so the owner sees one question at a time. Reads and lookups run together. A change waits
+    // for the calls before it and holds up those after it, so two edits of a file, or a save and a test, never overlap.
     for (const [index, call] of calls.entries()) {
       const started = now();
       emit({ type: "tool.call", step, callId: call.id, tool: call.name, input: call.input });
@@ -403,12 +404,22 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         notRun(call, index, NOT_ALLOWED[gated.result], started);
         continue;
       }
+      const alone = actionClass !== "read" && !tool.looksUp;
+      if (alone) {
+        await Promise.all(pending);
+        if (signal.aborted || guards.deadline()) {
+          notRun(call, index, "the run was stopped", started);
+          continue;
+        }
+      }
       entry.changes = actionClass !== "read";
-      pending.push(execute(tool, parsed.data).then(({ content, isError }) => {
+      const running = execute(tool, parsed.data).then(({ content, isError }) => {
         entry.ok = !isError;
         if (reads && !isError) guards.answered(key, content, tool.advances);
         done(call, index, content, isError, started);
-      }));
+      });
+      pending.push(running);
+      if (alone) await running;
     }
     await Promise.all(pending);
 
