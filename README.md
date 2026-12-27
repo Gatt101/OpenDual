@@ -158,6 +158,10 @@ Open the link on the same computer, in Chrome, Edge or Firefox. The page is serv
 
 You don't have to take our word for it: all the code is in this repository.
 
+### Code signing policy
+
+The Windows installer isn't signed yet. We are applying for free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The [code signing policy](docs/code-signing-policy.md) says who approves a release, how it is built, and what the app sends and to whom.
+
 ## Safety by design
 
 - **You give access, bot by bot:** bots that work with files, and ones whose job you describe yourself, can read and save in the folder you choose, and everything else is off until you turn it on. You can switch any of it off, and a paired phone can never turn anything on. Tools you turned on run without asking, including ones that send or change things.
