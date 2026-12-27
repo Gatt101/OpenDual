@@ -15,7 +15,7 @@ You need:
 In a new folder, choose the beta. [Releases](https://github.com/Gatt101/OpenDual/releases) lists newer ones:
 
 ```sh
-echo OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0-beta.1 > .env
+echo OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0-beta.2 > .env
 ```
 
 Then download two files and start it:
@@ -130,7 +130,7 @@ sudo docker compose up -d
 
 If there is no `seccomp.json` beside your `compose.yaml`, download both files again as in step 1 before you update. Your bots' browser needs them. If you changed `compose.yaml` yourself, make the same changes again.
 
-To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0-beta.1`. Betas are only installed this way: an update never moves a server to one.
+To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0-beta.2`. Betas are only installed this way: an update never moves a server to one.
 
 ## Back up and restore
 
