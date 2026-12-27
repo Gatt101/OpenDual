@@ -95,7 +95,7 @@ It asks before it presses a button that buys, sends, posts, deletes or agrees to
   { id: "memory", title: "Memory and notes about you", text: `Tell your Dual to remember something, or to forget it. **Settings → Memory** lists saved facts; there you can share one with your other bots or forget it. Each bot otherwise has its own memory.
 
 **Settings → About you** holds your name, time zone and the notes every Dual follows.` },
-  { id: "phone", title: "Use your phone", text: `There is an Android app. It is run from source for now.
+  { id: "phone", title: "Use your phone", text: `There is an Android app for 64-bit phones. On the phone, open [Releases](https://github.com/Gatt101/OpenDual/releases), download the file that ends in \`-android.apk\`, open it, and allow installing from that source when Android asks. A newer version installs over the old one.
 
 1. Open **Settings → Phone** and let a paired phone reach OpenDual.
 2. Choose **Pair a phone** and scan the code with the OpenDual app. The code works once, for a short time.

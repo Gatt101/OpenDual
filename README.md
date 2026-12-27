@@ -50,6 +50,10 @@ Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDua
 
 On a Mac there is no download yet. You can build the app yourself; it is not signed by an Apple developer. See [On a Mac](docs/install.md#on-a-mac).
 
+### Download for Android
+
+The phone app works with OpenDual on your computer or server. On a 64-bit phone, download the file that ends in `-android.apk` from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and open it. Then [pair the phone](docs/guide.md#use-your-phone).
+
 ### Install on a server
 
 Run OpenDual on your own server, so automations keep running when your computer is off. With Docker, start it from two files, then add the server in the desktop app and set it up there, or use it in your browser with the same screens. See [Run OpenDual on a server with Docker](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
@@ -91,7 +95,7 @@ For a single terminal, run `pnpm chat --direct`. It has no bots: it is a standal
 
 #### Phone
 
-In the desktop app, open **Settings → Phone**, turn phone access on and choose **Pair a phone**. Run `pnpm mobile` to start the Android app with Expo, then scan the code. The phone and the computer must be on the same network.
+In the desktop app, open **Settings → Phone**, turn phone access on and choose **Pair a phone**. Install the [Android app](#download-for-android), or run `pnpm mobile` to start it with Expo, then scan the code. The phone and the computer must be on the same network.
 
 #### Another computer
 
