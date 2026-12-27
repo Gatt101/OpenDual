@@ -221,6 +221,9 @@ export function attendMeetings({ store, servers, now, redact }: MeetingOptions) 
   /** The meeting each run of notes is about. */
   const noted = new Map<string, string>();
   const work = new Set<Promise<void>>();
+  /** The jobs this host has put in OpenMeet's list, or is putting there. One that is saved without a task ID and is not here was cut off by a restart. */
+  // ponytail: once per start, so a refusal is not repeated all meeting. A report that times out waits for the next start.
+  const reported = new Set<string>();
 
   function warn(what: string, error: unknown): void {
     if (stopping.signal.aborted) return;
@@ -322,9 +325,17 @@ export function attendMeetings({ store, servers, now, redact }: MeetingOptions) 
     return last ? `Using ${last.replace(/^.*__/, "").replaceAll("_", " ")}` : `${bot ?? "The Dual"} is on it`;
   }
 
-  /** Puts work in OpenMeet's list, where people see how it goes, change it or stop it. */
-  async function report(server: LoadedServer, job: Job, request: string): Promise<void> {
+  /** The task a run was handed, as it was given. */
+  function taskOf(id: string): string | undefined {
+    const run = store.getRun(id);
+    return run && /<task>\n([\s\S]*)\n<\/task>/.exec(firstPlainText(messagesOf(run)[0]?.content))?.[1]?.replaceAll("&lt;", "<");
+  }
+
+  /** Puts work in OpenMeet's list, where people see how it goes, change it or stop it. The same request ID never lists it twice. */
+  async function report(server: LoadedServer, job: Job): Promise<void> {
     if (!toolOf(server, "report_task")) return; // An older OpenMeet. The result is still passed on.
+    reported.add(job.id);
+    const request = taskOf(job.id) ?? job.title;
     const { task_id: taskId } = newsSchema.parse(await call(server, "report_task", {
       title: job.title, request: request.slice(0, 4_000), private: !job.aloud, request_id: job.id, ...(job.bot && { worker: job.bot }),
     }));
@@ -414,7 +425,7 @@ export function attendMeetings({ store, servers, now, redact }: MeetingOptions) 
             const request = firstPlainText(messagesOf(run).find(({ role }) => role === "user")?.content);
             const given = submit({ conversationId: chat.id, origin: { type: "hand_off", runId: run.id, meeting: true }, text: handOffMessage(request, task) });
             if (!given) throw new Error("The bot could not start.");
-            track(report(server, saveJob(server, { id: given.id, meetingId, title, bot: name, runId: given.id, aloud }), task));
+            track(report(server, saveJob(server, { id: given.id, meetingId, title, bot: name, runId: given.id, aloud })));
             return `${name} is on it.`;
           },
         }) as Tool] : []),
@@ -436,10 +447,9 @@ export function attendMeetings({ store, servers, now, redact }: MeetingOptions) 
     if (!own) return;
     await pause(SLOW_MS);
     if (stopping.signal.aborted || store.getRun(own.id)?.status === "finished") return;
-    const task = /<task>\n([\s\S]*)\n<\/task>/.exec(firstPlainText(messagesOf(own)[0]?.content))?.[1]?.replaceAll("&lt;", "<") ?? "Background work";
-    const line = task.split("\n")[0]!;
+    const line = (taskOf(own.id) ?? "Background work").split("\n")[0]!;
     const title = line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
-    await report(server, saveJob(server, { id: own.id, meetingId, title, runId: own.id, aloud }), task);
+    await report(server, saveJob(server, { id: own.id, meetingId, title, runId: own.id, aloud }));
   }
 
   /** Keeps OpenMeet's list of tasks up to date, also after the call. */
@@ -494,6 +504,8 @@ export function attendMeetings({ store, servers, now, redact }: MeetingOptions) 
           continue;
         }
         const meeting = enter(server, heard.meeting_id);
+        // Only in the meeting it came from: OpenMeet lists work it does not know yet under the call going on now.
+        for (const job of jobsOf(server)) if (job.meetingId === heard.meeting_id && !job.taskId && !reported.has(job.id)) track(report(server, job));
         if (heard.question_id !== undefined && heard.question_id !== handled) {
           handled = heard.question_id;
           await respond(server, meeting, questionRequest(heard, meeting.brief), heard.question_id);
