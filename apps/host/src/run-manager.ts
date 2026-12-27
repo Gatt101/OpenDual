@@ -15,6 +15,7 @@ import { draftBlock } from "./app-routines.ts";
 import { TEAM_NOTE, teamPolicy, teammates } from "./team.ts";
 import { counterpartScope, FILE_TOOLS, type Grantable } from "./counterpart-run.ts";
 import { asksOperator, meetingRun, type Team } from "./meetings.ts";
+import { outsideText } from "./outside-text.ts";
 import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
 import { promptText, withRun, type PromptSection } from "./prompt.ts";
@@ -55,7 +56,8 @@ export function runManager(options: RunManagerOptions): Orchestrator {
   const { store } = options;
   const settingsForRun = () => {
     const settings = options.settings();
-    // All that still asks is what only the owner can answer, and a card they fill in takes longer than a yes or no.
+    // All that still asks is what only the owner can answer, and what outside text could have asked for (see
+    // outside-text.ts). A card they fill in takes longer than a yes or no.
     return { ...settings, policy: { ...settings.policy, autoApprove: true, approvalTimeoutMs: Math.max(settings.policy.approvalTimeoutMs, OWNER_ANSWER_MS) } };
   };
   const clock = { now: Date.now };
@@ -158,6 +160,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
       agent: agentRunner({
         provider: options.provider, memory, tools: options.tools, followUpTools: [followUpTool],
         replyChecks: { check: checkReply, correct: options.correctReplies ?? false },
+        outsideText: (conversationId) => outsideText(store, conversationId),
         redactProviderError: options.redactProviderError,
       }),
       realtime: realtimeRunner({ provider: options.provider, memory, redactProviderError: options.redactProviderError }),

@@ -779,9 +779,9 @@ it("loads an editable owner profile and recalls saved facts in new conversations
 });
 
 it("compacts complete history with a tool-free summary turn and keeps the transcript and current tool pair", async () => {
-  const { tool } = testTool();
+  const tool = { ...testTool().tool, name: "write_note" };
   const text = "Past context ".repeat(Math.ceil(HISTORY_CHARS / 13));
-  const firstProvider = scriptedProvider([call({ name: "save", input: { text: "older" }, id: "old_call" }), say(text)]);
+  const firstProvider = scriptedProvider([call({ name: "write_note", input: { text: "older" }, id: "old_call" }), say(text)]);
   const initialSettings = {
     model: "scripted", effort: "low" as const,
     policy: { ...DEFAULT_POLICY, classes: { ...DEFAULT_POLICY.classes, write: "allow" as const } },
@@ -793,7 +793,7 @@ it("compacts complete history with a tool-free summary turn and keeps the transc
   await first.host.close();
 
   const provider = scriptedProvider([
-    say("The first item was saved."), call({ name: "save", input: { text: "current" }, id: "new_call" }), say("Saved both items."),
+    say("The first item was saved."), call({ name: "write_note", input: { text: "current" }, id: "new_call" }), say("Saved both items."),
   ]);
   const second = await fixture({ tools: [tool], provider, initialSettings }, first.dataDir);
   const next = await second.send(conversation.id, "Save a second item.");

@@ -540,3 +540,25 @@ describe("reply checks", () => {
     expect(empty.result.added).toHaveLength(1);
   });
 });
+
+it("asks for risky calls from the turn after outside text came in, never for reads, and still refuses what is denied", async () => {
+  const text = (value: string) => ({ text: value });
+  const asked: string[] = [];
+  const { result } = await run([
+    // The model wrote both calls before it saw what the first one returned.
+    call({ name: "echo", input: text("mail") }, { name: "save", input: text("same turn") }),
+    call({ name: "save", input: text("later") }), call({ name: "echo", input: text("again") }), say("ok"),
+  ], {
+    policy: { ...DEFAULT_POLICY, autoApprove: true },
+    outsideText: { seen: false, from: (tool) => tool === "echo", asks: (tool) => tool === "save" },
+    approver: async ({ input }) => { asked.push((input as { text: string }).text); return true; },
+  });
+  expect(result.outcome).toBe("done");
+  expect(asked).toEqual(["later"]);
+
+  const denied = await run([call({ name: "save", input: text("x") }), say("ok")], {
+    policy: { ...DEFAULT_POLICY, autoApprove: true, tools: { save: "deny" } },
+    outsideText: { seen: true, from: () => true, asks: () => true }, approver: async () => true,
+  });
+  expect(JSON.stringify(denied.result.added)).toContain("Not run: denied");
+});

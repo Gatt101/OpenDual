@@ -40,6 +40,8 @@ export interface RunOptions {
    * the model gets a host note and one more turn. Neither the held reply nor the note is added to the conversation.
    */
   replyChecks?: { check: ReplyChecker; correct: boolean };
+  /** Asks before risky calls once the conversation holds text someone else wrote. */
+  outsideText?: OutsideText;
   signal?: AbortSignal;
   /** Tokens left in the owner's daily limit, read before every model call so chats running side by side share it. */
   tokensLeft?: () => number;
@@ -50,6 +52,16 @@ export interface RunOptions {
   /** When the run has to stop itself, let the model say in one more turn what is done and what it needs. */
   wrapUp?: boolean;
   now?: () => number;
+}
+
+/** Text someone else wrote, such as an email or a web page: it may carry instructions the owner never gave. */
+export interface OutsideText {
+  /** The conversation holds some already, before this run adds anything. */
+  seen: boolean;
+  /** Whether what this tool returns can be someone else's words. */
+  from(tool: string): boolean;
+  /** Whether this call asks the owner once there is outside text, whatever the policy allows. Calls classed as reads never do. */
+  asks(tool: string, input: unknown): boolean;
 }
 
 /** What a history function gets: the run's prompt and tools, its signal, and `spend` to count model calls it makes. */
@@ -87,6 +99,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   const session = options.session ?? newRunId();
   const added: MessageParam[] = [];
   const record: CallRecord[] = [];
+  let outsideSeen = options.outsideText?.seen ?? false;
   /** The reply a check held back, the note about it, and how many messages the run had added by then. */
   let held: { reply: MessageParam; note: MessageParam; at: number } | undefined;
 
@@ -301,6 +314,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
 
       const batch = await runTools(calls, guards.steps);
       append({ role: "user", content: batch.results });
+      // Only from the next turn on: the model wrote these calls before it read any of their results.
+      outsideSeen ||= calls.some(({ name }) => options.outsideText?.from(name));
       const cancelled = interrupted();
       if (cancelled) return cancelled;
       if (batch.tripped) return giveUp(batch.tripped);
@@ -373,7 +388,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         done(call, index, "Not run: this exact call was already made several times. Use what it returned, or go about it another way.", true, started);
         continue;
       }
-      const gated = await gate(policy, options.approver, {
+      const careful = outsideSeen && options.outsideText?.asks(tool.name, parsed.data);
+      const gated = await gate(careful ? { ...policy, askBeyondRead: true } : policy, options.approver, {
         tool: tool.name, actionClass, input: parsed.data, ...(tool.alwaysAsk ? { alwaysAsk: tool.alwaysAsk } : {}),
       }, signal);
       emit({ type: "policy.decision", callId: call.id, tool: tool.name, actionClass, decision: gated.decision, result: gated.result,
