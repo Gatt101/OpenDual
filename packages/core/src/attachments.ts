@@ -9,7 +9,7 @@ const FILE_PATTERN = /^Attached file (.+) \(([^()]*)\):\n\n([\s\S]+)$/;
 /** The label that names an image, since an image block itself has nowhere to keep its name. */
 const IMAGE_PATTERN = /^Attached image (.+) \(([^()]*)\)\.$/;
 
-type Block = { type?: string; text?: string; source?: { media_type?: string; data?: string } };
+type Block = { type?: string; text?: string; source?: { media_type?: string; data?: string }; content?: unknown };
 
 const blocks = (content: MessageParam["content"] | undefined): Block[] => (Array.isArray(content) ? content as Block[] : []);
 
@@ -71,6 +71,34 @@ export function imageBlocks(content: MessageParam["content"] | undefined): Array
   return found;
 }
 
+/** The pictures that tools returned in a message, in the order of their calls. */
+export const toolImages = (content: MessageParam["content"] | undefined): Array<{ mediaType: string; data: string }> =>
+  blocks(content).flatMap((block) => block.type === "tool_result" && Array.isArray(block.content) ? imageBlocks(block.content as MessageParam["content"]) : []);
+
+/** A message with every picture in its tool results replaced by a note. */
+function withoutToolImages(message: MessageParam, note: string): MessageParam {
+  if (!toolImages(message.content).length) return message;
+  return { ...message, content: (message.content as Block[]).map((block) => block.type === "tool_result" && Array.isArray(block.content)
+    ? { ...block, content: (block.content as Block[]).map((part) => part.type === "image" ? { type: "text", text: note } : part) } : block) } as MessageParam;
+}
+
+/** At most twice this many pictures from tools go with a request. Every request carries them again. */
+const RECENT_TOOL_IMAGES = 8;
+
+/**
+ * Leaves out the older pictures from tools, which the model can look at again. They go several at a time: what a provider
+ * remembers of a conversation only counts up to the first change in it.
+ */
+export function withRecentToolImages(messages: readonly MessageParam[]): MessageParam[] {
+  const counts = messages.map(({ content }) => toolImages(content).length);
+  let old = Math.floor(Math.max(0, counts.reduce((sum, count) => sum + count, 0) - RECENT_TOOL_IMAGES) / RECENT_TOOL_IMAGES) * RECENT_TOOL_IMAGES;
+  return messages.map((message, index) => {
+    if (!counts[index] || old < counts[index]!) { old = counts[index] ? 0 : old; return message; }
+    old -= counts[index]!;
+    return withoutToolImages(message, "[picture left out here: it was shown earlier. Read the file again to see it]");
+  });
+}
+
 /** The attachments a stored message carries, in the order they were sent. */
 export function attachmentsOf(content: MessageParam["content"] | undefined): Attachment[] {
   const found: Attachment[] = [];
@@ -108,7 +136,7 @@ export function firstPlainText(content: MessageParam["content"] | undefined): st
 export function withoutAttachments(message: MessageParam): MessageParam {
   if (!Array.isArray(message.content)) return message;
   const content: unknown[] = [];
-  for (const block of message.content) {
+  for (const block of withoutToolImages(message, "[picture]").content as Block[]) {
     const label = labelOf(block as Block);
     if (label) content.push({ type: "text", text: `[attached ${label.kind === "image" ? "image" : "file"}: ${label.name}]` });
     else if ((block as Block).type !== "image") content.push(block);
@@ -116,18 +144,20 @@ export function withoutAttachments(message: MessageParam): MessageParam {
   return { ...message, content } as MessageParam;
 }
 
-/** A message with every image replaced by a note that says the model cannot see it. No image data is left. */
+const NOT_SEEN = "this model did not take the picture, so you have not seen it. Say so if it matters";
+
+/** A message with every image replaced by a note that says the model did not get to see it. No image data is left. */
 export function withoutImages(message: MessageParam): MessageParam {
   if (!Array.isArray(message.content)) return message;
   const names = imageBlocks(message.content);
   let seen = 0;
-  const content: unknown[] = message.content.map((block) => {
+  const content: unknown[] = (withoutToolImages(message, `[${NOT_SEEN}]`).content as Block[]).map((block) => {
     if ((block as Block).type !== "image") return block;
     const image = names[seen++];
     const size = Math.round(((image?.data.length ?? 0) * 3) / 4);
     return {
       type: "text",
-      text: `[attached image: ${image?.name ?? image?.mediaType ?? "image"}${image ? ` (${image.mediaType}, about ${size} bytes)` : ""} — this model cannot see images]`,
+      text: `[attached image: ${image?.name ?? image?.mediaType ?? "image"}${image ? ` (${image.mediaType}, about ${size} bytes)` : ""}: ${NOT_SEEN}]`,
     };
   });
   return { ...message, content } as MessageParam;
@@ -138,7 +168,8 @@ const IMAGE_CHARS = 6_000;
 
 /** Roughly how much of the history budget a message takes, counting an image as a fixed size, not its data. */
 export function historyChars(messages: readonly MessageParam[]): number {
-  return messages.reduce((total, message) => total + (typeof message.content === "string" ? message.content.length
-    : (message.content ?? []).reduce((sum, block) => sum + (block.type === "text" ? block.text.length
-      : block.type === "image" ? IMAGE_CHARS : JSON.stringify(block).length), 0)), 0);
+  const size = (block: Block): number => block.type === "text" ? block.text?.length ?? 0 : block.type === "image" ? IMAGE_CHARS
+    : block.type === "tool_result" && Array.isArray(block.content) ? (block.content as Block[]).reduce((sum, part) => sum + size(part), 0)
+      : JSON.stringify(block).length;
+  return messages.reduce((total, { content }) => total + (typeof content === "string" ? content.length : blocks(content).reduce((sum, block) => sum + size(block), 0)), 0);
 }
