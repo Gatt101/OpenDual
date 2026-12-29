@@ -1,9 +1,10 @@
 import { avatarOf, colorKey, colorOf, worn } from "@opendual/conversation";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import { useEffect, useRef, useState } from "react";
-import { Image, View, type ViewStyle } from "react-native";
+import { Animated, Image, View, type ViewStyle } from "react-native";
 import { AvatarArt, avatarPalette, avatarPresetShape, type AvatarShape } from "./avatar-art";
 import { MascotArt } from "./Mascot";
+import { swing, track, useClock, useStill } from "./motion";
 import { useTheme } from "./theme";
 
 function shapeRadius(shape: AvatarShape, size: number): ViewStyle {
@@ -46,6 +47,19 @@ function useJustDone(state: AvatarState): boolean {
     return () => clearTimeout(timer);
   }, [state]);
   return done;
+}
+
+// Upright at 0, where a picture that may not move stays.
+const sway = track(1, [[0, 0], [0.12, 1.4], [0.25, 2], [0.38, 1.4], [0.5, 0], [0.62, -1.4], [0.75, -2], [0.88, -1.4], [1, 0]]);
+const breathe = swing(1, 1, 1.05);
+
+/** A paper character, gently swaying in its frame, faster while it works. */
+function PaperArt({ held, state, ...art }: Parameters<typeof AvatarArt>[0] & { held?: boolean; state: AvatarState }) {
+  const still = useStill();
+  const clock = useClock(state === "idle" ? 5_600 : 1_800, !still && !held);
+  return <Animated.View style={{ transform: [{ rotate: clock.interpolate({ inputRange: sway.inputRange, outputRange: sway.outputRange.map((angle) => `${angle}deg`) }) }, { scale: clock.interpolate(breathe) }] }}>
+    <AvatarArt {...art} />
+  </Animated.View>;
 }
 
 /** A counterpart's face: its mascot, or the desktop's paper character or uploaded image, shaped and coloured to match. */
@@ -92,7 +106,7 @@ export function Avatar({ profile, size, state = "idle", pleased, held }: {
       {current.kind === "upload" ? (
         <Image source={{ uri: current.data }} style={{ width: size, height: size }} resizeMode="cover" />
       ) : (
-        <AvatarArt preset={current.id} color={color} size={size} />
+        <PaperArt preset={current.id} color={color} size={size} held={held} state={state} />
       )}
     </View>
   );
