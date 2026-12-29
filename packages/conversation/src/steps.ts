@@ -42,6 +42,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   prepare_meeting: () => "Scheduled meeting prep",
   record_commitment: () => "Recorded a promise",
   run_shell: (_path, input) => (input as { background?: unknown } | null)?.background === true ? "Started work in the background" : "Ran a command",
+  undo_files: (_path, input) => (input as { copy?: unknown } | null)?.copy ? "Put project files back" : "Looked at earlier versions of the project",
   check_job: (_path, input) => (input as { stop?: unknown } | null)?.stop === true ? "Stopped work in the background" : "Checked on work in the background",
   connect_app: (_path, input) => { const { found } = connectChoices(input); return found.length ? `Offered to connect ${found.map((item) => item.kind === "app" ? item.app.name : item.server.title).join(", ")}` : "Looked for an app to connect"; },
   opendual_status: () => "Checked OpenDual",
