@@ -5,6 +5,7 @@ import type { MessageParam } from "@opendual/core/types";
 import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { ChatSearch } from "./chat-search.ts";
 import { GrantStore } from "./grants.ts";
+import { JobStore } from "./shell-jobs.ts";
 import { migrations } from "./migrations.ts";
 import { ProactiveStore } from "./proactive.ts";
 import { CHAT_GRANT, CONTINUE_TEXT, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, presetOf, type CounterpartProfile, type Dual } from "@opendual/protocol";
@@ -41,6 +42,7 @@ export class SqliteStore implements Store {
   readonly proactive: ProactiveStore;
   readonly grants: GrantStore;
   readonly chats: ChatSearch;
+  readonly jobs: JobStore;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
@@ -50,6 +52,7 @@ export class SqliteStore implements Store {
     this.proactive = new ProactiveStore(this.db);
     this.grants = new GrantStore(this.db);
     this.chats = new ChatSearch(this.db);
+    this.jobs = new JobStore(this.db);
     try {
       this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
       this.transaction(() => {
@@ -374,7 +377,7 @@ export class SqliteStore implements Store {
       if (firstPlainText(request.message.content) !== CONTINUE_TEXT) break;
       const earlier: Row | undefined = before.get(id);
       // Never what someone else wrote.
-      id = earlier && (earlier.origin === "message" || earlier.origin === "schedule") ? String(earlier.id) : undefined;
+      id = earlier && (earlier.origin === "message" || earlier.origin === "schedule" || earlier.origin === "job") ? String(earlier.id) : undefined;
     }
     return found;
   }
