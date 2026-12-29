@@ -195,16 +195,22 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
       })(context),
     }),
     defineTool({
-      ...shared, name: "browser_look", description: "Read the page now open in your browser again, a later part of a long page, or another open tab.",
-      input: z.strictObject({ from: z.int().min(0).optional().describe("Start at this character, for the rest of a long page"), tab: z.int().min(0).optional().describe("Switch to this open tab first") }),
-      run: ({ from, tab }, context) => step(async (browser, runId) => {
+      ...shared, name: "browser_look", description: "Read the page now open in your browser again, a later part of a long page, or another open tab. With picture, you also see how it looks.",
+      input: z.strictObject({ from: z.int().min(0).optional().describe("Start at this character, for the rest of a long page"), tab: z.int().min(0).optional().describe("Switch to this open tab first"),
+        picture: z.boolean().optional().describe("Look at the page as well, such as to check a design") }),
+      run: ({ from, tab, picture }, context) => step(async (browser, runId) => {
         if (tab !== undefined) {
           const page = tabsOf(browser)[tab];
           if (!page) throw new Error("There is no such tab.");
           browser.page = page;
           await page.bringToFront();
         }
-        return look(browser, runId, from);
+        const text = await look(browser, runId, from);
+        if (!picture || !context.show) return text;
+        const { hidden } = await secretsIn(browser.page);
+        const jpeg = hidden ? undefined : await pictureOf(browser.page);
+        if (jpeg) context.show({ mediaType: "image/jpeg", data: jpeg.toString("base64") });
+        return `${text}\n\n[${jpeg ? "A picture of the page follows." : hidden ? "No picture: a field on the page may hold something private." : "The picture could not be taken."}]`;
       })(context),
     }),
     defineTool({

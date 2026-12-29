@@ -41,7 +41,9 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   remind_me: () => "Set a reminder",
   prepare_meeting: () => "Scheduled meeting prep",
   record_commitment: () => "Recorded a promise",
-  run_shell: () => "Ran a command",
+  run_shell: (_path, input) => (input as { background?: unknown } | null)?.background === true ? "Started work in the background" : "Ran a command",
+  undo_files: (_path, input) => (input as { copy?: unknown } | null)?.copy ? "Put project files back" : "Looked at earlier versions of the project",
+  check_job: (_path, input) => (input as { stop?: unknown } | null)?.stop === true ? "Stopped work in the background" : "Checked on work in the background",
   connect_app: (_path, input) => { const { found } = connectChoices(input); return found.length ? `Offered to connect ${found.map((item) => item.kind === "app" ? item.app.name : item.server.title).join(", ")}` : "Looked for an app to connect"; },
   opendual_status: () => "Checked OpenDual",
   opendual_help: () => "Read OpenDual's guide",
@@ -70,7 +72,7 @@ export function auditNote(entry: AuditEntry): { text: string; warn: boolean } {
   if (entry.outcome === "done") return { text, warn: false };
   return { text: `${text} · ${entry.outcome === "failed" ? "It failed" : "It may not have finished"}`, warn: true };
 }
-const started: Record<string, string> = { schedule: "Automation", connector: "App event", hand_off: "Live conversation", team: "Another bot" };
+const started: Record<string, string> = { schedule: "Automation", connector: "App event", hand_off: "Live conversation", team: "Another bot", job: "Background work" };
 /** What started it, when that was not the owner. */
 export const auditOrigin = ({ origin }: AuditEntry): string | undefined => started[origin];
 

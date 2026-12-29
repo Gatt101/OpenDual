@@ -37,26 +37,52 @@ export interface CommandLimits {
   maxOutputChars: number;
 }
 
-/** Runs a program to its end and returns its exit code and output. Stopping it ends everything it started. */
-export function runProgram(file: string, args: readonly string[], cwd: string, { timeoutMs, maxOutputChars }: CommandLimits, signal: AbortSignal, shell = false): Promise<string> {
+/**
+ * Collects output and keeps the start and, mostly, the end: an error is nearly always in the last lines, and the first ones
+ * say what was run. What is in between is dropped as it arrives, so a command that prints without end fills no memory.
+ */
+export function endsOf(maxChars: number): { add: (text: string) => void; text: () => string } {
+  const room = Math.floor(maxChars / 5);
+  const tail = maxChars - room;
+  let start = "";
+  let end = "";
+  let dropped = 0;
+  const trim = (to: number) => {
+    dropped += Math.max(0, end.length - to);
+    end = end.slice(-to);
+  };
+  return {
+    add: (text) => {
+      const free = room - start.length;
+      if (free > 0) start += text.slice(0, free);
+      end += text.slice(Math.max(0, free));
+      if (end.length > 2 * tail) trim(tail);
+    },
+    text: () => {
+      trim(tail);
+      return (dropped ? `${start}\n[cut: ${dropped} characters left out here]\n${end}` : start + end).toWellFormed();
+    },
+  };
+}
+
+/** Runs a program to its end and returns its exit code and output. Stopping it ends everything it started. `output` can be read while it runs. */
+export function runProgram(file: string, args: readonly string[], cwd: string, { timeoutMs, maxOutputChars }: CommandLimits, signal: AbortSignal, shell = false,
+  output = endsOf(maxOutputChars)): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     signal.throwIfAborted();
-    const child = spawn(file, args, {
-      cwd, shell, env: childEnv(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+    // Errors go out the same way as the rest, or they could arrive before lines printed earlier, and be cut from the middle.
+    // A program that queues its own output, as Node does with a lot at once, can still put them in another order itself.
+    // ponytail: not on Windows, where cmd.exe has no safe way to say this around somebody else's command.
+    const windows = process.platform === "win32";
+    const [program, given] = windows ? [file, args]
+      : ["/bin/sh", ["-c", 'exec "$@" 2>&1', "sh", ...(shell ? ["/bin/sh", "-c", file] : [file, ...args])]];
+    const child = spawn(program, given, {
+      cwd, shell: shell && windows, env: childEnv(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
       // Its own process group on POSIX, so a timeout ends the commands it started too.
-      detached: process.platform !== "win32",
+      detached: !windows,
     });
-    let output = "";
-    let dropped = 0;
-    const collect = (chunk: Buffer) => {
-      const text = chunk.toString("utf8");
-      const room = maxOutputChars - output.length;
-      output += text.slice(0, Math.max(0, room));
-      dropped += Math.max(0, text.length - Math.max(0, room));
-    };
-    child.stdout.on("data", collect);
-    child.stderr.on("data", collect);
-    const shown = () => (output || "(no output)") + (dropped ? `\n[cut: ${dropped} more characters]` : "");
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", output.add);
+    const shown = () => output.text() || "(no output)";
 
     let ended = "";
     const stop = (why: string) => {
@@ -89,7 +115,8 @@ export function runProgram(file: string, args: readonly string[], cwd: string, {
   });
 }
 
-export const COMMAND_LIMITS: CommandLimits = { timeoutMs: 10 * 60_000, maxOutputChars: 20_000 };
+/** With the lines around it, the output stays under what the harness lets one result hold, which would cut the end off again. */
+export const COMMAND_LIMITS: CommandLimits = { timeoutMs: 10 * 60_000, maxOutputChars: 19_000 };
 export const commandInput = z.string().min(1).max(8000).describe("The command line to run");
 
 export function shellTool(cwd: string, options: Partial<CommandLimits> = {}): Tool {

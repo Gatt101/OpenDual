@@ -52,6 +52,9 @@ export function isTooLong(error: unknown): error is Error {
   return error instanceof Error && TOO_LONG.test(error.message);
 }
 
+/** Whether the model refused a request for the pictures in it, which many text models do. */
+export const refusesImages = (error: unknown): boolean => error instanceof Error && /image|vision|multi-?modal|modalit/i.test(error.message);
+
 /** Below this, a shorter conversation helps more than a shorter answer. */
 const MIN_ANSWER_TOKENS = 4_000;
 

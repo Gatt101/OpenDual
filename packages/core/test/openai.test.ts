@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { messageContent } from "../src/attachments.ts";
-import { chatMessages, chatRequest, embed, listModels, openaiCompatibleProvider, responsesRequest, TurnBuilder } from "../src/providers/openai.ts";
+import { chatMessages, chatRequest, embed, listModels, openaiCompatibleProvider, responsesInput, responsesRequest, TurnBuilder } from "../src/providers/openai.ts";
 import { ProviderError, type MessageParam, type TurnRequest } from "../src/types.ts";
 
 describe("core messages to chat completions", () => {
@@ -80,6 +80,25 @@ describe("core messages to chat completions", () => {
 });
 
 describe("core messages to the Responses API", () => {
+  it("sends a tool's picture right after the tool results, since those only hold text", () => {
+    const messages: MessageParam[] = [
+      { role: "assistant", content: [{ type: "tool_use", id: "a", name: "read_file", input: {} }, { type: "tool_use", id: "b", name: "echo", input: {} }] },
+      { role: "user", content: [
+        { type: "tool_result", tool_use_id: "a", content: [{ type: "text", text: "The picture:" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } }] },
+        { type: "tool_result", tool_use_id: "b", content: "echo" },
+      ] },
+    ];
+    const note = expect.stringContaining("not a message from the owner");
+    expect(chatMessages("", messages).slice(1)).toEqual([
+      { role: "tool", tool_call_id: "a", content: "The picture:" }, { role: "tool", tool_call_id: "b", content: "echo" },
+      { role: "user", content: [{ type: "text", text: note }, { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } }] },
+    ]);
+    expect(responsesInput(messages).slice(2)).toEqual([
+      { type: "function_call_output", call_id: "a", output: "The picture:" }, { type: "function_call_output", call_id: "b", output: "echo" },
+      { role: "user", content: [{ type: "input_text", text: note }, { type: "input_image", image_url: "data:image/png;base64,iVBORw0KGgo=" }] },
+    ]);
+  });
+
   it("sends an attached image as an input_image beside the typed text", () => {
     const content = messageContent("", [{ kind: "image", name: "photo.jpg", mediaType: "image/jpeg", data: "/9j/4AAQSkZJRgAB" }]);
     expect(responsesRequest({ system: "", messages: [{ role: "user", content }], tools: [], maxTokens: 10 }, "m").input).toEqual([{

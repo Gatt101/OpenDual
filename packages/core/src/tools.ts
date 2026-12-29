@@ -1,9 +1,17 @@
 import { z } from "zod";
 import type { ActionClass, ToolSpec } from "./types.ts";
 
+/** A picture for the model to look at, as base64. */
+export interface Picture {
+  mediaType: "image/jpeg" | "image/png" | "image/webp";
+  data: string;
+}
+
 export interface ToolContext {
   signal: AbortSignal;
   runId?: string;
+  /** Adds a picture to this call's result, beside its text. Missing where no model reads the result. */
+  show?: (picture: Picture) => void;
 }
 
 export interface Tool<I = unknown> {

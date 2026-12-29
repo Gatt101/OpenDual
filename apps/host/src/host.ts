@@ -13,6 +13,7 @@ import { counterpartTemplates } from "./counterpart-templates.ts";
 import { professions } from "./jobs.ts";
 import { acceptProposal, counterpartTools, createProfile, requireArea, requireRoom, setUpDual, type NewCounterpartOptions } from "./new-counterpart.ts";
 import { pageWatches, WATCH_PAGE } from "./page-watch.ts";
+import { jobBook, jobWatch } from "./shell-jobs.ts";
 import { pdfPrinter } from "./print-pdf.ts";
 import { RequestError } from "./request-error.ts";
 import { Browsers, type BrowserOptions } from "./browser.ts";
@@ -233,7 +234,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     if (!tools) {
       const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...chatSearchTools(store.chats, DEFAULT_COUNTERPART_ID), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
-        ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace, commandsSocket: options.commandsSocket }),
+        ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace, commandsSocket: options.commandsSocket, jobs: jobBook(store) }),
         reserved: builtIn.map((tool) => tool.name), composioKey: options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken, printPdf: options.browser === false ? undefined : pdfPrinter(options.browser?.path),
       });
@@ -251,7 +252,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       root: realpathSync(loaded.workspace),
       // A server's commands reach the project folder and nothing else, so a bot that works there may run them. On the
       // owner's own computer a command can do anything they can, so only their Dual has it.
-      tools: loaded.tools.filter(({ name }) => FILE_TOOLS.includes(name) || (options.serverWorkspace && name === "run_shell")),
+      tools: loaded.tools.filter(({ name }) => FILE_TOOLS.includes(name) || (options.serverWorkspace && ["run_shell", "check_job", "undo_files"].includes(name))),
     };
     const ready = (server: LoadedServer) => ({ ...server, tools: meetings.tools(server.tools).map(commitments) });
     const servers = loaded?.servers.map(ready) ?? [];
@@ -296,7 +297,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   }) : undefined;
   const web = [...search ? [search] : [], ...research ? [research] : []];
   const browsers = given.grantable && given.browser !== false && given.allowRealApps !== false ? new Browsers(join(given.dataDir, "browser"), {
-    ...given.browser, needed: (bot) => store.openApprovals().some(({ conversationId, tool }) => isBrowserTool({ name: tool }) && counterpartOf(conversationId) === bot),
+    ...given.browser, sites: given.commandsSocket, needed: (bot) => store.openApprovals().some(({ conversationId, tool }) => isBrowserTool({ name: tool }) && counterpartOf(conversationId) === bot),
   }) : undefined;
   const browser = browsers?.path === undefined ? undefined : browserTools(browsers, (runId) => {
     const run = runId && store.getRun(runId);
@@ -313,6 +314,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     ...given, tools: [...given.tools, ...web, ...browser ?? [], ...pages ? [pages.tool] : []],
     grantable: { ...given.grantable, ...(web.length && { web: [...given.grantable.web ?? [], ...web] }), ...(browser && { browser }) },
   } : given;
+  const jobs = given.grantable && given.commandsSocket ? jobWatch({ store, socket: given.commandsSocket, submit: (trigger, queued) => manager.submit(trigger, queued) }) : undefined;
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Set<Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);
@@ -1179,6 +1181,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     watchTimer.unref();
     bots.adopt();
     void watches.check();
+    jobs?.start();
     lateTimer = setInterval(() => void options.lateServers().then((late) => tools.push(...late)), LATE_SERVERS_MS);
     lateTimer.unref();
   } catch (error) {
@@ -1198,6 +1201,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     url: `http://${LOOPBACK}:${port}`,
     close: () => closing ??= (async () => {
       stopScheduler();
+      jobs?.stop();
       clearInterval(watchTimer);
       clearInterval(lateTimer);
       indexer.close();

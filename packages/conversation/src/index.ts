@@ -42,7 +42,7 @@ export { CONTINUE_TEXT };
 export function canContinue(thread: Pick<Thread, "messages" | "events">, run: Run): boolean {
   if (run.status !== "finished" || run.lane !== "normal" || run.error === DAILY_LIMIT) return false;
   const { origin } = run;
-  if (origin.type !== "message" && !(origin.type === "schedule" && origin.kind === "cron" && origin.actions && !origin.draftOnly && !origin.saves)) return false;
+  if (origin.type !== "message" && origin.type !== "job" && !(origin.type === "schedule" && origin.kind === "cron" && origin.actions && !origin.draftOnly && !origin.saves)) return false;
   if (!run.outcome || ["done", "stopped", "refused"].includes(run.outcome)) return false;
   // Without any step or reply there is nothing to go on with, unless this was itself an attempt to continue.
   return thread.messages.some((message) => message.runId === run.id && (message.role === "assistant" || message.text === CONTINUE_TEXT))
@@ -63,6 +63,7 @@ export function automatedRequest(origin: RunOrigin, text: string): string | unde
   if (origin.type === "speech" && origin.presence === "meeting") {
     return part("message") ? `Written to you privately in the meeting${part("message")}` : `Asked in the meeting${part("question")}`;
   }
+  if (origin.type === "job") return "Background work ended";
   if (origin.type === "team") return `${origin.by} asked for this: ${origin.task}`;
   if (origin.type === "connector") return appEvents[origin.event];
   if (origin.type !== "schedule") return undefined;

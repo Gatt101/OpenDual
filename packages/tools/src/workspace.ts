@@ -2,8 +2,8 @@
 import { constants, type Stats } from "node:fs";
 import { lstat, mkdir, open, readdir, readlink, realpath, type FileHandle } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from "node:path";
-import { defineTool, type Tool } from "@opendual/core/tools";
-import { guardedName } from "@opendual/protocol";
+import { defineTool, type Picture, type Tool } from "@opendual/core/tools";
+import { attachmentImageMediaTypes, guardedName, isAttachmentImageBase64, MAX_IMAGE_DATA_CHARS } from "@opendual/protocol";
 import { z } from "zod";
 import { documentKind, documentText, MAX_DOCUMENT_BYTES, type DocumentKind } from "./documents/read.ts";
 import { madeHere, writeDocument, type PrintPdf } from "./documents/write.ts";
@@ -225,6 +225,21 @@ export function applyEdits(text: string, edits: readonly { find: string; replace
   }, text);
 }
 
+const PICTURE = /\.(?:png|jpe?g|webp)$/i;
+const MAX_PICTURE_BYTES = Math.floor(MAX_IMAGE_DATA_CHARS / 4) * 3;
+
+/** A picture for the model to look at, or none when the file is not one, whatever its name says. */
+async function readPicture(file: string): Promise<Picture | undefined> {
+  const { bytes, size, cut } = await readBytes(file, MAX_PICTURE_BYTES);
+  if (cut) {
+    throw new Error(`The picture is ${Math.ceil(size / 1024)} KB, and only one up to ${Math.floor(MAX_PICTURE_BYTES / 1024)} KB can be looked at. `
+      + "Make a smaller JPEG copy and read that, such as with: ffmpeg -i big.png -vf \"scale='min(1280,iw)':-2\" -q:v 5 small.jpg");
+  }
+  const data = bytes.toString("base64");
+  const mediaType = attachmentImageMediaTypes.find((type) => isAttachmentImageBase64(type, data));
+  return mediaType && { mediaType, data };
+}
+
 /** One part of a file for a model, by lines, with a note about the rest. */
 export async function readPart(file: string, fromLine: number, signal: AbortSignal): Promise<string> {
   const kind = documentKind(file);
@@ -264,7 +279,7 @@ export function workspaceTools(root: string, { printPdf }: { printPdf?: PrintPdf
     // those, or allowed saving in one folder only, has blocked or limited all of it.
     defineTool({
       name: "read_file",
-      description: "Read a file from the owner's workspace folder: text, PDF, Word (.docx), Excel (.xlsx) or PowerPoint (.pptx). A long file comes in parts: use fromLine for the next one. "
+      description: "Read a file from the owner's workspace folder: text, PDF, Word (.docx), Excel (.xlsx) or PowerPoint (.pptx), or look at a picture (PNG, JPEG or WebP). A long file comes in parts: use fromLine for the next one. "
         + "With `search`, path can also be a folder (\".\" for all of it), and you get the lines that contain that text, with file names and line numbers. "
         + "Search first when you do not know which file something is in.",
       actionClass: "read",
@@ -272,11 +287,14 @@ export function workspaceTools(root: string, { printPdf }: { printPdf?: PrintPdf
         path: pathInput, fromLine: z.int().min(1).optional().describe("The line to start reading at"),
         search: z.string().trim().min(1).max(200).optional().describe("Plain text to find, in any letter case. Not a pattern."),
       }),
-      run: async ({ path, fromLine = 1, search }, { signal }) => {
+      run: async ({ path, fromLine = 1, search }, { signal, show }) => {
         const root = await realRoot;
         const target = await locate(root, path);
         if (search !== undefined) return searchFiles(root, target, search, signal);
-        return readPart(target, fromLine, signal);
+        const picture = show && PICTURE.test(target) ? await readPicture(target) : undefined;
+        if (!picture) return readPart(target, fromLine, signal);
+        show!(picture);
+        return `The picture ${path} (${Buffer.byteLength(picture.data, "base64")} bytes):`;
       },
     }),
     defineTool({

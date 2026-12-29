@@ -21,7 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 RUN npm install --prefix /opt/codex --no-audit --no-fund --ignore-scripts --no-save @openai/codex@0.179.0 && rm -rf /root/.npm
 # An account number no server login has, so only root can read the data folder on the server.
 RUN groupadd --gid 10001 opendual && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin opendual \
-    && install -d -m 0700 -o opendual -g opendual /run/opendual-phone /home/opendual
+    && install -d -m 0700 -o opendual -g opendual /run/opendual-phone /home/opendual \
+    && install -d -m 0755 -o opendual -g opendual /run/opendual-offline
 COPY --from=build /app /app
 # `opendual` chats and `opendual setup` chooses the model, from: docker compose exec host opendual
 RUN printf '#!/bin/sh\nexec node --disable-warning=ExperimentalWarning /app/apps/cli/src/cli.ts "$@"\n' > /usr/local/bin/opendual && chmod 0755 /usr/local/bin/opendual

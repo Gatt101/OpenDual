@@ -68,9 +68,11 @@ After you change it, bots have no file access until you turn it on again in thei
 
 Ask for a file by what is in it, for example "find where the refund rule is written". Bots can search the folder, read long files in parts, and change a few lines without rewriting the rest. Hidden files, installed packages and build folders are left out of a search.
 
-Bots read PDF, Word, Excel and PowerPoint files too, in the folder, in a message you attach them to on your computer, on the web, and in what their browser downloads. They read the text, not the pictures, so a scanned PDF can't be read yet.
+Bots read PDF, Word, Excel and PowerPoint files too, in the folder, in a message you attach them to on your computer, on the web, and in what their browser downloads. They read the text, not the pictures, so a scanned PDF can't be read yet. A bot can look at a PNG, JPEG or WebP picture in the folder, if its model can see pictures.
 
 Attach a ZIP and OpenDual unpacks all of it in your project folder, under **Attachments**, so a bot can use what is in it, such as pictures and fonts. When a bot makes a file for you, it links the file in the chat. In a browser, or from a server, the link downloads it. On your own computer, it shows the file in its folder.
+
+On a server, bots can also keep long work going after they reply, such as rendering a video, and tell you in the chat when it ends. A bot can try out a site it builds, and you can use that site in the bot's **Computer** tab. If a change goes wrong, ask the bot to undo it: OpenDual keeps the project as it was before the latest requests that changed it.
 
 Ask for a document and a bot makes a real one, for example "write the offer letter as a Word file" or "put these numbers in an Excel sheet with a total". PDF files need Brave, Chrome or Edge on the computer. A bot can replace a document it made itself. It never replaces one that you made or changed; it saves its own under a new name.` },
   { id: "web", title: "Search the web", text: `Your Dual can search the web and open pages. To let a bot do it, open its panel, go to **Abilities** and turn on **Web**.

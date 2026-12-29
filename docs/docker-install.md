@@ -112,6 +112,10 @@ Bots with file access can run programs on your server: ffmpeg, Python, Node.js, 
 
 These programs run in a container of their own, named `commands`. It has your project folders in `/srv/opendual` and nothing else: not your keys, chats or settings. It can't reach your private network, or anything that listens only on the server itself. A program gets no internet unless the bot asks for it. After a bot has read an email or a web page in a chat, it needs your approval there before it runs a program with internet.
 
+A program can go on for up to 12 hours after the bot's reply, and the bot tells you when it ends. Restarting OpenDual ends it. A site that a bot serves there opens only in that bot's own browser, which you can use in its Computer tab. Nothing is published on your server.
+
+Before a request first changes a project folder, OpenDual keeps a copy of it, so you can ask the bot to undo. It keeps up to 20 copies and 2 GB, stores each file once, and always leaves 1 GB of the disk free. Files over 200 MB and installed packages, such as `node_modules`, are not kept. A file you delete stays in these copies until newer ones replace them. To remove them all, delete `/var/lib/opendual/project-history`.
+
 Everything in `/srv/opendual` is open to every program, whichever bot runs it, so don't keep passwords there. To turn programs off, delete the `commands` part and the `OPENDUAL_COMMANDS_SOCKET` line of the `host` part from `compose.yaml`, then run `sudo docker compose up -d --remove-orphans`.
 
 ## Where your data is

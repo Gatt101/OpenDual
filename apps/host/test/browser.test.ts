@@ -6,7 +6,11 @@ import { createRequire } from "node:module";
 import { createServer as tcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { gzipSync } from "node:zlib";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import { serveCommands } from "@opendual/tools/commands";
 import type { AddressInfo } from "node:net";
 import type { Tool } from "@opendual/core/tools";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -140,6 +144,33 @@ it("refuses private addresses, by number and by name, for pages and tunnels", as
   expect(hits).toEqual([]);
 });
 
+it("takes localhost to the bots' own sites on a server, and never to this host", async () => {
+  const socket = process.platform === "win32" ? `\\\\.\\pipe\\opendual-sites-${randomUUID()}` : join(tmpdir(), `opendual-sites-${randomUUID()}`);
+  const proxy = await guardedProxy({ sites: socket });
+  cleanup.push(() => proxy.close());
+  const ask = (path: string, headers = {}) => new Promise<string>((resolve, reject) => {
+    request({ host: "127.0.0.1", port: new URL(proxy.url).port, path, headers }, async (answer) => resolve(`${answer.statusCode} ${await text(answer)}`)).on("error", reject).end();
+  });
+  // Nothing serves commands there, so what this computer itself has on that port stays out of reach.
+  expect(await ask(`${base}/next`)).toMatch(/^403 Nothing answers/);
+  expect(hits).toEqual([]);
+  const service = serveCommands(socket);
+  cleanup.push(() => new Promise((resolve) => { service.close(resolve); service.closeAllConnections(); }));
+  await once(service, "listening");
+  const through: unknown[] = [];
+  service.on("connect", ({ url }) => through.push(url));
+  expect(await ask(`${base}/next`)).toBe(`200 ${pages["/next"]}`);
+  expect(through).toEqual([`localhost:${new URL(base).port}`]);
+  // Each request goes that way once, so none of them reached the site from this host directly.
+  expect(await ask(`${base}/next`, { "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors" })).toMatch(/^403/);
+  expect(await ask(`${base}/next`, { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" })).toMatch(/^200/);
+  expect([through.length, hits.length]).toEqual([2, 2]);
+  service.removeAllListeners("connect").on("connect", (_incoming, client) => client.end("HTTP/1.1 502 No\r\n\r\n"));
+  expect(await ask(`${base}/next`)).toMatch(/^403 Nothing answers/);
+  expect(hits).toHaveLength(2);
+  expect(await ask("http://192.168.1.1/")).toMatch(/^403 OpenDual could not/);
+});
+
 it("drops typed values however the snapshot writes them", () => {
   const snapshot = ['- textbox "Name" [ref=e1]: Ada', '- textbox "Code" [ref=e2]:', "  - /placeholder: 000", '  - text: "987"', "- 'textbox \"CVV: 3 digits\" [ref=e4]': \"654\"", '- button "Go" [ref=e5]'].join("\n");
   expect(withoutValues(snapshot)).toBe(['- textbox "Name" [ref=e1]: (hidden)', '- textbox "Code" [ref=e2]: (hidden)', "- 'textbox \"CVV: 3 digits\" [ref=e4]: (hidden)", '- button "Go" [ref=e5]'].join("\n"));
@@ -175,6 +206,19 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     expect(hits).toContain("POST /bought");
     const shop = await use("browser_move", { action: "back" });
     expect(await use("browser_type", { ref: ref(shop, "Find"), text: "x", enter: true })).toContain("Results");
+  });
+
+  it("shows the model the page as a picture, unless it holds something private", async () => {
+    const { browsers } = await fixture();
+    const tools = new Map(browserTools(browsers, () => "bot").map((tool) => [tool.name, tool]));
+    const shown: string[] = [];
+    const use = async (name: string, input: unknown) => tools.get(name)!.run(input, { signal: AbortSignal.timeout(30_000), runId: "run", show: ({ data }) => shown.push(data) });
+    await use("browser_open", { url: `${base}/next` });
+    expect(await use("browser_look", { picture: true })).toContain("Next page");
+    expect(shown.map((data) => Buffer.from(data, "base64").subarray(0, 3).toString("hex"))).toEqual(["ffd8ff"]);
+    await use("browser_open", { url: `${base}/login` });
+    expect(await use("browser_look", { picture: true })).toContain("something private");
+    expect(shown).toHaveLength(1);
   });
 
   it("names the site a button really belongs to, whatever the page says", async () => {
