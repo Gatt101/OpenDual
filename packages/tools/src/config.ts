@@ -6,7 +6,7 @@ import type { Tool } from "@opendual/core/tools";
 import { actionClassSchema } from "@opendual/protocol";
 import { z } from "zod";
 import { APP_RUNNER, APP_TOOL_CLASSES, appCatalog, appToolClassifier, appToolClassSchema, appsServer, type AppCatalog } from "./apps.ts";
-import { serverShellTool } from "./commands.ts";
+import { checkJobTool, serverShellTool, type JobBook } from "./commands.ts";
 import { gitChangesTool } from "./git.ts";
 import { httpTransport, McpClient, mcpTools, stdioTransport, type McpTransport } from "./mcp.ts";
 import type { PrintPdf } from "./documents/write.ts";
@@ -140,6 +140,8 @@ export async function loadTools(dataDir: string, options: {
   restrictedServer?: boolean;
   /** Where a server's container for commands listens (see commands.ts). Without it, a server runs no commands. */
   commandsSocket?: string;
+  /** Remembers the commands that go on in the background there. Without it, none do. */
+  jobs?: JobBook;
   workspace?: string;
   connectTimeoutMs?: number;
   reserved?: readonly string[];
@@ -175,7 +177,7 @@ export async function loadTools(dataDir: string, options: {
   const builtIn = [
     ...workspaceTools(workspace, { printPdf: options.printPdf }),
     // Where commands share the folder, Git runs as one of them: the host's own Git must not read what they can change under it.
-    ...(options.restrictedServer && options.commandsSocket ? [serverShellTool(workspace, options.commandsSocket)] : [gitChangesTool(workspace)]),
+    ...(options.restrictedServer && options.commandsSocket ? [serverShellTool(workspace, options.commandsSocket, options.jobs), ...(options.jobs ? [checkJobTool(options.commandsSocket, options.jobs)] : [])] : [gitChangesTool(workspace)]),
     webFetchTool(),
     ...(options.restrictedServer ? [] : [shellTool(workspace)]),
   ];

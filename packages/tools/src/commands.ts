@@ -1,6 +1,7 @@
 // Commands on a server. They run in a container of their own (`commands` in deploy/docker/compose.yaml), which holds the
 // project folders and programs such as ffmpeg, but none of OpenDual's data: a command can never read a key, a chat or the
 // host's token. The host reaches it over a Unix socket. What comes back is only ever shown to the model as text.
+import { randomUUID } from "node:crypto";
 import { chmodSync, rmSync } from "node:fs";
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { defineTool, type Tool } from "@opendual/core/tools";
@@ -132,21 +133,64 @@ export const jobsOn = async (socketPath: string, signal: AbortSignal): Promise<z
 /** How a job is going, or how it ended. */
 export const lookAtJob = (socketPath: string, id: string, stop: boolean, signal: AbortSignal): Promise<string> => ask(socketPath, "/job", { id, stop }, signal);
 
-export function serverShellTool(cwd: string, socketPath: string): Tool {
+/** Where the host remembers which chat a job belongs to. */
+export interface JobBook {
+  /** Throws when this run may not leave work behind. */
+  add(job: { id: string; command: string }, runId: string | undefined): void;
+  /** Whether the job was started by the same bot. */
+  has(id: string, runId: string | undefined): boolean;
+  /** The bot knows how it ended, so nobody has to be told. */
+  remove(id: string): void;
+}
+
+export function checkJobTool(socketPath: string, book: JobBook): Tool {
+  return defineTool({
+    name: "check_job",
+    description: "See how a background job from run_shell is doing, with its latest output, or stop it. You are told in the chat when a job ends, so do not check over and over.",
+    actionClass: "read",
+    repeatable: true,
+    input: z.object({ job: jobId.describe("The job's id, as run_shell gave it"), stop: z.boolean().default(false).describe("End the job now") }),
+    run: async ({ job, stop }, { signal, runId }) => {
+      if (!book.has(job, runId)) throw new Error("You have no such job. It may have ended already, and then the chat says how.");
+      const text = await lookAtJob(socketPath, job, stop, signal).catch((error: unknown) => {
+        if (error instanceof Error && error.message === LOST_JOB) return LOST_JOB;
+        throw error;
+      });
+      if (!text.startsWith("Still running")) book.remove(job);
+      return text;
+    },
+  });
+}
+
+export function serverShellTool(cwd: string, socketPath: string, book?: JobBook): Tool {
   const { timeoutMs } = COMMAND_LIMITS;
   return defineTool({
     name: "run_shell",
     description: "Run a shell command (/bin/sh, Debian Linux) in the project folder, on the owner's server. Use it to make, convert, build or check things yourself, "
       + "such as rendering a video, instead of asking the owner to run or export anything. There: ffmpeg, Python 3 with pip, Node.js with npm, git, unzip, curl, "
       + "and Chromium at /usr/bin/chromium (run it with --headless=new; it can draw WebGL with --use-angle=swiftshader --enable-unsafe-swiftshader). "
-      + `A command has no internet unless you set internet to true, so set it only to install or download something. Stops after ${timeoutMs / 60_000} minutes: `
-      + "start longer work in the background with nohup, write its output to a file, and check on it. Look at what you made before you say it is done.",
+      + `A command has no internet unless you set internet to true, so set it only to install or download something. Stops after ${timeoutMs / 60_000} minutes. `
+      + (book ? "For longer work, such as a long render, set background to true: it goes on after your reply, and you get a message in this chat when it ends. Tell the owner it is under way and end your reply; do not wait for it. " : "")
+      + "Look at what you made before you say it is done: read_file shows you a picture, and ffmpeg can take one out of a video.",
     actionClass: "external",
     alwaysAsk: true,
     repeatable: true,
     timeoutMs: timeoutMs + 10_000,
-    input: z.object({ command: commandInput, internet: z.boolean().default(false).describe("Whether this command needs the internet") }),
-    run: ({ command, internet }, { signal }) => {
+    input: z.object({ command: commandInput, internet: z.boolean().default(false).describe("Whether this command needs the internet"),
+      ...(book && { background: z.boolean().default(false).describe("Return at once and let the command go on, for up to 12 hours") }) }),
+    run: async (input, { signal, runId }) => {
+      const { command, internet } = input;
+      if (book && "background" in input && input.background) {
+        const id = randomUUID();
+        book.add({ id, command }, runId);
+        try {
+          await startJob(socketPath, { id, command, cwd, internet }, signal);
+        } catch (error) {
+          book.remove(id);
+          throw error;
+        }
+        return `Started in the background as job ${id}. You get a message in this chat when it ends.`;
+      }
       return ask(socketPath, "/", { command, cwd, internet }, signal);
     },
   });
