@@ -20,6 +20,7 @@ export function archiveText(bytes: Buffer): string {
     } catch {
       continue;
     }
+    // oxlint-disable-next-line no-control-regex -- These control bytes indicate binary data.
     if (!text.trim() || /[\u0001-\u0008\u000E-\u001F]/u.test(text)) continue;
     const header = `--- File: ${JSON.stringify(name)} ---\n`;
     const section = (sections.length ? "\n\n" : "") + header + text;
