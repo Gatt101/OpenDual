@@ -1,4 +1,5 @@
-// The shell tool: one command in the workspace folder. It asks the owner every time, whatever the policy says.
+// The shell tool: one command in the workspace folder. On the owner's own computer it runs as the owner. On a server it
+// runs in a container of its own, without OpenDual's keys (see commands.ts).
 import { spawn, type ChildProcess } from "node:child_process";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import { z } from "zod";
@@ -31,71 +32,77 @@ export function killTree(child: ChildProcess): void {
   }
 }
 
-export interface ShellOptions {
-  /** How long a command may run. The tool's own limit is a little longer, so the model still gets the output so far. */
-  timeoutMs?: number;
-  maxOutputChars?: number;
+export interface CommandLimits {
+  timeoutMs: number;
+  maxOutputChars: number;
 }
 
-export function shellTool(cwd: string, options: ShellOptions = {}): Tool {
-  const timeoutMs = options.timeoutMs ?? 10 * 60_000;
-  const maxOutput = options.maxOutputChars ?? 20_000;
+/** Runs a program to its end and returns its exit code and output. Stopping it ends everything it started. */
+export function runProgram(file: string, args: readonly string[], cwd: string, { timeoutMs, maxOutputChars }: CommandLimits, signal: AbortSignal, shell = false): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    signal.throwIfAborted();
+    const child = spawn(file, args, {
+      cwd, shell, env: childEnv(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+      // Its own process group on POSIX, so a timeout ends the commands it started too.
+      detached: process.platform !== "win32",
+    });
+    let output = "";
+    let dropped = 0;
+    const collect = (chunk: Buffer) => {
+      const text = chunk.toString("utf8");
+      const room = maxOutputChars - output.length;
+      output += text.slice(0, Math.max(0, room));
+      dropped += Math.max(0, text.length - Math.max(0, room));
+    };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    const shown = () => (output || "(no output)") + (dropped ? `\n[cut: ${dropped} more characters]` : "");
+
+    let ended = "";
+    const stop = (why: string) => {
+      ended ||= why;
+      killTree(child);
+    };
+    const timer = setTimeout(() => stop(`Timed out after ${Math.round(timeoutMs / 1000)} s`), timeoutMs);
+    const onAbort = () => stop("Stopped");
+    signal.addEventListener("abort", onAbort, { once: true });
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    };
+    child.on("error", (error) => {
+      cleanup();
+      reject(error);
+    });
+    // A command that backgrounds something can exit while its child keeps the output pipes open; stop waiting soon after.
+    child.on("exit", () => {
+      setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, 500).unref();
+    });
+    child.on("close", (code, killedBy) => {
+      cleanup();
+      if (ended) reject(new Error(`${ended}. Output so far:\n${shown()}`));
+      else resolve(`Exit code ${code ?? killedBy}\n${shown()}`);
+    });
+  });
+}
+
+export const COMMAND_LIMITS: CommandLimits = { timeoutMs: 10 * 60_000, maxOutputChars: 20_000 };
+export const commandInput = z.string().min(1).max(8000).describe("The command line to run");
+
+export function shellTool(cwd: string, options: Partial<CommandLimits> = {}): Tool {
+  const limits = { ...COMMAND_LIMITS, ...options };
   return defineTool({
     name: "run_shell",
     description: `Run one shell command in the owner's workspace folder (${process.platform === "win32" ? "cmd.exe" : "/bin/sh"}). `
-      + `The owner approves every command. Stops after ${Math.round(timeoutMs / 1000)} s.`,
+      + `Stops after ${Math.round(limits.timeoutMs / 1000)} s.`,
     actionClass: "external",
     alwaysAsk: true,
     repeatable: true,
-    timeoutMs: timeoutMs + 10_000,
-    input: z.object({ command: z.string().min(1).max(8000).describe("The command line to run") }),
-    run: ({ command }, { signal }) => new Promise<string>((resolve, reject) => {
-      signal.throwIfAborted();
-      const child = spawn(command, {
-        cwd, shell: true, env: childEnv(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
-        // Its own process group on POSIX, so a timeout ends the commands it started too.
-        detached: process.platform !== "win32",
-      });
-      let output = "";
-      let dropped = 0;
-      const collect = (chunk: Buffer) => {
-        const text = chunk.toString("utf8");
-        const room = maxOutput - output.length;
-        output += text.slice(0, Math.max(0, room));
-        dropped += Math.max(0, text.length - Math.max(0, room));
-      };
-      child.stdout.on("data", collect);
-      child.stderr.on("data", collect);
-      const shown = () => (output || "(no output)") + (dropped ? `\n[cut: ${dropped} more characters]` : "");
-
-      let ended = "";
-      const stop = (why: string) => {
-        ended ||= why;
-        killTree(child);
-      };
-      const timer = setTimeout(() => stop(`Timed out after ${Math.round(timeoutMs / 1000)} s`), timeoutMs);
-      const onAbort = () => stop("Stopped");
-      signal.addEventListener("abort", onAbort, { once: true });
-      const cleanup = () => {
-        clearTimeout(timer);
-        signal.removeEventListener("abort", onAbort);
-      };
-      child.on("error", (error) => {
-        cleanup();
-        reject(error);
-      });
-      // A command that backgrounds something can exit while its child keeps the output pipes open; stop waiting soon after.
-      child.on("exit", () => {
-        setTimeout(() => {
-          child.stdout.destroy();
-          child.stderr.destroy();
-        }, 500).unref();
-      });
-      child.on("close", (code, killedBy) => {
-        cleanup();
-        if (ended) reject(new Error(`${ended}. Output so far:\n${shown()}`));
-        else resolve(`Exit code ${code ?? killedBy}\n${shown()}`);
-      });
-    }),
+    timeoutMs: limits.timeoutMs + 10_000,
+    input: z.object({ command: commandInput }),
+    run: ({ command }, { signal }) => runProgram(command, [], cwd, limits, signal, true),
   });
 }
