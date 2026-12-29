@@ -111,6 +111,15 @@ it("does not ask in a chat that has read nothing from outside", async () => {
   expect(app.sent).toHaveLength(1);
 });
 
+it("asks after an email about a server's command only when it wants the internet", () => {
+  const { asks, from } = outsideText({ listMessages: () => [], listRuns: () => [] } as unknown as SqliteStore, "chat");
+  const command = (extra: object) => ({ command: "ffmpeg -i in.mov out.mp4", ...extra });
+  expect(asks("run_shell", command({ internet: false }))).toBe(false); // it has no network, so nothing it read can leave
+  expect(asks("run_shell", command({ internet: true }))).toBe(true);
+  expect(asks("run_shell", command({}))).toBe(true); // the owner's own computer, where commands are never shut in
+  expect([from("run_shell", command({ internet: true })), from("run_shell", command({ internet: false }))]).toEqual([true, false]);
+});
+
 it.each(["web_fetch", "notes__search"])("asks after %s too, since anyone can write what it returns", async (name) => {
   const app = await fixture([call({ name, input: {} }), call(reply(STRANGER)), say("Left it.")]);
   const { id } = await app.chat();

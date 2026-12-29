@@ -36,14 +36,21 @@ function drafts(input: unknown): boolean {
   return typeof path === "string" && !path.split(/[\\/]+/).some((part) => part !== "." && guardedName(part.trim()));
 }
 
+/**
+ * On a server, a command says whether it needs the internet, and one that does not has none (see commands.ts). It holds
+ * no keys either, so all it can do is work on the project files, like saving one. On the owner's own computer a command
+ * can do anything they can, and never says.
+ */
+const internet = (tool: string, input: unknown) => tool === "run_shell" ? (input as { internet?: unknown } | null)?.internet : undefined;
+
 /** What the loop needs to know about a chat before its next run. Read from what was said there, so chats from before this count too. */
 export function outsideText(store: SqliteStore, conversationId: string): OutsideText {
-  const from = (tool: string) => !OWN.has(tool);
+  const from = (tool: string, input: unknown) => !OWN.has(tool) || internet(tool, input) === true;
   return {
     from,
-    asks: (tool, input) => !FREE.has(tool) && !LEAVES.test(tool) && !(tool === "write_file" && drafts(input)),
+    asks: (tool, input) => !FREE.has(tool) && !LEAVES.test(tool) && !(tool === "write_file" && drafts(input)) && internet(tool, input) !== false,
     seen: store.listMessages(conversationId).some(({ message }) => message.role === "assistant" && Array.isArray(message.content)
-      && message.content.some((block) => block.type === "tool_use" && from(block.name)))
+      && message.content.some((block) => block.type === "tool_use" && from(block.name, block.input)))
       // An app's event and what a watched page said arrive in a note of the host's, not through a tool.
       || store.listRuns(conversationId).some(({ origin }) => origin.type === "connector" || (origin.type === "schedule" && origin.page !== undefined)),
   };
