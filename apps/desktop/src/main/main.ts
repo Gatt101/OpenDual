@@ -1,7 +1,8 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { createWriteStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { rename, rm, writeFile } from "node:fs/promises";
 import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
@@ -18,6 +19,7 @@ import { keepsRunning } from "./background.ts";
 import { BrowserAccess } from "./browsers.ts";
 import { PhoneAccess } from "./phone.ts";
 import { TailnetAddress } from "./tailnet.ts";
+import { linkedFile, withUnpackedZip } from "@opendual/host-client/owner-service";
 import { attachmentDocumentKind, documentText } from "@opendual/tools/documents";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
@@ -239,10 +241,33 @@ async function start() {
       if (host.remote) throw new Error("These files are on the server.");
       if (await shell.openPath(join(data, "browser", idSchema.parse(id), "files"))) throw new Error("The folder could not be opened.");
     },
-    [channels.readDocument]: (name: unknown, bytes: unknown) => {
-      const kind = attachmentDocumentKind(z.string().max(300).parse(name));
+    // On this computer the folder opens with the file selected. It is never run: a bot may have made it a program.
+    [channels.openFile]: async (link: unknown) => {
+      const { stream, path, name } = await linkedFile(await host.client(), link);
+      if (!host.remote) {
+        stream.destroy(); // it is there, inside the folder and no link
+        const { path: root } = await service.workspace();
+        return shell.showItemInFolder(join(root!, path));
+      }
+      try {
+        const { canceled, filePath } = await dialog.showSaveDialog(window, { title: "Save this file", defaultPath: name });
+        if (canceled || !filePath) return;
+        const saved = await linkedFile(await host.client(), link);
+        // Under another name until it is whole.
+        await pipeline(saved.stream, createWriteStream(`${filePath}.part`)).then(() => rename(`${filePath}.part`, filePath)).catch(async (cause: unknown) => {
+          await rm(`${filePath}.part`, { force: true });
+          throw new Error("The file could not be saved there. Try again.", { cause });
+        });
+      } finally {
+        stream.destroy();
+      }
+    },
+    [channels.readDocument]: async (value: unknown, bytes: unknown) => {
+      const name = z.string().max(300).parse(value);
+      const kind = attachmentDocumentKind(name);
       if (!kind || !(bytes instanceof ArrayBuffer)) throw new Error("That kind of file cannot be read.");
-      return documentText(new Uint8Array(bytes), kind);
+      const text = await documentText(new Uint8Array(bytes), kind);
+      return kind === ".zip" ? withUnpackedZip(await host.client(), name, Buffer.from(bytes), text) : text;
     },
     [channels.notify]: notify,
     [channels.setTheme]: (theme: unknown) => { nativeTheme.themeSource = z.enum(["system", "light", "dark"]).parse(theme); },

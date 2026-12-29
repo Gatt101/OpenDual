@@ -147,7 +147,7 @@ export function CounterpartWizard({ api, dual, area, dismiss, finish }: {
             <dt>Name</dt><dd>{name}</dd>
             {dual && <><dt>Area</dt><dd>{dual.areas.find(({ id }) => id === draft.areaId)?.name ?? "None"}</dd></>}
             <dt>Handles</dt><dd>{draft.responsibilities.split("\n").filter((line) => line.trim()).join(", ") || "Nothing listed yet"}</dd>
-            <dt>Files</dt><dd>{input?.workspace ? `${input.workspace.access === "write" ? "Read and write" : "Read only"} in ${input.workspace.root}` : "No access"}</dd>
+            <dt>Files</dt><dd>{input?.workspace ? `Reads and saves in ${input.workspace.root}` : "No access"}</dd>
             <dt>Web</dt><dd>{draft.web ? "Searches and opens pages" : "No access"}</dd>
             <dt>Apps</dt><dd>{draft.apps.map((item) => `${appName(item.app)}${item.label ? ` (${item.label})` : ""}: available actions`).join(", ") || "None"}</dd>
             {draft.servers.length > 0 && <><dt>MCP servers</dt><dd>{draft.servers.map((item) => item.name).join(", ")}</dd></>}

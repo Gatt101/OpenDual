@@ -6,7 +6,7 @@ This puts OpenDual on your own Linux server (a VPS or a computer at home), so yo
 
 You need:
 
-- A Linux server, x86-64 or ARM, with 2 GB of memory or more and 5 GB of free disk space. 1 GB of memory is enough if your bots don't use their browser.
+- A Linux server, x86-64 or ARM, with 2 GB of memory or more and 8 GB of free disk space. Give it 4 GB of memory if your bots will make videos. 1 GB is enough if they use neither their browser nor programs.
 - Docker 25 or newer, with Compose. To install it, follow [Docker's own steps](https://docs.docker.com/engine/install/) for your server.
 - SSH access to the server, and the OpenDual desktop app or a browser on your computer.
 
@@ -94,7 +94,7 @@ sudo docker compose exec web opendual-web sign-out all
 
 To get links that open your address and sign in by themselves, add the address to the file named `.env` beside `compose.yaml`, for example `OPENDUAL_WEB_URL=https://my-server.tail1234.ts.net`, and run `sudo docker compose up -d`.
 
-Some things still need the desktop app or the server itself: switching between several servers, and opening the files your bots save.
+A few things still need the desktop app, such as switching between several servers.
 
 ## Your phone
 
@@ -104,7 +104,15 @@ Install Tailscale on the server itself (not in Docker) and on your phone, and si
 
 Nothing. OpenDual listens only on the server's own `127.0.0.1` and, once you turn on phone access, on its Tailscale address. The desktop app connects through SSH, and a browser through Tailscale or SSH. You don't need to open ports 45432, 45433 or 45434 in a firewall, and you should not put a public proxy in front of them.
 
-OpenDual's services run without root rights and can write only to the folders below. A short start-up step runs as root to hand them those folders. `seccomp.json` is Docker's own list of what a container may ask of the system, plus what your bots' browser needs to keep each web page in a sandbox. The shell tool is off on a server.
+OpenDual's services run without root rights and can write only to the folders below. A short start-up step runs as root to hand them those folders. `seccomp.json` is Docker's own list of what a container may ask of the system, plus what your bots' browser needs to keep each web page in a sandbox.
+
+## Programs your bots run
+
+Bots with file access can run programs on your server: ffmpeg, Python, Node.js, Chromium and anything they install. So a bot can render a video or convert files by itself, then link the finished file in the chat for you to download.
+
+These programs run in a container of their own, named `commands`. It has your project folders in `/srv/opendual` and nothing else: not your keys, chats or settings. It can't reach your private network, or anything that listens only on the server itself. A program gets no internet unless the bot asks for it. After a bot has read an email or a web page in a chat, it needs your approval there before it runs a program with internet.
+
+Everything in `/srv/opendual` is open to every program, whichever bot runs it, so don't keep passwords there. To turn programs off, delete the `commands` part and the `OPENDUAL_COMMANDS_SOCKET` line of the `host` part from `compose.yaml`, then run `sudo docker compose up -d --remove-orphans`.
 
 ## Where your data is
 
@@ -128,7 +136,7 @@ sudo docker compose pull
 sudo docker compose up -d
 ```
 
-If there is no `seccomp.json` beside your `compose.yaml`, download both files again as in step 1 before you update. Your bots' browser needs them. If you changed `compose.yaml` yourself, make the same changes again.
+If your `compose.yaml` has no `commands` part, download both files again as in step 1 before you update. Your bots need them for their browser and to run programs. If you changed `compose.yaml` yourself, make the same changes again.
 
 To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0-beta.2`. Betas are only installed this way: an update never moves a server to one.
 

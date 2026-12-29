@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MessageMarkdown } from "../src/renderer/message-markdown.tsx";
-import { webLink } from "@opendual/protocol/web-link";
+import { projectFile, webLink } from "@opendual/protocol/web-link";
 
 describe("assistant reply formatting", () => {
   it("renders the structured Markdown used in saved and streaming replies", () => {
@@ -24,6 +24,14 @@ describe("assistant reply formatting", () => {
     expect(markup).toContain("Unsafe");
     expect(markup).not.toMatch(/<script|<img|href=/);
   });
+});
+
+it("keeps a link to a finished file, and reads its path", () => {
+  const markup = renderToStaticMarkup(<MessageMarkdown text="[film](project:out/my%20film.mp4) [bad](project:)" openLink={() => {}} />);
+  expect(markup).toContain('<a href="project:out/my%20film.mp4">film</a>');
+  expect(markup.match(/href=/g)).toHaveLength(1);
+  expect(projectFile("project:/out/my%20film.mp4")).toBe("out/my film.mp4");
+  for (const link of ["project:", "project:%00", "https://example.com/a.mp4", undefined]) expect(projectFile(link)).toBeUndefined();
 });
 
 it("validates external URLs at the desktop boundary", () => {

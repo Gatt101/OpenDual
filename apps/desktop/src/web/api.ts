@@ -1,6 +1,6 @@
 // What the screens ask when they run in a browser tab. apps/web answers, on the server OpenDual runs on.
 import type { StreamEvent } from "@opendual/protocol";
-import { webLink } from "@opendual/protocol/web-link";
+import { projectFile, webLink } from "@opendual/protocol/web-link";
 import { channels, type ChatPlace, type DesktopApi, type FeedStatus } from "../shared/bridge.ts";
 import { chatFileName, chatMarkdown } from "../shared/export-chat.ts";
 import { diagnosticsReport } from "../shared/diagnostics.ts";
@@ -22,6 +22,15 @@ async function answerTo(path: string, init?: RequestInit): Promise<{ status: num
 }
 
 const post = (path: string, value: unknown) => answerTo(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+
+/** Downloads something the page holds. */
+function save(content: Blob, name: string): void {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(content);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000); // some browsers read a large file only after the click
+}
 
 /** Whether this browser is signed in. */
 export const signedIn = async () => (await answerTo("/api/session")).status === 200;
@@ -108,9 +117,18 @@ export function webApi(signedOut: () => void, desktop = false): DesktopApi {
     remote: async () => ({ active: "server", servers: [{ id: "server", name: desktop ? "your computer" : "your server", target: location.host }] }),
     chooseFolder: async (path) => (await call("setFolder", [path])).value as Awaited<ReturnType<DesktopApi["chooseFolder"]>>,
     async readDocument(name, bytes) {
-      // Only the kind is sent, not what the file is called.
+      // Only the kind is in the address, which a proxy may log. A ZIP is unpacked in a folder of its name.
       const kind = name.slice(name.lastIndexOf("."));
-      return (await asked(answerTo(`/api/document?${new URLSearchParams({ kind })}`, { method: "POST", body: bytes }))).value as string;
+      const headers = { "X-OpenDual-Name": encodeURIComponent(name) };
+      return (await asked(answerTo(`/api/document?${new URLSearchParams({ kind })}`, { method: "POST", body: bytes, headers }))).value as string;
+    },
+    // ponytail: the browser holds the whole file before it saves it. A one-time address would stream it, if files get that large.
+    async openFile(link) {
+      const response = await fetch("/api/file", { method: "POST", headers: { "Content-Type": "application/json", "X-OpenDual-Key": key() }, body: JSON.stringify({ link }) })
+        .catch(() => { throw new Error("OpenDual can't be reached. Check your connection."); });
+      if (response.status === 401) { signedOut(); throw new Error("Sign in again to go on."); }
+      if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? "The file could not be downloaded.");
+      save(await response.blob().catch(() => { throw new Error("The download was cut off. Try again."); }), projectFile(link)!.split("/").at(-1)!);
     },
     async openLink(value) {
       const url = webLink(value);
@@ -123,11 +141,7 @@ export function webApi(signedOut: () => void, desktop = false): DesktopApi {
     /** A browser has no save window, so the chat is downloaded. */
     async exportChat(id) {
       const { chat, bot, state } = (await call("exportChat", [id])).value as { chat: Parameters<typeof chatMarkdown>[0]; bot: string; state: Parameters<typeof chatMarkdown>[2] };
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([chatMarkdown(chat, bot, state)], { type: "text/markdown" }));
-      link.download = chatFileName(chat.title);
-      link.click();
-      URL.revokeObjectURL(link.href);
+      save(new Blob([chatMarkdown(chat, bot, state)], { type: "text/markdown" }), chatFileName(chat.title));
     },
     async copyDiagnostics() {
       const host = await api.status();

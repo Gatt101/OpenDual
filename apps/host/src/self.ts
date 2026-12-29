@@ -29,6 +29,8 @@ export interface SelfOptions {
   ownFolder: string;
   version?: string;
   phone?: () => Promise<PhoneFacts>;
+  /** This host runs on a server. */
+  server?: boolean;
   now: () => number;
   redact: (message: string) => string;
 }
@@ -88,10 +90,20 @@ export function selfKnowledge(options: SelfOptions) {
     if (!root) return "Project folder: not available.";
     const main = profile.id === DEFAULT_COUNTERPART_ID;
     if (!main && profile.workspace?.root !== root) return "Project folder: you have no file access. The owner can allow it in your Abilities tab.";
-    const writes = (main || profile.workspace?.access === "write") && decide(settings.policy, "write_file", "write") !== "deny";
+    const saves = decide(settings.policy, "write_file", "write") !== "deny";
     const name = root === options.ownFolder ? "none chosen, so files go in OpenDual's own folder" : `"${plain(basename(root) || "a whole drive")}"`;
     const lost = grantable.unavailable ? " The folder the owner chose cannot be opened right now." : "";
-    return `Project folder: ${name}, ${writes ? "read and write" : "read only"}.${lost}`;
+    return `Project folder: ${name}, ${saves ? "which you read and save in" : "which you read; the owner's rules block saving"}.${lost} To give the owner a file from it, link it in your reply by its path in the folder, with %20 for a space: [film.mp4](project:out/film.mp4). They get it with one click.`;
+  }
+
+  /** Only on a server: elsewhere the owner's Dual alone runs commands, and its tool says all there is to know. */
+  function commandsLine(profile: CounterpartProfile, settings: Settings): string | undefined {
+    if (!options.server) return undefined;
+    const shell = grantable?.workspace?.tools.find(({ name }) => name === "run_shell");
+    if (!shell) return "Commands: this server runs none. The owner can turn them on by updating OpenDual on the server with Docker and its new compose.yaml.";
+    const usable = (profile.id === DEFAULT_COUNTERPART_ID || profile.workspace?.root === grantable?.workspace?.root) && decide(settings.policy, shell.name, shell.actionClass) !== "deny";
+    return usable ? "Commands: you can run programs on this server, in a place of their own that holds the project folder and none of the owner's keys. Render, convert, build and test there yourself, and hand over the finished file."
+      : "Commands: you cannot run programs without file access. The owner can allow it in your Abilities tab.";
   }
 
   function browserLine(profile: CounterpartProfile): string {
@@ -149,7 +161,7 @@ export function selfKnowledge(options: SelfOptions) {
     // The owner may have just used a Connect button, so what was known before it is not repeated as fact.
     const connections = options.now() - offeredAt < OFFERED_MS ? undefined : outside.connections;
     return [
-      versionLine, modelLine(settings), appsLine(profile, connections), folderLine(profile, settings), browserLine(profile),
+      versionLine, modelLine(settings), appsLine(profile, connections), folderLine(profile, settings), commandsLine(profile, settings), browserLine(profile),
       automationsLine(profile, settings), teamLine(profile), main ? phoneLine(outside.phone) : undefined,
     ].filter((line) => line !== undefined);
   }

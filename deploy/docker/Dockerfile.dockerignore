@@ -23,6 +23,7 @@
 !packages/*/package.json
 !packages/*/src
 !deploy/docker/prepare
+!deploy/docker/commands
 **/node_modules
 **/.omc
 **/.env*

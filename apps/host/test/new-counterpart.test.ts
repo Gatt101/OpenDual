@@ -77,7 +77,7 @@ it("creates the Dual with the owner's name and only the access they ticked, its 
   expect(asked).toMatchObject({ tool: "propose_counterpart", input: { name: "Invoice Tracker" } });
   expect(await app.duals()).toEqual([]);
 
-  const choice = { name: "Ivy", role: "Bookkeeper", workspace: { root, access: "read" } };
+  const choice = { name: "Ivy", role: "Bookkeeper", workspace: { root, access: "write" } };
   const { status, data } = await app.answer(asked.id, "approve", choice);
   expect(status).toBe(200);
   expect(approvalSchema.parse(data)).toMatchObject({ status: "approved", choice });
@@ -92,7 +92,7 @@ it("creates the Dual with the owner's name and only the access they ticked, its 
   const [first] = await app.json(`/v1/conversations?counterpartId=${asked.id}`, conversationsSchema);
   expect(await app.json("/v1/routines", routineOverviewSchema)).toMatchObject([{ routine: { name: "Weekly list", enabled: false, conversationId: first!.id } }]);
   expect(toolResult(provider)).toContain("Created Ivy (Bookkeeper)");
-  expect(toolResult(provider)).toContain("project folder (read only)");
+  expect(toolResult(provider)).toContain("project folder");
   expect((await app.answer(asked.id, "approve", choice)).status).toBe(409);
 });
 

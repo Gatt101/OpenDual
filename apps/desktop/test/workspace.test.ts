@@ -70,11 +70,10 @@ it("marks a counterpart unread only for work finished after the owner last looke
 it("sums up a counterpart's access for the composer in plain words", () => {
   const scoped = { id: "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a10", workspace: { root: "/work", access: "write" } } as CounterpartProfile;
   expect(accessSummary(undefined, null)).toBe("Uses available tools automatically");
-  expect(accessSummary(scoped, "/work")).toBe("Reads your project · writes automatically");
-  expect(accessSummary({ ...scoped, workspace: { root: "/work", access: "read" } }, "/work")).toBe("Reads your project · cannot write");
+  expect(accessSummary(scoped, "/work")).toBe("Reads and saves in your project · acts automatically");
   expect(accessSummary(scoped, "/moved")).toBe("No file access");
   const gmail = { account: "ca_1", app: "gmail", access: "read" } as const;
-  expect(accessSummary({ ...scoped, apps: [gmail], web: true }, "/work")).toBe("Reads your project · uses Gmail and the web · acts automatically");
+  expect(accessSummary({ ...scoped, apps: [gmail], web: true }, "/work")).toBe("Reads and saves in your project · uses Gmail and the web · acts automatically");
   expect(accessSummary({ ...scoped, workspace: null, apps: [gmail] }, "/work")).toBe("Uses Gmail · acts automatically");
   expect(accessSummary({ ...scoped, workspace: null, apps: [{ ...gmail, access: "write" }] }, "/work")).toBe("Uses Gmail · acts automatically");
 });

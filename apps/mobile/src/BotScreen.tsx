@@ -18,7 +18,7 @@ import { fonts, useTheme } from "./theme";
 /** What it may use, a line each. */
 function usesText(uses: NonNullable<PhoneBot["uses"]>): string[] {
   return [
-    uses.files === "write" ? "Reads and saves files in the project folder" : uses.files === "read" && "Reads files in the project folder",
+    uses.files !== "none" && "Reads and saves files in the project folder",
     uses.web && "Searches the web and opens pages", uses.browser && "Uses its own browser",
     ...uses.apps.map(({ app, access }) => `${appName(app)}${access === "read" ? ", reading only" : ""}`), ...uses.servers.map(appName),
   ].filter((line) => typeof line === "string");

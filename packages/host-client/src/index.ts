@@ -20,12 +20,13 @@ export class HostError extends Error {
 async function jsonRequest(url: URL, agent: Agent, { token, body: value, method = "GET", maxBytes = 4 * 1024 * 1024, timeoutMs = 10_000, headers = {} }: {
   token?: string;
   headers?: Record<string, string>;
+  /** Sent as JSON, or bytes as they are. */
   body?: object;
   method?: "GET" | "POST" | "PUT" | "DELETE";
   maxBytes?: number;
   timeoutMs?: number;
 }) {
-  const body = value === undefined ? undefined : JSON.stringify(value);
+  const body = value === undefined || Buffer.isBuffer(value) ? value : JSON.stringify(value);
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     const outbound = request(url, {
       agent,
@@ -33,7 +34,7 @@ async function jsonRequest(url: URL, agent: Agent, { token, body: value, method 
       headers: {
         ...headers,
         ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
-        ...(body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }),
+        ...(body === undefined ? {} : { "Content-Type": Buffer.isBuffer(body) ? "application/octet-stream" : "application/json", "Content-Length": Buffer.byteLength(body) }),
       },
       signal: AbortSignal.timeout(timeoutMs),
     }, resolve);
@@ -107,6 +108,35 @@ export function hostClient(port: number, token: string, verifyError = "Could not
         return schema.parse(value);
       } finally {
         agent.destroy();
+      }
+    },
+    /** Opens a file of the project folder to read. Its Content-Length says how large it is. */
+    async file(path: string): Promise<IncomingMessage> {
+      const agent = await connect();
+      try {
+        const url = new URL("/v1/files", base);
+        url.searchParams.set("path", path);
+        const response = await new Promise<IncomingMessage>((resolve, reject) => {
+          const outbound = request(url, { agent, headers: { ...headers, Authorization: `Bearer ${token}` } }, (incoming) => {
+            outbound.setTimeout(0);
+            resolve(incoming);
+          });
+          outbound.once("error", reject);
+          outbound.setTimeout(10_000, () => outbound.destroy(new Error("The file did not open in time.")));
+          outbound.end();
+        });
+        if (response.statusCode !== 200) {
+          const chunks: Buffer[] = [];
+          for await (const chunk of response as AsyncIterable<Buffer>) chunks.push(chunk);
+          const error = errorSchema.safeParse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+          throw new HostError(response.statusCode ?? 0, error.data?.error ?? "The file could not be opened.");
+        }
+        response.once("close", () => agent.destroy());
+        response.on("error", () => {}); // a reader that is not there yet; the one that comes sees it too
+        return response;
+      } catch (error) {
+        agent.destroy();
+        throw error;
       }
     },
     /** Sends one presence event to the host and returns what the host answered. */

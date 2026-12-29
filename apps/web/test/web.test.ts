@@ -318,7 +318,7 @@ async function host() {
   let running!: OpenDualHost;
   const start = async () => {
     running = await startHost({
-      dataDir, port, provider: scriptedProvider([say("Hello from the server.")]), tools: [],
+      dataDir, port, provider: scriptedProvider([say("Hello from the server.")]), browser: false, allowRealApps: false,
       manage: { vault: new KeyFile(dataDir), restart: () => { restarted = running.close().then(start); } },
     });
     port = Number(new URL(running.url).port);
@@ -382,20 +382,29 @@ it("runs the desktop app's own screens' calls from a browser: chat live, restart
     "skill/logo.png": "\u0000binary",
     "skill/SKILL.md": "# Motion",
   }))], "motion.ZIP");
-  expect(await readFileAttachment(skillZip, api.readDocument)).toEqual({
-    attachment: {
-      kind: "text", name: "motion.ZIP", mediaType: "text/plain",
-      text: '--- File: "skill/SKILL.md" ---\n# Motion\n\n--- File: "skill/example.ts" ---\nexport const speed = 2;',
-    },
-    cut: false,
-  });
+  const attached = await readFileAttachment(skillZip, api.readDocument);
+  expect(attached).toMatchObject({ attachment: { kind: "text", name: "motion.ZIP", mediaType: "text/plain" }, cut: false });
+  const text = attached.attachment.kind === "text" ? attached.attachment.text : "";
+  expect(text).toMatch(/^\[Unpacked in the project folder: Attachments\/motion, 3 files\./);
+  expect(text.endsWith('--- File: "skill/SKILL.md" ---\n# Motion\n\n--- File: "skill/example.ts" ---\nexport const speed = 2;')).toBe(true);
   const largeZip = new File([new Uint8Array(writeZip({
     "skill/SKILL.md": "x".repeat(MAX_TEXT_ATTACHMENT_CHARS),
   }))], "large.zip");
   expect(await readFileAttachment(largeZip, api.readDocument)).toMatchObject({
-    attachment: { text: expect.stringContaining("[cut: only part of the ZIP text fits a message.") },
-    cut: true,
+    attachment: { text: expect.stringContaining("[cut: read the rest in the folder named above.]") },
+    cut: false, // nothing for the owner to do: the bot has all of it in the folder
   });
+  // A picture is in none of the text above, and comes back whole.
+  const saved: { name: string; content: Blob }[] = [];
+  const link = { href: "", download: "", click() { saved.push({ name: this.download, content: made }); } };
+  let made = new Blob();
+  vi.stubGlobal("document", { createElement: () => link });
+  vi.spyOn(URL, "createObjectURL").mockImplementation((content) => { made = content as Blob; return "blob:x"; });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  await api.openFile("project:Attachments/motion/logo.png");
+  expect([saved[0]!.name, await saved[0]!.content.text()]).toEqual(["logo.png", "\u0000binary"]);
+  await expect(api.openFile("project:Attachments/gone.mp4")).rejects.toThrow("not in the project folder any more");
+  await expect(api.openFile("project:..%2F..%2Ftoken")).rejects.toThrow("may not go up");
   await expect(readFileAttachment(new File(["broken"], "broken.zip"), api.readDocument)).rejects.toThrow("damaged");
   const connecting = api.connectApp("gmail");
   expect(open).toHaveBeenCalledTimes(1); // at the click, before anything is asked
@@ -422,7 +431,7 @@ it("answers every call the screens make, but for what only a computer's own wind
   for (const method of Object.keys(channels)) {
     if ((await ask(port, "/api/call", { method: "POST", body: { method, args: [] }, headers: signedAs(signed) })).status === 404) unknown.push(method);
   }
-  const inThePage = ["openLink", "chooseFolder", "watch", "remote", "readDocument", "setTheme", "copyDiagnostics", "copyMessage", "event", "feedStatus", "ready", "notify", "openChat"];
+  const inThePage = ["openLink", "chooseFolder", "watch", "remote", "readDocument", "openFile", "setTheme", "copyDiagnostics", "copyMessage", "event", "feedStatus", "ready", "notify", "openChat"];
   const hidden = ["connectRemote", "chooseSshKey", "ownSshKey", "switchComputer", "removeRemote", "openDataFolder", "openDownloads", "devices", "setDevices", "deviceCode", "cancelDeviceCode", "signOutDevice", "startsAtLogin", "setStartsAtLogin"];
   expect(unknown.toSorted()).toEqual([...inThePage, ...hidden].toSorted());
 });

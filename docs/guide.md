@@ -57,7 +57,7 @@ Automations run while the OpenDual host is running. On desktop, keep the app ope
 
 When a bot needs your approval or finishes its work while you are in another app, the desktop app shows a notification on your computer. Click it to open that chat. This works while OpenDual is running, and your computer has to allow notifications from OpenDual. To mute them for part of the day, turn on **Quiet hours** in **Settings → Appearance**; what you missed is in the **Inbox**.
 
-For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. The shell tool is disabled on a server.
+For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. On a server with Docker, bots can also run programs there, such as ffmpeg to make a video.
 
 ## Your Dual, areas and bots
 
@@ -84,6 +84,8 @@ After you change it, bots have no file access until you turn it on again in thei
 Ask for a file by what is in it, for example "find where the refund rule is written". Bots can search the folder, read long files in parts, and change a few lines without rewriting the rest. Hidden files, installed packages and build folders are left out of a search.
 
 Bots read PDF, Word, Excel and PowerPoint files too, in the folder, in a message you attach them to on your computer, on the web, and in what their browser downloads. They read the text, not the pictures, so a scanned PDF can't be read yet.
+
+Attach a ZIP and OpenDual unpacks all of it in your project folder, under **Attachments**, so a bot can use what is in it, such as pictures and fonts. When a bot makes a file for you, it links the file in the chat. In a browser, or from a server, the link downloads it. On your own computer, it shows the file in its folder.
 
 Ask for a document and a bot makes a real one, for example "write the offer letter as a Word file" or "put these numbers in an Excel sheet with a total". PDF files need Brave, Chrome or Edge on the computer. A bot can replace a document it made itself. It never replaces one that you made or changed; it saves its own under a new name.
 

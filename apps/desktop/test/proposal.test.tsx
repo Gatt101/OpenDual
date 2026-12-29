@@ -57,9 +57,9 @@ it("falls back to the plain card for a proposal it cannot read", () => {
 it("answers with only what was turned on", () => {
   const off = { access: "none" as const, web: false, apps: [], servers: [] };
   expect(choiceOf(" Ivy ", "Books", off, "/work")).toEqual({ name: "Ivy", role: "Books" });
-  expect(choiceOf("Ivy", "Books", { ...off, access: "read", web: true }, "/work"))
-    .toEqual({ name: "Ivy", role: "Books", workspace: { root: "/work", access: "read" }, web: true });
-  expect(choiceOf("Ivy", "Books", { ...off, access: "read" }, null)).not.toHaveProperty("workspace");
+  expect(choiceOf("Ivy", "Books", { ...off, access: "write", web: true }, "/work"))
+    .toEqual({ name: "Ivy", role: "Books", workspace: { root: "/work", access: "write" }, web: true });
+  expect(choiceOf("Ivy", "Books", { ...off, access: "write" }, null)).not.toHaveProperty("workspace");
 });
 
 it("says on the phone that approving there gives no access", () => {

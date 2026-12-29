@@ -5,6 +5,7 @@ import { readEvalRuns } from "./eval-results.ts";
 import { accountToName, moveAppAccess, relabelGrants } from "./app-access.ts";
 import { abilitiesOf, counterpartIdentity, dualText, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
@@ -27,6 +28,8 @@ import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedServer, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import { nameConnection, runAppTool } from "@opendual/tools/apps";
+import { MAX_DOCUMENT_BYTES } from "@opendual/tools/documents";
+import { openProjectFile, unpackZip } from "@opendual/tools/project-files";
 import {
   createConversationSchema, alertChangeSchema, proactiveChangeSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, moveAppAccessSchema, nameAppAccountSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
@@ -36,7 +39,7 @@ import {
 import { controlRequestSchema, type ControlMethod } from "@opendual/protocol/controls";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
-import { ZodError, type ZodType } from "zod";
+import { z, ZodError, type ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { chatSearchTools } from "./chat-search.ts";
@@ -79,6 +82,8 @@ export interface HostOptions {
   /** The model and owner from a server setup that was just run. They replace the saved ones, once. */
   setup?: Settings;
   serverWorkspace?: string;
+  /** Where a server's container for commands listens. */
+  commandsSocket?: string;
   /** Lets the owner manage this host's keys, apps, MCP servers, folder and phones over /v1/control (a server's host). */
   manage?: { vault: KeyVault; phone?: PhoneControl; serverRoot?: string; restart(): void };
   scheduleClock?: SchedulerClock;
@@ -120,6 +125,8 @@ const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 const COUNTERPART_BYTES = 256 * 1024;
 /** A message can carry attachments, which are capped at 900,000 characters before JSON overhead. */
 const PRESENCE_BYTES = 1_200_000;
+/** How long a file may take to arrive. */
+const FILE_MS = 5 * 60_000;
 /** How much finished work the Inbox lists. */
 const RECENT_RUNS = 50;
 const USAGE_DAYS = 30;
@@ -142,10 +149,7 @@ function respond(response: ServerResponse, status: number, value: unknown): void
   response.end(JSON.stringify(value));
 }
 
-async function readJson<T>(request: IncomingMessage, schema: ZodType<T>, maxBytes = 96 * 1024): Promise<T> {
-  if (request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
-    throw new RequestError(415, "Expected a JSON request.");
-  }
+async function readBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
@@ -153,13 +157,28 @@ async function readJson<T>(request: IncomingMessage, schema: ZodType<T>, maxByte
     if (bytes > maxBytes) throw new RequestError(413, "Request body is too large.");
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks);
+}
+
+async function readJson<T>(request: IncomingMessage, schema: ZodType<T>, maxBytes = 96 * 1024): Promise<T> {
+  if (request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+    throw new RequestError(415, "Expected a JSON request.");
+  }
+  const body = await readBody(request, maxBytes);
   let value: unknown;
   try {
-    value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    value = JSON.parse(body.toString("utf8"));
   } catch {
     throw new RequestError(400, "Invalid JSON.");
   }
   return validate(schema, value);
+}
+
+/** Our own reasons are plain. The system's name the full path. */
+function fileProblem(error: unknown): never {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  if (code === "ENOENT") throw new RequestError(410, "That file is not in the project folder any more.");
+  throw new RequestError(400, code === "ENOSPC" ? "The disk is full." : code || !(error instanceof Error) ? "The project folder could not be used." : error.message);
 }
 
 function loadToken(dataDir: string): string {
@@ -214,7 +233,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     if (!tools) {
       const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...chatSearchTools(store.chats, DEFAULT_COUNTERPART_ID), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
-        ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace }),
+        ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace, commandsSocket: options.commandsSocket }),
         reserved: builtIn.map((tool) => tool.name), composioKey: options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken, printPdf: options.browser === false ? undefined : pdfPrinter(options.browser?.path),
       });
@@ -230,7 +249,9 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const commitments = (tool: Tool) => withCommitmentDetails(tool, (runId, details) => ledger.recordCommitment(runId, details, scheduleClock.now()));
     const workspace = loaded && {
       root: realpathSync(loaded.workspace),
-      tools: loaded.tools.filter((tool) => FILE_TOOLS.includes(tool.name)),
+      // A server's commands reach the project folder and nothing else, so a bot that works there may run them. On the
+      // owner's own computer a command can do anything they can, so only their Dual has it.
+      tools: loaded.tools.filter(({ name }) => FILE_TOOLS.includes(name) || (options.serverWorkspace && name === "run_shell")),
     };
     const ready = (server: LoadedServer) => ({ ...server, tools: meetings.tools(server.tools).map(commitments) });
     const servers = loaded?.servers.map(ready) ?? [];
@@ -344,7 +365,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   };
   const self = selfKnowledge({
     store, settings, grantable: options.grantable, ownFolder: join(realpathSync(options.dataDir), "workspace"),
-    version: options.version, phone: options.phone, now: () => options.scheduleClock.now(),
+    version: options.version, phone: options.phone, server: options.serverWorkspace !== undefined, now: () => options.scheduleClock.now(),
     redact: options.redactProviderError ?? secretRedactor(process.env),
   });
   const folder = options.grantable?.workspace?.root;
@@ -413,7 +434,8 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       if (run.outcome === "done" && run.origin.type === "message") void learner?.kick(run.id);
     },
   });
-  const server = createServer({ headersTimeout: 10_000, requestTimeout: 30_000 }, (request, response) => {
+  // A ZIP on its way to a server over a slow connection takes minutes.
+  const server = createServer({ headersTimeout: 10_000, requestTimeout: FILE_MS }, (request, response) => {
     void route(request, response).catch((error: unknown) => {
       if (response.destroyed) return;
       if (response.headersSent) {
@@ -660,6 +682,19 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     if (url.pathname === "/v1/workspace" && request.method === "GET") {
       return respond(response, 200, { path: folder ?? null, unavailable: options.grantable?.unavailable ?? null });
     }
+    if (url.pathname === "/v1/files" && (request.method === "GET" || request.method === "POST")) {
+      if (!folder) throw new RequestError(409, "Choose a project folder first.");
+      const name = validate(z.string().min(1).max(1024), url.searchParams.get("path"));
+      if (request.method === "POST") {
+        const bytes = await readBody(request, MAX_DOCUMENT_BYTES);
+        return respond(response, 201, await unpackZip(folder, name, bytes).catch(fileProblem));
+      }
+      const file = await openProjectFile(folder, name).catch(fileProblem);
+      response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": file.size, "Cache-Control": "no-store" });
+      if (!file.size) { await file.handle.close(); return void response.end(); }
+      // A file still being written is sent as long as it was when asked for.
+      return pipeline(file.handle.createReadStream({ end: file.size - 1 }), response);
+    }
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
     const method = request.method;
@@ -759,8 +794,8 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
             throw new RequestError(409, "This bot was changed on another device. Try again.", "revision-conflict");
           }
-          // Losing write access ends its standing permissions, so giving access back later starts by asking again.
-          if (id !== DEFAULT_COUNTERPART_ID && updated.workspace?.access !== "write") store.grants.revokeAll(id, options.scheduleClock.now());
+          // Losing the folder ends its standing permissions, so giving access back later starts by asking again.
+          if (id !== DEFAULT_COUNTERPART_ID && !updated.workspace) store.grants.revokeAll(id, options.scheduleClock.now());
           // Pausing or archiving stops everything, queued work included. Another edit stops what started under the old profile.
           const halted = store.held(id) !== undefined;
           if (halted || id !== DEFAULT_COUNTERPART_ID) stopRuns(id, halted);
@@ -821,7 +856,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
         const input = await readJson(request, createGrantSchema);
         activeCounterpart(id);
         const profile = found(store.getCounterpart(id)); // read after the body, so access removed meanwhile counts
-        if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
+        if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Turn on the project folder for ${profile.name} first.`);
         if (grants().length >= MAX_GRANTS) throw new RequestError(409, `A counterpart can have at most ${MAX_GRANTS} permissions like this.`);
         store.grants.create(id, folder, input, now);
         return respond(response, 201, grants());
@@ -904,7 +939,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
         requireRunnable(id, true);
         if (input.saves) {
           const profile = found(store.getCounterpart(counterpartOf(id)));
-          if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
+          if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Turn on the project folder for ${profile.name} first.`);
         }
         if (store.schedule.count(id) >= MAX_ROUTINES) throw new RequestError(409, `A conversation can have at most ${MAX_ROUTINES} routines.`);
         const routine = store.schedule.createRoutine(id, input, options.scheduleClock.now());

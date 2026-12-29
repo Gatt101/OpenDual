@@ -86,7 +86,7 @@ it("refuses a repeated setup whose access changed, instead of keeping the old ac
   input.bots[0]!.workspace = { root: root!, access: "write" };
   await app.json("/v1/dual/setup", dualStateSchema, input);
   await app.json("/v1/dual/setup", dualStateSchema, input);
-  for (const change of [{ workspace: null }, { workspace: { root: root!, access: "read" as const } }, { web: true }, { templateId: "test-writer" }]) {
+  for (const change of [{ workspace: null }, { web: true }, { templateId: "test-writer" }]) {
     expect((await app.raw("/v1/dual/setup", { ...input, bots: [{ ...input.bots[0]!, ...change }, input.bots[1]!] })).status).toBe(409);
   }
 });
@@ -116,7 +116,7 @@ it("gives every bot the Dual's standards and voice, and only its own job and fol
   const app = await start(provider);
   const { path: root } = await app.json("/v1/workspace", workspaceStatusSchema);
   const input = setup();
-  input.bots[0]!.workspace = { root: root!, access: "read" };
+  input.bots[0]!.workspace = { root: root!, access: "write" };
   await app.json("/v1/dual/setup", dualStateSchema, input);
   const [reviewer, reporter] = input.bots.map(({ id }) => id) as [string, string];
   for (const id of [reviewer, reporter]) {

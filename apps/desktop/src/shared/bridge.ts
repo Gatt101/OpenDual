@@ -72,6 +72,8 @@ export interface DesktopApi {
   /** Reads text from a document or ZIP the owner picked for a message. */
   readDocument(name: string, bytes: ArrayBuffer): Promise<string>;
   openLink(url: string): Promise<void>;
+  /** Hands the owner a project file from a bot's link (project:path). From a server it is downloaded; on this computer its folder opens. */
+  openFile(link: string): Promise<void>;
   copyMessage(text: string): Promise<void>;
   /** Saves a reported reply as a redacted, replayed eval case on this computer. */
   reportBadAnswer(runId: string): Promise<EvalCase>;
@@ -286,6 +288,7 @@ export const channels = {
   replayPicture: "opendual:replay-picture",
   openDownloads: "opendual:open-downloads",
   readDocument: "opendual:read-document",
+  openFile: "opendual:open-file",
   setTheme: "opendual:set-theme",
   copyDiagnostics: "opendual:copy-diagnostics",
   copyMessage: "opendual:copy-message",

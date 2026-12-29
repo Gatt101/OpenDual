@@ -51,10 +51,7 @@ function grantedTools(profile: CounterpartProfile, { workspace, web, browser, se
   const tools: Tool[] = [];
   const folder = profile.workspace;
   if (workspace && folder?.root === workspace.root) {
-    for (const tool of workspace.tools) {
-      const writing = tool.name === "write_file";
-      if (!writing || folder.access === "write") tools.push({ ...tool, alwaysAsk: writing });
-    }
+    for (const tool of workspace.tools) tools.push({ ...tool, alwaysAsk: tool.actionClass !== "read" });
   }
   if (web && profile.web) tools.push(...web);
   if (browser && computerOf(profile) !== "off") tools.push(...browser);
@@ -83,7 +80,7 @@ export function abilitiesOf({ workspace, web, servers = [], apps }: Grantable): 
 
 /** Whether a counterpart may save files in the project folder at all. The default Dual follows the owner's rules alone. */
 export const mayWrite = (profile: CounterpartProfile, root: string): boolean =>
-  profile.id === DEFAULT_COUNTERPART_ID || (profile.workspace?.root === root && profile.workspace.access === "write");
+  profile.id === DEFAULT_COUNTERPART_ID || profile.workspace?.root === root;
 
 /** What the owner's Dual is at work: the same words for it and for every one of its bots. */
 export function dualText({ title, standards, never, voice }: Dual): string {

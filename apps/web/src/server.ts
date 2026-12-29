@@ -6,11 +6,12 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, relative } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { LOOPBACK } from "@opendual/host/config";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import type { HostClient } from "@opendual/host-client";
 import type { OwnerControls } from "@opendual/host/owner-controls";
-import { hostRestarted, ownerService } from "@opendual/host-client/owner-service";
+import { hostRestarted, linkedFile, ownerService, withUnpackedZip } from "@opendual/host-client/owner-service";
 import { cursorSchema, idSchema, settingsSchema } from "@opendual/protocol";
 import { startedSchema } from "@opendual/protocol/controls";
 import type { Presence } from "@opendual/protocol/presence";
@@ -256,7 +257,16 @@ export async function startWeb(options: WebOptions) {
     if (route === "POST /api/document") {
       const kind = attachmentDocumentKind(url.searchParams.get("kind") ?? "");
       if (!kind) throw new Refused(400, "That kind of file cannot be read.");
-      return { value: await documentText(still(await readBody(request, MAX_DOCUMENT_BYTES)), kind) };
+      const bytes = still(await readBody(request, MAX_DOCUMENT_BYTES));
+      const text = await documentText(bytes, kind);
+      return { value: kind === ".zip" ? await withUnpackedZip(await options.host(), decodeURIComponent(String(request.headers["x-opendual-name"] ?? "ZIP")), bytes, text) : text };
+    }
+    // A POST, so the file's name is in no proxy's log.
+    if (route === "POST /api/file") {
+      const { link } = still(await readJson(request, z.object({ link: z.string().max(2_048) })));
+      const { stream } = await linkedFile(await options.host(), link);
+      response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": "attachment", "Content-Length": stream.headers["content-length"] });
+      return pipeline(stream, response);
     }
     if (route === "GET /api/events") return watch(request, response, url, used.browser.id);
     throw new Refused(404, "Not found.");
