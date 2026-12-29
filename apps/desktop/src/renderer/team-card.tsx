@@ -25,7 +25,7 @@ export function TeamParts({ parts, profiles, open }: { parts: readonly TeamPart[
   return <ul className="team-card" aria-label="Who does what">
     {parts.map((part) => <li key={part.runId}>
       <button type="button" data-state={part.state} onClick={() => open(part.counterpartId, part.conversationId)}>
-        <Avatar profile={profiles.find(({ id }) => id === part.counterpartId)} size={28} />
+        <Avatar profile={profiles.find(({ id }) => id === part.counterpartId)} size={28} state={part.state === "working" || part.state === "waiting" ? part.state : "idle"} pleased={part.state === "done"} />
         <span className="app-text"><strong>{part.name}</strong><small>{part.title}</small></span>
         <em>{teamStates[part.state]}</em>
         <ChevronRight aria-hidden="true" />
