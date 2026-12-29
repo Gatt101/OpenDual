@@ -1,5 +1,6 @@
 import { avatarOf, colorKey, colorOf, worn } from "@opendual/conversation";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
+import { useEffect, useRef, useState } from "react";
 import { Image, View, type ViewStyle } from "react-native";
 import { AvatarArt, avatarPalette, avatarPresetShape, type AvatarShape } from "./avatar-art";
 import { MascotArt } from "./Mascot";
@@ -32,20 +33,39 @@ function shapeRadius(shape: AvatarShape, size: number): ViewStyle {
 
 type AvatarState = "idle" | "working" | "waiting";
 
+/** Whether work ended a moment ago. */
+function useJustDone(state: AvatarState): boolean {
+  const before = useRef(state);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    const finished = before.current === "working" && state === "idle";
+    before.current = state;
+    setDone(finished);
+    if (!finished) return;
+    const timer = setTimeout(() => setDone(false), 1_600);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return done;
+}
+
 /** A counterpart's face: its mascot, or the desktop's paper character or uploaded image, shaped and coloured to match. */
-export function Avatar({ profile, size, state = "idle", held }: {
+export function Avatar({ profile, size, state = "idle", pleased, held }: {
   profile: PhoneCounterpart;
   size: number;
   state?: AvatarState;
+  /** Its latest work went well, so a mascot cheers when that ends. */
+  pleased?: boolean;
   /** Never moves, as one of many choices side by side. */
   held?: boolean;
 }) {
   const { tokens, scheme } = useTheme();
+  const done = useJustDone(state);
   const current = avatarOf(profile);
   const color = colorOf(profile);
   if (current.kind === "mascot") {
+    const act = done && pleased ? "done" : state;
     return <View importantForAccessibility="no-hide-descendants" style={{ width: size, height: size }}>
-      <MascotArt key={state} mascot={worn(current, colorKey(profile))} color={color} size={size} act={state} dark={scheme === "dark"} held={held} />
+      <MascotArt key={act} mascot={worn(current, colorKey(profile))} color={color} size={size} act={act} dark={scheme === "dark"} held={held} />
     </View>;
   }
   const palette = avatarPalette(color);

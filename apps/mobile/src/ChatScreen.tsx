@@ -251,7 +251,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           <ArrowLeft size={22} color={tokens.text} />
         </Pressable>
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 9, minWidth: 0 }}>
-          <Avatar profile={counterpart} size={34} state={active ? "working" : "idle"} />
+          <Avatar profile={counterpart} size={34} state={!active ? "idle" : thread.approvals.some(({ status }) => status === "pending") ? "waiting" : "working"} pleased={latest?.outcome === "done"} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.bold }} numberOfLines={1}>{counterpart.name}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
