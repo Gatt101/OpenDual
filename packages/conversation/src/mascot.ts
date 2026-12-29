@@ -78,3 +78,6 @@ export function drawMascot({ body, eyes: look }: Pick<Mascot, "body" | "eyes">):
   };
 }
 export const mascotWindowEdge = round * 2;
+
+/** The look as drawn on a bot of this main colour. Two pieces of one colour would read as one, so a matching second is ink. */
+export const worn = (mascot: Mascot, color: string): Mascot => mascot.second === color ? { ...mascot, second: "ink" } : mascot;
