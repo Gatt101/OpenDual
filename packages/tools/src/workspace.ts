@@ -1,7 +1,7 @@
 // Workspace file tools: read, list and write files under one root folder, and nowhere else.
-import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, sep, win32 } from "node:path";
+import { constants, type Stats } from "node:fs";
+import { lstat, mkdir, open, readdir, readlink, realpath, type FileHandle } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, sep, win32 } from "node:path";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import { guardedName } from "@opendual/protocol";
 import { z } from "zod";
@@ -48,8 +48,7 @@ function missing(error: unknown): boolean {
  * The checked absolute path for `path`. Every part that exists must be a real folder or file, never a link, and the
  * real location must stay under the root.
  */
-// ponytail: checks happen before the open, so a process that swaps in a link in between can still win that race;
-// O_NOFOLLOW closes it for the last name on POSIX. Move to openat-style walking if untrusted local processes matter.
+// These checks happen before a file is opened. `pinned` closes the gap between the two.
 export async function locate(root: string, path: string): Promise<string> {
   const parts = workspaceParts(path);
   let current = root;
@@ -67,8 +66,54 @@ export async function locate(root: string, path: string): Promise<string> {
   return current;
 }
 
+/**
+ * Does `work` in a folder that `locate` checked, through a path that still leads there when something swaps a link in
+ * meanwhile. On a server, bots' commands change the same folder from a container that must not reach the host's data.
+ * ponytail: Linux only. Elsewhere commands run as the owner, who can open those files anyway.
+ */
+export async function pinned<T>(folder: string, work: (at: string) => Promise<T>): Promise<T> {
+  if (process.platform !== "linux") return work(folder);
+  const handle = await open(folder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    const at = `/proc/self/fd/${handle.fd}`;
+    if (await readlink(at) !== folder) throw new Error("The path leaves the workspace.");
+    return await work(at);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Opens a file that `locate` checked, and checks what was opened. */
+export async function openFile(file: string, flags: number, mode?: number): Promise<FileHandle> {
+  return pinned(dirname(file), async (at) => {
+    // O_NONBLOCK, so a pipe under that name cannot hold the host up.
+    const handle = await open(join(at, basename(file)), flags | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0), mode);
+    try {
+      ordinary(await handle.stat());
+      return handle;
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
+  });
+}
+
+/** Makes the folders on the way to a file, each inside the one before it. */
+export async function makeFolders(root: string, parts: readonly string[]): Promise<void> {
+  let folder = root;
+  for (const part of parts) {
+    await pinned(folder, (at) => mkdir(join(at, part))).catch((error: unknown) => {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+    });
+    folder = join(folder, part);
+  }
+}
+
 export async function regularFile(path: string) {
-  const info = await lstat(path);
+  return ordinary(await lstat(path));
+}
+
+function ordinary(info: Stats): Stats {
   if (!info.isFile()) throw new Error("Not a regular file.");
   if (info.nlink > 1) throw new Error("Files with more than one hard link are not used.");
   return info;
@@ -76,9 +121,10 @@ export async function regularFile(path: string) {
 
 /** The first `maxBytes` of a file. */
 async function readBytes(file: string, maxBytes: number): Promise<{ bytes: Buffer; size: number; cut: boolean }> {
-  const info = await regularFile(file);
-  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  await regularFile(file);
+  const handle = await openFile(file, constants.O_RDONLY);
   try {
+    const info = await handle.stat();
     const buffer = Buffer.alloc(Math.min(info.size, maxBytes));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     return { bytes: buffer.subarray(0, bytesRead), size: info.size, cut: info.size > bytesRead };
@@ -132,7 +178,7 @@ async function searchFiles(root: string, target: string, search: string, signal:
     }
   };
   const walk = async (folder: string): Promise<void> => {
-    const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+    const entries = await pinned(folder, (at) => readdir(at, { withFileTypes: true })).catch(() => []);
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
       if (stopped) return;
       signal.throwIfAborted();
@@ -198,7 +244,6 @@ export function workspaceTools(root: string, { printPdf }: { printPdf?: PrintPdf
   const realRoot = mkdir(root, { recursive: true }).then(() => realpath(root));
   // Each tool awaits it and reports the failure; this keeps it from counting as unhandled before the first call.
   realRoot.catch(() => {});
-  const nofollow = constants.O_NOFOLLOW ?? 0;
   // Node's file errors name the full path; the model (and its provider) should see paths relative to the workspace only.
   const relativeErrors = (tool: Tool): Tool => ({
     ...tool,
@@ -240,7 +285,7 @@ export function workspaceTools(root: string, { printPdf }: { printPdf?: PrintPdf
       input: z.object({ path: pathInput.default(".") }),
       run: async ({ path }) => {
         const folder = await locate(await realRoot, path);
-        const entries = await readdir(folder, { withFileTypes: true });
+        const entries = await pinned(folder, (at) => readdir(at, { withFileTypes: true }));
         const names = entries.slice(0, MAX_LIST_ENTRIES).map((entry) =>
           entry.isDirectory() ? `${entry.name}/` : entry.isSymbolicLink() ? `${entry.name} (link, not followed)` : entry.name);
         if (entries.length > MAX_LIST_ENTRIES) names.push(`[${entries.length - MAX_LIST_ENTRIES} more entries not shown]`);
@@ -264,11 +309,11 @@ export function workspaceTools(root: string, { printPdf }: { printPdf?: PrintPdf
         const root = await realRoot;
         const parts = workspaceParts(path);
         if (!parts.length) throw new Error("Name a file to write.");
-        const parent = await locate(root, parts.slice(0, -1).join("/") || ".");
+        await locate(root, parts.slice(0, -1).join("/") || ".");
         const kind = documentKind(parts.at(-1)!);
         if (kind && edits) throw new Error("A document cannot be edited in place. Read it, then give its whole new content.");
         if (/\.(?:doc|xls|ppt)$/i.test(parts.at(-1)!)) throw new Error("Save it in today's format instead: .docx, .xlsx or .pptx.");
-        if (whole !== undefined) await mkdir(parent, { recursive: true });
+        if (whole !== undefined) await makeFolders(root, parts.slice(0, -1));
         // Check again now that the folders exist: none of them may be a link.
         const file = await locate(root, path);
         try {
@@ -283,7 +328,7 @@ export function workspaceTools(root: string, { printPdf }: { printPdf?: PrintPdf
         const old = kind && await readBytes(file, MAX_DOCUMENT_BYTES).catch((error) => { if (!missing(error)) throw error; });
         if (old && old.size > 0 && !madeHere(old.bytes, kind)) throw new Error("There is already a document of that name that you did not make, or that was changed since. Save yours under a new name.");
         signal.throwIfAborted();
-        const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | nofollow, 0o600);
+        const handle = await openFile(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, 0o600);
         try {
           await handle.writeFile(content);
         } finally {
