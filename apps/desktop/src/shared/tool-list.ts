@@ -34,5 +34,6 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   browser_file: { label: "Read a download", detail: "Reads a file its browser downloaded" },
   browser_confirm: { label: "Press a button that counts", detail: "Buys, sends, posts, deletes or agrees on a website", alwaysAsks: true },
   browser_sign_in: { label: "Ask you to sign in", detail: "Hands you its browser for passwords, codes and checks", alwaysAsks: true },
+  check_job: { label: "Check on background work", detail: "Sees how a long command is doing, or stops it" },
   run_shell: { label: "Run a command", detail: "Runs one command in your project folder", alwaysAsks: true },
 };
