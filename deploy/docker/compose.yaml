@@ -4,8 +4,6 @@ name: opendual
 
 x-service: &service
   image: ${OPENDUAL_IMAGE:-ghcr.io/gatt101/opendual:latest}
-  # The host and the browser service listen on this server's 127.0.0.1 only, and the phone service there or on Tailscale. Nothing is public.
-  network_mode: host
   init: true
   restart: unless-stopped
   read_only: true
@@ -33,15 +31,20 @@ services:
 
   host:
     <<: *service
+    # The host and the browser service listen on this server's 127.0.0.1 only, and the phone service there or on Tailscale. Nothing is public.
+    network_mode: host
     # Docker's own rules plus three calls. The bots' browser needs them to shut each web page in a sandbox. Keep seccomp.json beside this file.
     security_opt: ["no-new-privileges:true", "seccomp:seccomp.json"]
     depends_on:
       prepare: { condition: service_completed_successfully }
     stop_grace_period: 30s
+    environment:
+      OPENDUAL_COMMANDS_SOCKET: /run/opendual-commands/run.sock
     volumes:
       - /var/lib/opendual/host:/var/lib/opendual/host
       - /srv/opendual:/srv/opendual
       - phone-socket:/run/opendual-phone
+      - commands-socket:/run/opendual-commands
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:45432/v1/identity?nonce='+'a'.repeat(43)).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
@@ -49,8 +52,36 @@ services:
       start_period: 45s
       start_interval: 2s
 
+  # Where bots run programs, such as ffmpeg. It has the project folders and nothing else of OpenDual's: keep /var/lib/opendual out of it.
+  # Root shuts it off from the private network and starts each command as OpenDual's account. The socket is under /root, so commands cannot use it.
+  commands:
+    <<: *service
+    user: root
+    # An image from before this existed has nothing to start here, so it waits.
+    command: [sh, -c, "[ -f deploy/docker/commands ] || exec sleep infinity; exec sh deploy/docker/commands"]
+    cap_add: [KILL, NET_ADMIN, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true", "seccomp:seccomp.json"]
+    dns: [1.1.1.1, 8.8.8.8]
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+    # Temporary files go to disk, since a video's frames would fill the memory. Installed packages stay in a volume.
+    read_only: false
+    tmpfs: []
+    shm_size: 512m
+    # A command that takes too much memory ends before OpenDual does, and OpenDual goes first when both are busy.
+    oom_score_adj: 500
+    cpu_shares: 512
+    pids_limit: 2000
+    environment:
+      OPENDUAL_COMMANDS_SOCKET: /root/commands/run.sock
+    volumes:
+      - /srv/opendual:/srv/opendual
+      - commands-socket:/root/commands
+      - commands-home:/home/opendual
+
   phone:
     <<: *service
+    network_mode: host
     depends_on:
       host: { condition: service_healthy }
     # A socket left by a crash would stop the next start.
@@ -69,6 +100,7 @@ services:
   # For the owner's browser, at http://opendual.localhost:45434 on this server. Its commands use a socket in the container's own /tmp.
   web:
     <<: *service
+    network_mode: host
     depends_on:
       host: { condition: service_healthy }
     command: [opendual-web]
@@ -87,3 +119,5 @@ services:
 
 volumes:
   phone-socket:
+  commands-socket:
+  commands-home:
