@@ -2,7 +2,7 @@
 // renderer, from the browser's own File object: no path ever reaches the main process.
 import {
   attachmentChars, attachmentImageMediaTypes, isAttachmentImageBase64, MAX_ATTACHMENTS, MAX_ATTACHMENTS_TOTAL_CHARS,
-  MAX_IMAGE_DATA_CHARS, MAX_TEXT_ATTACHMENT_CHARS, type Attachment,
+  MAX_IMAGE_DATA_CHARS, MAX_TEXT_ATTACHMENT_CHARS, UNPACKED, type Attachment,
 } from "@opendual/protocol";
 import { browserRenderer, type AvatarBitmap, type AvatarRenderer } from "./avatar-upload.ts";
 
@@ -42,10 +42,11 @@ async function readDocumentAttachment(file: File, name: string, read: (name: str
   const text = (await read(name, await file.arrayBuffer())).trim();
   if (!text) throw new Error(`${name} has no text in it.`);
   const cut = text.length > MAX_TEXT_ATTACHMENT_CHARS;
-  const note = extensionOf(file.name) === ".zip"
+  const unpacked = text.startsWith(UNPACKED);
+  const note = unpacked ? "\n[cut: read the rest in the folder named above.]" : extensionOf(file.name) === ".zip"
     ? "\n[cut: only part of the ZIP text fits a message. The owner can unpack the ZIP in the project folder to share the rest.]"
     : "\n[cut: the document goes on, but only this much fits a message. The owner can put the file in the project folder, where all of it can be read.]";
-  return { attachment: { kind: "text", name, mediaType: "text/plain", text: cut ? text.slice(0, MAX_TEXT_ATTACHMENT_CHARS - note.length) + note : text }, cut };
+  return { attachment: { kind: "text", name, mediaType: "text/plain", text: cut ? text.slice(0, MAX_TEXT_ATTACHMENT_CHARS - note.length) + note : text }, cut: cut && !unpacked };
 }
 
 /** Reads a file the owner picked, whether it is a document or text. */

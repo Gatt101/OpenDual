@@ -18,6 +18,7 @@ import { keepsRunning } from "./background.ts";
 import { BrowserAccess } from "./browsers.ts";
 import { PhoneAccess } from "./phone.ts";
 import { TailnetAddress } from "./tailnet.ts";
+import { withUnpackedZip } from "@opendual/host-client/owner-service";
 import { attachmentDocumentKind, documentText } from "@opendual/tools/documents";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
@@ -239,10 +240,12 @@ async function start() {
       if (host.remote) throw new Error("These files are on the server.");
       if (await shell.openPath(join(data, "browser", idSchema.parse(id), "files"))) throw new Error("The folder could not be opened.");
     },
-    [channels.readDocument]: (name: unknown, bytes: unknown) => {
-      const kind = attachmentDocumentKind(z.string().max(300).parse(name));
+    [channels.readDocument]: async (value: unknown, bytes: unknown) => {
+      const name = z.string().max(300).parse(value);
+      const kind = attachmentDocumentKind(name);
       if (!kind || !(bytes instanceof ArrayBuffer)) throw new Error("That kind of file cannot be read.");
-      return documentText(new Uint8Array(bytes), kind);
+      const text = await documentText(new Uint8Array(bytes), kind);
+      return kind === ".zip" ? withUnpackedZip(await host.client(), name, Buffer.from(bytes), text) : text;
     },
     [channels.notify]: notify,
     [channels.setTheme]: (theme: unknown) => { nativeTheme.themeSource = z.enum(["system", "light", "dark"]).parse(theme); },
