@@ -1,14 +1,14 @@
 // The OpenDual agent loop: model turn → tool calls (validated, gated, time-boxed) → results → next turn,
 // until the model ends its turn or a guard ends the run. History is append-only.
 import { gate, DEFAULT_POLICY, type Approver, type Policy } from "./policy.ts";
-import { historyChars } from "./attachments.ts";
+import { historyChars, imageBlocks, toolImages, withoutImages, withRecentToolImages } from "./attachments.ts";
 import { callKey, pause, ProviderBreaker, RunGuards, untilAborted, whenAborted } from "./guards.ts";
 import type { CallRecord, ReplyChecker } from "./reply-checks.ts";
-import { toolSpec, ToolFailed, type Tool } from "./tools.ts";
+import { toolSpec, ToolFailed, type Picture, type Tool } from "./tools.ts";
 
 const ACTION_CLASSES = new Set<unknown>(["read", "write", "external", "commitment"]);
 import {
-  DAILY_LIMIT, DEFAULT_LIMITS, isTooLong, ProviderError, shorterAnswer, TASK_PAUSED,
+  DAILY_LIMIT, DEFAULT_LIMITS, isTooLong, ProviderError, refusesImages, shorterAnswer, TASK_PAUSED,
   type EventSink, type Limits, type Message, type MessageParam, type Outcome, type Provider, type RunEvent,
   type ToolResultBlock, type ToolUseBlock, type TurnRequest,
 } from "./types.ts";
@@ -185,6 +185,9 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     let answerTokens = limits.maxTokensPerTurn;
     const messages = () => [...(history ?? []), ...(held && held.at >= kept
       ? [...added.slice(kept, held.at), held.reply, held.note, ...added.slice(held.at)] : added.slice(kept))];
+    /** The model turned pictures down, so it reads the conversation without them. */
+    let blind = false;
+    const sent = () => withRecentToolImages(messages()).map((message) => blind ? withoutImages(message) : message);
     /** Waits before trying the model again. False when nothing is under way yet or the tries are used up. */
     const retry = async () => {
       const delay = added.length || options.resumed ? options.retryDelaysMs?.[retries] : undefined;
@@ -234,7 +237,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
           history ??= await prepare();
           const limit = AbortSignal.any([signal, AbortSignal.timeout(limits.turnTimeoutMs)]);
           const message = await untilAborted(() => options.provider.turn({
-            system: options.system, messages: [...messages(), { role: "user", content: stopNote(tripped.guard) }], tools: specs,
+            system: options.system, messages: [...sent(), { role: "user", content: stopNote(tripped.guard) }], tools: specs,
             maxTokens: Math.min(WRAP_UP_TOKENS, answerTokens), signal: limit, session, onText: options.onText && ((delta) => { if (!signal.aborted) options.onText?.(delta); }),
           }), limit);
           used(message);
@@ -280,7 +283,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         const turn = AbortSignal.any([signal, AbortSignal.timeout(limits.turnTimeoutMs)]);
         message = await untilAborted(() => options.provider.turn({
           system: options.system,
-          messages: messages(),
+          messages: sent(),
           tools: specs,
           // A run that can check in goes a little over instead: a turn cut short could lose the file it was writing.
           maxTokens: options.wrapUp ? answerTokens : Math.min(answerTokens, limits.maxOutputTokens - guards.outputTokens),
@@ -296,6 +299,11 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       } catch (error) {
         const aborted = interrupted();
         if (aborted) return aborted;
+        if (!blind && refusesImages(error) && messages().some(({ content }) => imageBlocks(content).length || toolImages(content).length)) {
+          breaker.success(); // The model is up: it only cannot see.
+          blind = true;
+          continue;
+        }
         if (isTooLong(error)) {
           breaker.success(); // The model is up: it read the request and turned it down.
           const shorter = shorterAnswer(error, answerTokens);
@@ -386,12 +394,13 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       emit({ type: "tool.result", callId: call.id, tool: call.name, isError: true, ms: now() - started, truncated: false, unclear: false });
     };
 
-    const done = (call: ToolUseBlock, index: number, content: string, isError: boolean, started: number, unclear = false) => {
+    const done = (call: ToolUseBlock, index: number, content: string, isError: boolean, started: number, unclear = false, pictures: readonly Picture[] = []) => {
       const cut = content.length > limits.maxToolResultChars;
       const text = cut
         ? `${content.slice(0, limits.maxToolResultChars)}\n[truncated: ${content.length - limits.maxToolResultChars} more characters]`
         : content;
-      results[index] = { type: "tool_result", tool_use_id: call.id, content: text, ...(isError ? { is_error: true } : {}) };
+      results[index] = { type: "tool_result", tool_use_id: call.id, content: pictures.length ? [{ type: "text", text },
+        ...pictures.map(({ mediaType, data }) => ({ type: "image" as const, source: { type: "base64" as const, media_type: mediaType, data } }))] : text, ...(isError ? { is_error: true } : {}) };
       errors[index] = isError;
       emit({ type: "tool.result", callId: call.id, tool: call.name, isError, ms: now() - started, truncated: cut, ...(isError && { unclear }) });
     };
@@ -455,12 +464,12 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         }
       }
       entry.changes = actionClass !== "read";
-      const running = execute(tool, parsed.data).then(({ content, isError, unclear }) => {
+      const running = execute(tool, parsed.data).then(({ content, isError, unclear, pictures }) => {
         entry.ok = !isError;
         if (reads && !isError) guards.answered(key, content, tool.advances);
         const mayHaveGone = unclear === true && reachesOut(tool, actionClass);
         if (mayHaveGone) guards.unclear.add(key);
-        done(call, index, mayHaveGone && content !== INTERRUPTED_CALL ? `${MAY_HAVE_GONE}\n${content}` : content, isError, started, mayHaveGone);
+        done(call, index, mayHaveGone && content !== INTERRUPTED_CALL ? `${MAY_HAVE_GONE}\n${content}` : content, isError, started, mayHaveGone, pictures);
       });
       pending.push(running);
       if (alone) await running;
@@ -472,18 +481,19 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     return { results, tripped: guards.stuck() ?? tripped };
   }
 
-  async function execute(tool: Tool, input: unknown): Promise<{ content: string; isError: boolean; unclear?: boolean }> {
+  async function execute(tool: Tool, input: unknown): Promise<{ content: string; isError: boolean; unclear?: boolean; pictures?: Picture[] }> {
     const timeoutMs = tool.timeoutMs ?? limits.toolTimeoutMs;
     const timeout = AbortSignal.timeout(timeoutMs);
     const toolSignal = AbortSignal.any([signal, timeout]);
+    const pictures: Picture[] = [];
     const aborted = whenAborted(toolSignal).then(() => { throw new Error("aborted"); });
     try {
       const content = await Promise.race([Promise.resolve().then(() => {
         toolSignal.throwIfAborted();
         if (guards.deadline()) throw new Error("The run deadline expired.");
-        return tool.run(input, { signal: toolSignal, runId });
+        return tool.run(input, { signal: toolSignal, runId, show: (picture) => { if (pictures.length < MAX_PICTURES) pictures.push(picture); } });
       }), aborted]);
-      return { content, isError: false };
+      return { content, isError: false, pictures: [...pictures] };
     } catch (error) {
       if (timeout.aborted && !signal.aborted) return { content: `Timed out after ${timeoutMs} ms.`, isError: true, unclear: true };
       if (signal.aborted) return { content: INTERRUPTED_CALL, isError: true, unclear: true };
@@ -506,6 +516,9 @@ const NO_ANSWER = /time[ds]?[ -]?out|ECONNRESET|socket hang up|fetch failed|conn
 const MAY_HAVE_GONE = "It may or may not have gone through. Check whether it did before you say so or do anything like it again.";
 const HELD_BACK = "Not run: this exact call was already made and ended without a clear answer, so it may have gone through. Check whether it did. "
   + "If it did not, or you cannot tell, say so to the owner, who can ask you to try again. Do not make it again in other words.";
+
+/** Pictures one call can show. */
+const MAX_PICTURES = 4;
 
 const WRAP_UP_TOKENS = 16_000;
 

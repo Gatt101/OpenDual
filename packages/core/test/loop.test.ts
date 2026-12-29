@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { runAgent, type RunOptions } from "../src/loop.ts";
+import { historyChars, withoutAttachments } from "../src/attachments.ts";
 import { ProviderBreaker } from "../src/guards.ts";
 import { DEFAULT_POLICY } from "../src/policy.ts";
 import { replyChecker } from "../src/reply-checks.ts";
@@ -118,6 +119,45 @@ describe("runAgent", () => {
     const history: MessageParam[] = [{ role: "user", content: "hi" }];
     await runAgent({ provider: scriptedProvider([say("x")]), system: "", history });
     expect(history).toHaveLength(1);
+  });
+});
+
+describe("pictures from tools", () => {
+  const data = "iVBORw0KGgo=";
+  const look = defineTool({
+    name: "look", description: "Shows a picture", actionClass: "read", repeatable: true, input: z.object({ n: z.number() }),
+    run: ({ n }, { show }) => { show?.({ mediaType: "image/png", data }); return `picture ${n}`; },
+  });
+  const picturesIn = (provider: ReturnType<typeof scriptedProvider>, request: number) =>
+    JSON.stringify(provider.requests[request]!.messages).split(data).length - 1;
+
+  it("shows the model what a tool pictured, and counts it as a picture, not as text", async () => {
+    const { result, provider } = await run([call({ name: "look", input: { n: 1 } }), say("A red square.")], { tools: [look] });
+    expect(lastResults(result.added)[0]!.content).toEqual([
+      { type: "text", text: "picture 1" }, { type: "image", source: { type: "base64", media_type: "image/png", data } },
+    ]);
+    expect(picturesIn(provider, 1)).toBe(1);
+    const huge = structuredClone(result.added);
+    (lastResults(huge)[0]!.content as unknown as Array<{ source?: { data: string } }>)[1]!.source!.data = data.repeat(50_000);
+    expect(historyChars(huge)).toBeLessThan(10_000);
+    expect(JSON.stringify(withoutAttachments(result.added[1]!))).toMatch(/picture 1.*\[picture\]/);
+  });
+
+  it("goes on in words when the model cannot see", async () => {
+    const { result, provider } = await run([
+      call({ name: "look", input: { n: 1 } }), { error: "404: No endpoints found that support image input", transient: false }, say("I could not look at it."),
+    ], { tools: [look] });
+    expect(result).toMatchObject({ outcome: "done", text: "I could not look at it." });
+    expect([picturesIn(provider, 1), picturesIn(provider, 2)]).toEqual([1, 0]);
+    expect(JSON.stringify(provider.requests[2]!.messages)).toContain("you have not seen it");
+  });
+
+  it("sends only the recent ones again", async () => {
+    const { provider } = await run([...Array.from({ length: 20 }, (_, n) => call({ name: "look", input: { n } })), say("ok")], { tools: [look] });
+    expect(picturesIn(provider, 15)).toBe(15);
+    expect(picturesIn(provider, 16)).toBe(8);
+    expect(picturesIn(provider, 20)).toBe(12);
+    expect(JSON.stringify(provider.requests[20]!.messages)).toContain("it was shown earlier");
   });
 });
 
