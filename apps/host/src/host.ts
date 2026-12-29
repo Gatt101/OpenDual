@@ -33,8 +33,8 @@ import { openProjectFile, unpackZip } from "@opendual/tools/project-files";
 import {
   createConversationSchema, alertChangeSchema, proactiveChangeSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, moveAppAccessSchema, nameAppAccountSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
-  chatSearchQuerySchema, settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema, browserActionSchema, computerOf,
-  type Activity, type Conversation, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
+  chatSearchQuerySchema, settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema, browserActionSchema, computerOf, MASCOT_HEADER,
+  type Activity, type Conversation, type CounterpartProfile, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { controlRequestSchema, type ControlMethod } from "@opendual/protocol/controls";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
@@ -768,17 +768,22 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       }
     }
     if (collection === "counterparts" && action === undefined) {
-      if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts());
+      // An app from before mascots refuses every bot over one, so it gets the picture it would have shown by itself.
+      const shown = ({ avatar, ...profile }: CounterpartProfile): CounterpartProfile =>
+        avatar && (avatar.kind !== "mascot" || request.headers[MASCOT_HEADER]) ? { ...profile, avatar } : profile;
+      if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts().map(shown));
       if (id === undefined && method === "POST") {
         const input = await readJson(request, createCounterpartSchema, COUNTERPART_BYTES);
         const { profile, created } = createProfile({ store, folder }, input);
-        return respond(response, created ? 201 : 200, profile);
+        return respond(response, created ? 201 : 200, shown(profile));
       }
       if (id && idSchema.safeParse(id).success) {
-        if (method === "GET") return respond(response, 200, found(store.getCounterpart(id)));
+        if (method === "GET") return respond(response, 200, shown(found(store.getCounterpart(id))));
         if (method === "PUT") {
           const changes = await readJson(request, updateCounterpartSchema, COUNTERPART_BYTES);
           const current = found(store.getCounterpart(id));
+          // That app also sends its own picture back with any edit, which must not replace the mascot it never saw.
+          if (!request.headers[MASCOT_HEADER] && current.avatar?.kind === "mascot" && changes.avatar?.kind === "preset") delete changes.avatar;
           if (changes.workspace && (id === DEFAULT_COUNTERPART_ID || changes.workspace.root !== folder)) {
             throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
           }
@@ -800,7 +805,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
           const halted = store.held(id) !== undefined;
           if (halted || id !== DEFAULT_COUNTERPART_ID) stopRuns(id, halted);
           if (computerOf(updated) === "off") void browsers?.close(id);
-          return respond(response, 200, updated);
+          return respond(response, 200, shown(updated));
         }
       }
     }

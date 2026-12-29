@@ -16,6 +16,9 @@ export const mascotSchema = z.strictObject({
 });
 export type Mascot = z.infer<typeof mascotSchema>;
 
+/** Sent by apps that can draw mascots. An app from before them refuses a whole list of bots over one it does not know. */
+export const MASCOT_HEADER = "opendual-mascots";
+
 type Look = [Mascot["body"], Mascot["second"], Mascot["eyes"], Mascot["move"]];
 const byTemplate: Record<string, Look> = {
   "code-reviewer": ["nook", "amber", "specs", "calm"], "bug-investigator": ["burr", "ink", "keen", "curious"],
