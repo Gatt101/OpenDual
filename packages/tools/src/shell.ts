@@ -71,6 +71,7 @@ export function runProgram(file: string, args: readonly string[], cwd: string, {
   return new Promise<string>((resolve, reject) => {
     signal.throwIfAborted();
     // Errors go out the same way as the rest, or they could arrive before lines printed earlier, and be cut from the middle.
+    // A program that queues its own output, as Node does with a lot at once, can still put them in another order itself.
     // ponytail: not on Windows, where cmd.exe has no safe way to say this around somebody else's command.
     const windows = process.platform === "win32";
     const [program, given] = windows ? [file, args]

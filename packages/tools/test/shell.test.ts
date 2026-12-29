@@ -32,10 +32,13 @@ async function runShell(command: string, approve: ((request: ApprovalRequest) =>
 }
 
 it("keeps the start and the end of a long output, where the error is, even through the harness's own limit", async () => {
-  const result = await runShell(`${node} -e "console.log('first line'); for (let i = 0; i < 9000; i++) console.log('building part ' + i); console.error('Error: missing font')"`, async () => true);
+  // writeSync, because console.log queues what does not fit, and then Node's own console.error goes ahead of it.
+  const result = await runShell(`${node} -e "const { writeSync } = require('fs'); writeSync(1, 'first line\\n'); for (let i = 0; i < 9000; i++) writeSync(1, 'building part ' + i + '\\n'); writeSync(2, 'Error: missing font\\n')"`, async () => true);
   expect(result.content).toMatch(/^Exit code 0\nfirst line\n/);
   expect(result.content).toMatch(/\[cut: \d+ characters left out here\]/);
-  expect(result.content.trimEnd()).toMatch(/building part 8999\nError: missing font$/);
+  expect(result.content).toContain("building part 8999\n");
+  expect(result.content).toContain("Error: missing font\n");
+  if (process.platform !== "win32") expect(result.content.trimEnd()).toMatch(/building part 8999\nError: missing font$/);
   expect(result.content).not.toContain("[truncated");
 });
 
