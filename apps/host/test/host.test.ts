@@ -1469,6 +1469,23 @@ it("omits the shell and uses the chosen workspace in VPS mode", async () => {
     .toContain("Server chat completed.");
 });
 
+it("lets every bot with the folder run programs on a server that has a place for them, and tells it so", async () => {
+  const provider = scriptedProvider([say("Ready."), say("Ready.")]);
+  const app = await fixture({ provider, serverWorkspace: await directory(), commandsSocket: "unused" });
+  const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
+  for (const workspace of [{ root, access: "write" }, null]) {
+    const { id } = await app.json("/v1/counterparts", counterpartProfileSchema, "POST", { id: randomUUID(), templateId: "custom", templateVersion: 1, name: "Video Generator", workspace });
+    const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+    const run = await app.send(chat.id, "Render it");
+    await app.stream(chat.id).until(finished(run.id));
+    const { tools, system } = provider.requests.at(-1)!;
+    const names = tools.map(({ name }) => name);
+    expect(names.includes("run_shell")).toBe(workspace !== null);
+    expect(names).not.toContain("git_changes"); // the host's own Git must not read what commands can change
+    expect(system).toContain(workspace ? "you can run programs on this server" : "you cannot run programs without file access");
+  }
+});
+
 it("takes a ZIP into the project folder and hands files back, for the owner alone", async () => {
   const app = await fixture({ provider: scriptedProvider([]) });
   const files = (path: string, init: RequestInit = {}, token = readToken(app.dataDir)) =>

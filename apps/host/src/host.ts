@@ -249,7 +249,9 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const commitments = (tool: Tool) => withCommitmentDetails(tool, (runId, details) => ledger.recordCommitment(runId, details, scheduleClock.now()));
     const workspace = loaded && {
       root: realpathSync(loaded.workspace),
-      tools: loaded.tools.filter((tool) => FILE_TOOLS.includes(tool.name)),
+      // A server's commands reach the project folder and nothing else, so a bot that works there may run them. On the
+      // owner's own computer a command can do anything they can, so only their Dual has it.
+      tools: loaded.tools.filter(({ name }) => FILE_TOOLS.includes(name) || (options.serverWorkspace && name === "run_shell")),
     };
     const ready = (server: LoadedServer) => ({ ...server, tools: meetings.tools(server.tools).map(commitments) });
     const servers = loaded?.servers.map(ready) ?? [];
