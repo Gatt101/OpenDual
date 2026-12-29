@@ -110,7 +110,8 @@ export function webApi(signedOut: () => void, desktop = false): DesktopApi {
     async readDocument(name, bytes) {
       // Only the kind is sent, not what the file is called.
       const kind = name.slice(name.lastIndexOf("."));
-      return (await asked(answerTo(`/api/document?${new URLSearchParams({ kind })}`, { method: "POST", body: bytes }))).value as string;
+      const headers = { "X-OpenDual-Name": encodeURIComponent(name) };
+      return (await asked(answerTo(`/api/document?${new URLSearchParams({ kind })}`, { method: "POST", body: bytes, headers }))).value as string;
     },
     async openLink(value) {
       const url = webLink(value);
