@@ -4,6 +4,8 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, rmSync } from "node:fs";
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
+import { connect } from "node:net";
+import type { Duplex } from "node:stream";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import { z } from "zod";
 import { COMMAND_LIMITS, commandInput, endsOf, runProgram, type CommandLimits } from "./shell.ts";
@@ -36,25 +38,66 @@ async function readText(message: IncomingMessage, maxBytes: number): Promise<str
 const ACCOUNT = 10001;
 const NO_FOLDER = "Commands cannot reach the project folder. The owner can choose one under /srv/opendual in Settings.";
 
+// Programs are named in full, because bots can put their own ahead of them in PATH.
+const AS_ACCOUNT = [`--reuid=${ACCOUNT}`, `--regid=${ACCOUNT}`, "--clear-groups", "--inh-caps=-all", "--"];
+
+/** How a command starts where the service already runs as OpenDual's account. */
+const plainLine = ({ command, cwd }: CommandRequest): [string, string[]] => ["/bin/sh", ["-c",
+  `cd -- "$2" 2>/dev/null || { echo '${NO_FOLDER}'; exit 1; }; exec /bin/sh -c "$1"`, "sh", command, cwd]];
+
+/** How a command with internet starts, as OpenDual's account. */
+export function commandLine(asked: CommandRequest): [string, string[]] {
+  const [shell, args] = plainLine(asked);
+  return ["/usr/bin/setpriv", [...AS_ACCOUNT, shell, ...args]];
+}
+
 /**
- * How a command starts, as OpenDual's account. Without internet it gets a network of its own with nothing in it but itself,
- * so whatever it reads cannot leave. Root there is only that network's: the inner unshare gives the account its own number
- * back, which Chromium's sandbox needs. Programs are named in full, because bots can put their own ahead of them in PATH.
+ * How the place for commands without internet starts: a second one of these services, on a network with nothing in it but
+ * those commands. Whatever they read cannot leave, and a site one of them serves is there for the next. Root there is only
+ * that network's: the inner unshare gives the account its own number back, which Chromium's sandbox needs.
  */
-export function commandLine({ command, cwd, internet }: CommandRequest): [string, string[]] {
-  const start = internet ? 'exec /bin/sh -c "$1"'
-    : `exec /usr/bin/unshare --user --map-root-user --net -- /bin/sh -c '/bin/ip link set lo up && exec /usr/bin/unshare --user --map-user=${ACCOUNT} --map-group=${ACCOUNT} -- /bin/sh -c "$1"' sh "$1"`;
-  return ["/usr/bin/setpriv", [`--reuid=${ACCOUNT}`, `--regid=${ACCOUNT}`, "--clear-groups", "--inh-caps=-all", "--", "/bin/sh", "-c",
-    `cd -- "$2" 2>/dev/null || { echo '${NO_FOLDER}'; exit 1; }; ${start}`, "sh", command, cwd]];
+export const offlineLine = (...program: string[]): [string, string[]] => ["/usr/bin/setpriv", [...AS_ACCOUNT,
+  "/usr/bin/unshare", "--user", "--map-root-user", "--net", "--", "/bin/sh", "-c",
+  `/bin/ip link set lo up && exec /usr/bin/unshare --user --map-user=${ACCOUNT} --map-group=${ACCOUNT} -- "$@"`, "sh", ...program]];
+
+/** Carries a connection to a site that a command serves. Rejects when nothing answers on that port. */
+export function openSite(socketPath: string, port: number): Promise<Duplex> {
+  return new Promise((resolve, reject) => {
+    const outbound = request({ socketPath, method: "CONNECT", path: `localhost:${port}`, agent: false });
+    outbound.once("error", reject);
+    outbound.once("connect", (response, site, head) => {
+      if (response.statusCode !== 200) { site.destroy(); reject(new Error("Nothing answers there.")); return; }
+      if (head.length) site.unshift(head);
+      resolve(site);
+    });
+    outbound.end();
+  });
+}
+
+const dial = (port: number): Promise<Duplex> => new Promise((resolve, reject) => {
+  const site = connect({ host: "localhost", port });
+  site.once("error", reject);
+  site.once("connect", () => resolve(site));
+});
+
+/** Joins two connections until either ends. */
+export function join(one: Duplex, other: Duplex): void {
+  for (const [from, to] of [[one, other], [other, one]] as const) {
+    from.on("error", () => to.destroy());
+    from.on("close", () => to.end(() => to.destroy())); // what is still on its way arrives first
+    from.pipe(to);
+  }
 }
 
 /**
  * The service inside the container. It stays root there, and commands do not: otherwise one without internet could ask this
- * service for one that has it. compose.yaml puts the socket under /root, where they cannot follow. `start` is for tests.
+ * service for one that has it. compose.yaml puts the socket under /root, where they cannot follow. Commands without
+ * internet are passed on to the service at `offline`; that one runs what it gets as it is. `start` is for tests.
  */
-export function serveCommands(socketPath: string, options: Partial<CommandLimits> & { start?: (request: CommandRequest) => [string, string[]] } = {}): Server {
+export function serveCommands(socketPath: string, options: Partial<CommandLimits> & { offline?: string; start?: (request: CommandRequest) => [string, string[]] } = {}): Server {
+  const { offline } = options;
   const limits = { ...COMMAND_LIMITS, ...options };
-  const start = options.start ?? commandLine;
+  const start = options.start ?? (offline ? commandLine : plainLine);
   const jobs = new Map<string, { output: ReturnType<typeof endsOf>; stop: AbortController; since: number; ended?: string }>();
 
   function begin({ id, ...asked }: z.infer<typeof startSchema>): string {
@@ -79,10 +122,19 @@ export function serveCommands(socketPath: string, options: Partial<CommandLimits
   }
 
   const answer = async (path: string | undefined, body: unknown, signal: AbortSignal): Promise<string> => {
-    if (path === "/start") return begin(startSchema.parse(body));
-    if (path === "/job") return lookAt(jobSchema.parse(body));
-    if (path === "/jobs") return JSON.stringify([...jobs].map(([id, { ended }]) => ({ id, running: ended === undefined })));
-    return runProgram(...start(requestSchema.parse(body)), "/", limits, signal);
+    if (path === "/start") {
+      const job = startSchema.parse(body);
+      return offline && !job.internet ? startJob(offline, job, signal) : begin(job);
+    }
+    if (path === "/job") {
+      const { id, stop } = jobSchema.parse(body);
+      return offline && !jobs.has(id) ? lookAtJob(offline, id, stop, signal) : lookAt({ id, stop });
+    }
+    if (path === "/jobs") {
+      return JSON.stringify([...jobs].map(([id, { ended }]) => ({ id, running: ended === undefined })).concat(offline ? await jobsOn(offline, signal) : []));
+    }
+    const asked = requestSchema.parse(body);
+    return offline && !asked.internet ? ask(offline, "/", asked, signal) : runProgram(...start(asked), "/", limits, signal);
   };
   const server = createServer((incoming, response) => {
     const stopped = new AbortController();
@@ -91,6 +143,17 @@ export function serveCommands(socketPath: string, options: Partial<CommandLimits
       return { ok: true, text: await answer(incoming.url, JSON.parse(await readText(incoming, MAX_REQUEST_BYTES)), stopped.signal) };
     })().catch((error: unknown) => ({ ok: false, text: error instanceof Error ? error.message : "The command could not start." }))
       .then((answer) => { if (!response.destroyed) response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(answer)); });
+  });
+  // A browser on its way to a site that a command serves: without internet first, then among those with it.
+  server.on("connect", (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
+    client.on("error", () => client.destroy());
+    const port = Number(/^localhost:(\d{1,5})$/.exec(incoming.url ?? "")?.[1]);
+    const found = !(port > 0 && port < 65_536) ? Promise.reject(new Error("Name a port.")) : offline ? openSite(offline, port).catch(() => dial(port)) : dial(port);
+    found.then((site) => {
+      client.write("HTTP/1.1 200 OK\r\n\r\n");
+      if (head.length) site.write(head);
+      join(client, site);
+    }, () => client.end("HTTP/1.1 502 Nothing there\r\n\r\n"));
   });
   server.once("close", () => { for (const { stop } of jobs.values()) stop.abort(); });
   // A crash leaves the socket behind, and it would stop the next start. A Windows pipe (tests) is no file.

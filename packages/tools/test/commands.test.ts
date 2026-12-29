@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { commandLine, jobsOn, lookAtJob, serveCommands, serverShellTool, startJob } from "../src/commands.ts";
+import { commandLine, jobsOn, lookAtJob, offlineLine, openSite, serveCommands, serverShellTool, startJob } from "../src/commands.ts";
 
 const cleanup: Array<() => unknown> = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
@@ -65,6 +65,31 @@ it("keeps a job going after its request ends, tells how it is doing and how it e
   await expect(lookAtJob(socket, randomUUID(), false, signal)).rejects.toThrow("This job is gone");
 });
 
+it("passes what needs no internet on to the place without it, and finds a site there", async () => {
+  const asked = await serve();
+  const inner = socket;
+  socket = `${socket}-2`;
+  const online = await serve({ offline: inner });
+  const { signal } = new AbortController();
+  expect(await run({ command: "console.log('offline')" })).toContain("offline");
+  expect(await run({ command: "console.log('online')", internet: true })).toContain("online");
+  expect([asked, online].map((list) => list.map((item) => (item as { internet: boolean }).internet))).toEqual([[false], [true]]);
+  const port = 20_000 + Math.floor(Math.random() * 20_000);
+  const page = "x".repeat(300_000);
+  const id = await startJob(socket, { id: randomUUID(), cwd: "/", internet: false,
+    command: `require("http").createServer((q, r) => r.end("${"x".repeat(10)}".repeat(30000))).listen(${port}, () => console.log("up"))` }, signal);
+  await expect.poll(() => lookAtJob(socket, id, false, signal), { timeout: 5_000 }).toContain("up");
+  expect(await jobsOn(socket, signal)).toEqual([{ id, running: true }]);
+  const site = await openSite(socket, port);
+  site.write("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+  let got = "";
+  await new Promise((resolve) => { site.on("data", (chunk) => { got += String(chunk); }).once("close", resolve); });
+  expect(got.endsWith(page)).toBe(true);
+  await lookAtJob(socket, id, true, signal);
+  await expect.poll(() => openSite(socket, port).then(() => "open", () => "closed"), { timeout: 5_000 }).toBe("closed");
+  await expect(openSite(socket, 70_000)).rejects.toThrow("Nothing answers");
+}, 15_000);
+
 it("runs only so many jobs at once", async () => {
   await serve();
   const { signal } = new AbortController();
@@ -77,15 +102,16 @@ it("says so plainly when nothing answers there", async () => {
   await expect(run({ command: "ls" })).rejects.toThrow("did not answer");
 });
 
-it("starts every command as OpenDual's account, and one without internet in a network of its own", () => {
+it("starts every command as OpenDual's account, and those without internet on a network of their own", () => {
   const command = `echo '"; rm -rf / #'`;
-  const [file, args] = commandLine({ command, cwd: "/srv/opendual/my films", internet: false });
+  const [file, args] = commandLine({ command, cwd: "/srv/opendual/my films", internet: true });
   expect(file).toBe("/usr/bin/setpriv");
   expect(args).toEqual(expect.arrayContaining(["--reuid=10001", "--regid=10001", "--clear-groups"]));
   expect(args.slice(-2)).toEqual([command, "/srv/opendual/my films"]); // handed over as they are, never part of the script
-  const script = args.at(-4)!;
-  expect(script).toContain("/usr/bin/unshare --user --map-root-user --net");
+  const [starter, place] = offlineLine("/usr/bin/node", "commands.ts", "offline");
+  expect([starter, place.slice(0, 5)]).toEqual([file, args.slice(0, 5)]);
+  expect(place).toEqual(expect.arrayContaining(["/usr/bin/unshare", "--net"]));
+  expect(place.slice(-3)).toEqual(["/usr/bin/node", "commands.ts", "offline"]);
   // A bot can put its own programs first in PATH, so one named without its folder could be a fake.
-  expect(script).not.toMatch(/(?:[;&] *|exec |-c ')(?:unshare|ip|sh) /);
-  expect(commandLine({ command, cwd: "/", internet: true })[1].at(-4)).not.toContain("unshare");
+  for (const script of [args.at(-4)!, place.at(-5)!]) expect(script).not.toMatch(/(?:[;&] *|exec )(?:unshare|ip|sh) /);
 });
