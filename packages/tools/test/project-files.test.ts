@@ -58,6 +58,25 @@ it("opens a finished file for the owner, and only one inside the project", async
   for (const path of ["../secret.txt", join(dir, "secret.txt"), ".", "", "gone.mp4"]) await expect(openProjectFile(root, path), path).rejects.toThrow();
 });
 
+// Short names such as RUNNER~1 cannot be made on every disk. A folder reached by another name is the same case.
+it.runIf(process.platform === "win32")("works in a project folder that Windows also knows by another name", async () => {
+  await symlink(dir, `${dir}-2`, "junction");
+  try {
+    const other = join(`${dir}-2`, "project");
+    expect(await unpackZip(other, "a.zip", writeZip({ "a.txt": "a" }))).toEqual({ folder: "Attachments/a", files: 1 });
+    await (await openProjectFile(other, "Attachments/a/a.txt")).handle.close();
+  } finally {
+    await rm(`${dir}-2`);
+  }
+});
+
+it.runIf(process.platform === "linux")("refuses a project folder that was itself swapped for a link", async () => {
+  await writeFile(join(dir, "secret.txt"), "secret");
+  await symlink(dir, join(root, "swapped"));
+  await expect(openProjectFile(join(root, "swapped"), "secret.txt")).rejects.toThrow("leaves the workspace");
+  await expect(unpackZip(join(root, "swapped"), "a.zip", writeZip({ "a.txt": "a" }))).rejects.toThrow();
+});
+
 it.runIf(process.platform === "linux")("notices a folder that was swapped for a link after it was checked", async () => {
   await symlink(dir, join(root, "swapped"));
   await expect(pinned(join(root, "swapped"), (at) => readdir(at))).rejects.toThrow();

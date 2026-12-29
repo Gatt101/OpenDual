@@ -62,7 +62,8 @@ export async function locate(root: string, path: string): Promise<string> {
       throw error;
     }
   }
-  if (!inside(root, await realpath(current))) throw new Error("The path leaves the workspace.");
+  // Windows can know the root by a short name too (RUNNER~1), so both are resolved. A root swapped for a link stops at `pinned`.
+  if (!inside(await realpath(root), await realpath(current))) throw new Error("The path leaves the workspace.");
   return current;
 }
 
