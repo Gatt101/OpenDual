@@ -161,7 +161,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
   const [prompt, setPrompt] = useState(editing ? editing.prompt : suggestion(active.find((profile) => profile.id === id)?.templateId).prompt);
   const [saves, setSaves] = useState(false);
   const person = active.find((profile) => profile.id === id);
-  const canSave = id === DEFAULT_COUNTERPART_ID || person?.workspace?.access === "write";
+  const canSave = id === DEFAULT_COUNTERPART_ID || Boolean(person?.workspace);
   const [connections, setConnections] = useState<AppConnection[]>();
   const [account, setAccount] = useState("");
   const accounts = availableAccounts(connections ?? [], active.find((entry) => entry.id === id));

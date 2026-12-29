@@ -821,7 +821,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
         const input = await readJson(request, createGrantSchema);
         activeCounterpart(id);
         const profile = found(store.getCounterpart(id)); // read after the body, so access removed meanwhile counts
-        if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
+        if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Turn on the project folder for ${profile.name} first.`);
         if (grants().length >= MAX_GRANTS) throw new RequestError(409, `A counterpart can have at most ${MAX_GRANTS} permissions like this.`);
         store.grants.create(id, folder, input, now);
         return respond(response, 201, grants());
@@ -904,7 +904,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
         requireRunnable(id, true);
         if (input.saves) {
           const profile = found(store.getCounterpart(counterpartOf(id)));
-          if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
+          if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Turn on the project folder for ${profile.name} first.`);
         }
         if (store.schedule.count(id) >= MAX_ROUTINES) throw new RequestError(409, `A conversation can have at most ${MAX_ROUTINES} routines.`);
         const routine = store.schedule.createRoutine(id, input, options.scheduleClock.now());

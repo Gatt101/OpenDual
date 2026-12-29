@@ -88,6 +88,6 @@ export function AlwaysAllowed({ api, id, name, writes, working, paused }: {
         <label>Most saves a day<input type="number" required min={1} max={100} value={perDay} onChange={(event) => setPerDay(event.target.value)} /></label>
         <button className="button button-primary" disabled={busy || !folder.trim()}>Allow</button>
       </form>
-    </details> : <p className="panel-note">Give {name} read + write access to the project folder to allow one.</p>}
+    </details> : <p className="panel-note">Turn on the project folder for {name} to allow one.</p>}
   </section>;
 }
