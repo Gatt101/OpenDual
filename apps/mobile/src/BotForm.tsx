@@ -1,13 +1,12 @@
 // Changing a bot's name, look, area and job. How it speaks comes from the owner's Dual.
 import type { CompanionClient } from "@opendual/companion-client";
-import { colorKey, palette, type Color } from "@opendual/conversation";
+import { avatarOf, colorKey } from "@opendual/conversation";
 import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, type Area } from "@opendual/protocol";
 import type { PhoneBot } from "@opendual/protocol/companion";
-import { Check } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Avatar } from "./Avatar";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Banner, Button, Field, Header, Select, useLeave } from "./components";
+import { LookFields, sameLook } from "./LookFields";
 import { errorText } from "./remote";
 import { fonts, useTheme } from "./theme";
 
@@ -15,7 +14,6 @@ export const lines = (text: string) => text.split("\n").map((line) => line.trim(
 /** Said here, since the computer turns the whole request away without naming the box. */
 export const nameProblem = (name: string) => !name.trim() || counterpartProfileSchema.shape.name.safeParse(name).success ? ""
   : "OpenDual cannot use one of the characters in this name, such as a combined emoji. Try it without.";
-const colorNames: Record<Color, string> = { sky: "Blue", coral: "Coral", lilac: "Lilac", lime: "Lime", amber: "Amber" };
 
 /** The area a bot belongs to. The empty choice is none. */
 export function AreaField({ areas, value, onChange }: { areas: Area[]; value: string; onChange: (id: string) => void }) {
@@ -38,6 +36,7 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
   const [name, setName] = useState(bot.name);
   const [role, setRole] = useState(bot.role);
   const [color, setColor] = useState(colorKey(bot));
+  const [avatar, setAvatar] = useState(avatarOf(bot));
   const [area, setArea] = useState(bot.areaId ?? "");
   const [handles, setHandles] = useState(bot.responsibilities.join("\n"));
   const [style, setStyle] = useState(bot.style);
@@ -51,6 +50,7 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
   const changes = {
     ...(name.trim() !== opened.name && { name: name.trim() }),
     ...(color !== colorKey(opened) && { color }),
+    ...(avatar.kind !== "upload" && !sameLook(avatar, opened) && { avatar }),
     ...(role.trim() !== opened.role && { role: role.trim() }),
     ...(lines(handles).join("\n") !== opened.responsibilities.join("\n") && { responsibilities: lines(handles) }),
     ...(style.trim() !== opened.style && { style: style.trim() }),
@@ -81,18 +81,7 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
         : "This bot has changed since you opened it. Save again to keep your changes too, or go back to see it."} /> : null}
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Field label="Name" value={name} maxLength={80} onChangeText={setName} />
-        <View style={styles.look}>
-          <Avatar profile={{ ...bot, color }} size={48} />
-          <View accessibilityRole="radiogroup" accessibilityLabel="Colour" style={styles.colors}>
-            {(Object.keys(palette) as Color[]).map((key) => (
-              <Pressable key={key} accessibilityRole="radio" accessibilityState={{ checked: key === color }} accessibilityLabel={colorNames[key]} onPress={() => setColor(key)} style={styles.swatch}>
-                <View style={[styles.dot, { backgroundColor: palette[key], borderColor: key === color ? tokens.text : tokens.line }]}>
-                  {key === color && <Check size={16} color="#1e1e1a" strokeWidth={3} />}
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        </View>
+        <LookFields bot={bot} color={color} avatar={avatar} onColor={setColor} onAvatar={setAvatar} />
         {!isDefault && <>
           <Field label="Job" value={role} maxLength={80} onChangeText={setRole} />
           <AreaField areas={areas} value={area} onChange={setArea} />
@@ -112,9 +101,5 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
 
 const styles = StyleSheet.create({
   body: { padding: 16, gap: 18, paddingBottom: 32 },
-  look: { flexDirection: "row", alignItems: "center", gap: 12 },
-  colors: { flex: 1, flexDirection: "row", flexWrap: "wrap" },
-  swatch: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  dot: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   note: { fontSize: 13, lineHeight: 19, fontFamily: fonts.sans },
 });

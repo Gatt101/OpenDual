@@ -1,4 +1,4 @@
-import { conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema, dualStateSchema } from "@opendual/protocol";
+import { conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema, dualStateSchema, mascotFor } from "@opendual/protocol";
 import { call, say } from "@opendual/core/providers/scripted";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
@@ -35,6 +35,7 @@ it("adds a bot, opens its page from Chats, edits, pauses, archives and restores 
   const [bot] = await bots();
   expect(bot).toMatchObject({ id: created.mock.calls[0]![0].bot, name: "Receipts", areaId: area.id, responsibilities: ["Sort receipts", "Flag odd ones"] });
   expect(bot!.workspace ?? null).toBeNull();
+  expect(bot!.avatar).toEqual(mascotFor({ id: bot!.id, templateId: "custom" }));
   expect(await host.request(`/v1/conversations?counterpartId=${bot!.id}`, conversationsSchema)).toMatchObject([{ title: "Receipts" }]);
 
   await phone.press(/^About Receipts/);
@@ -42,10 +43,14 @@ it("adds a bot, opens its page from Chats, edits, pauses, archives and restores 
   await phone.press("Edit Receipts");
   await phone.type("Name", "Expenses");
   await phone.press("Lime");
+  await phone.press("Change its look");
+  await phone.press("Pear");
+  await phone.press("Glad");
+  await phone.press("Plum");
   await phone.press("Save changes");
   await phone.toggle("Pause Expenses", true);
   await phone.sees("Paused. Nothing new starts.");
-  expect((await bots())[0]).toMatchObject({ name: "Expenses", color: "lime", paused: true, areaId: area.id });
+  expect((await bots())[0]).toMatchObject({ name: "Expenses", color: "lime", paused: true, areaId: area.id, avatar: { kind: "mascot", body: "pear", eyes: "glad", second: "plum" } });
 
   await phone.press("Archive Expenses");
   await phone.press("Archive");
