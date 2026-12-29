@@ -82,6 +82,8 @@ export interface HostOptions {
   /** The model and owner from a server setup that was just run. They replace the saved ones, once. */
   setup?: Settings;
   serverWorkspace?: string;
+  /** Where a server's container for commands listens. */
+  commandsSocket?: string;
   /** Lets the owner manage this host's keys, apps, MCP servers, folder and phones over /v1/control (a server's host). */
   manage?: { vault: KeyVault; phone?: PhoneControl; serverRoot?: string; restart(): void };
   scheduleClock?: SchedulerClock;
@@ -231,7 +233,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     if (!tools) {
       const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...chatSearchTools(store.chats, DEFAULT_COUNTERPART_ID), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
-        ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace }),
+        ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace, commandsSocket: options.commandsSocket }),
         reserved: builtIn.map((tool) => tool.name), composioKey: options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken, printPdf: options.browser === false ? undefined : pdfPrinter(options.browser?.path),
       });

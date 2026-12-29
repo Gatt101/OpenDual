@@ -6,6 +6,7 @@ import type { Tool } from "@opendual/core/tools";
 import { actionClassSchema } from "@opendual/protocol";
 import { z } from "zod";
 import { APP_RUNNER, APP_TOOL_CLASSES, appCatalog, appToolClassifier, appToolClassSchema, appsServer, type AppCatalog } from "./apps.ts";
+import { serverShellTool } from "./commands.ts";
 import { gitChangesTool } from "./git.ts";
 import { httpTransport, McpClient, mcpTools, stdioTransport, type McpTransport } from "./mcp.ts";
 import type { PrintPdf } from "./documents/write.ts";
@@ -135,8 +136,10 @@ const CONNECT_MS = 15_000;
  * With a Composio key, the owner's connected apps come as one more server, "apps".
  */
 export async function loadTools(dataDir: string, options: {
-  /** A server: no shell, and MCP servers by web address only. `workspace` is used until the owner chooses a folder. */
+  /** A server: nothing runs beside the host's keys, so MCP servers by web address only. `workspace` is used until the owner chooses a folder. */
   restrictedServer?: boolean;
+  /** Where a server's container for commands listens (see commands.ts). Without it, a server runs no commands. */
+  commandsSocket?: string;
   workspace?: string;
   connectTimeoutMs?: number;
   reserved?: readonly string[];
@@ -156,7 +159,9 @@ export async function loadTools(dataDir: string, options: {
   let workspace = resolve(dataDir, config.workspace ?? "workspace");
   let unavailable: string | undefined;
   // A folder chosen elsewhere is never made here: one that was moved, or is on an unplugged drive, must not come back empty.
-  if (config.workspace && isAbsolute(config.workspace) && !(await stat(workspace).catch(() => undefined))?.isDirectory()) {
+  // A command could have put a link in the place of a server's folder, to lead the host's own file tools into its data.
+  const swapped = options.commandsSocket !== undefined && await realpath(workspace).then((real) => real !== workspace, () => false);
+  if (config.workspace && isAbsolute(config.workspace) && (swapped || !(await stat(workspace).catch(() => undefined))?.isDirectory())) {
     unavailable = workspace;
     problems.push("The project folder is not available, so OpenDual's own folder is used until it is back.");
     workspace = resolve(dataDir, "workspace");
@@ -167,7 +172,13 @@ export async function loadTools(dataDir: string, options: {
   if (fromWorkspace === "" || (fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace))) {
     throw new Error(`${TOOLS_CONFIG_FILE}: the workspace may not be the OpenDual data directory or a folder that contains it.`);
   }
-  const builtIn = [...workspaceTools(workspace, { printPdf: options.printPdf }), gitChangesTool(workspace), webFetchTool(), ...(options.restrictedServer ? [] : [shellTool(workspace)])];
+  const builtIn = [
+    ...workspaceTools(workspace, { printPdf: options.printPdf }),
+    // Where commands share the folder, Git runs as one of them: the host's own Git must not read what they can change under it.
+    ...(options.restrictedServer && options.commandsSocket ? [serverShellTool(workspace, options.commandsSocket)] : [gitChangesTool(workspace)]),
+    webFetchTool(),
+    ...(options.restrictedServer ? [] : [shellTool(workspace)]),
+  ];
   const taken = new Set([...(options.reserved ?? []), ...builtIn.map((tool) => tool.name)]);
   const clients: McpClient[] = [];
   /** The servers that did not answer. */

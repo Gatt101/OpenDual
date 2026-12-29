@@ -31,7 +31,7 @@ async function start(): Promise<OpenDualHost> {
   const started = await startHost({
     ...config,
     redactProviderError: secretRedactor(process.env, await headerSecrets(config.dataDir)),
-    ...(vps && { serverWorkspace: setup?.workspace ?? SERVER_PROJECTS }),
+    ...(vps && { serverWorkspace: setup?.workspace ?? SERVER_PROJECTS, commandsSocket: environment.OPENDUAL_COMMANDS_SOCKET || undefined }),
     ...(setup && { initialSettings: setup.settings }),
     ...(used && { setup: setup.settings }),
     ...(phone && { phone: async () => {
