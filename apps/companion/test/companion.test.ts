@@ -11,7 +11,7 @@ import { hostClient } from "@opendual/host-client";
 import {
   companionResponseSchema, companionResults, streamFrameSchema, type CompanionResponse, type StreamFrame,
 } from "@opendual/protocol/companion";
-import { conversationSchema, counterpartProfileSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, inboxSchema, runSchema, settingsSchema } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, inboxSchema, mascotFor, runSchema, settingsSchema } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { envelopeSchema, newId, newKey, open, parsePairingLink, seal, type Pairing } from "@opendual/secure-channel";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -359,7 +359,7 @@ describe("counterparts", () => {
     await stream.until((frame) => frame.event.data.type === "run.updated" && frame.event.data.run.status === "finished");
     const waiting = value("counterparts", await device.request({ op: "counterparts" }));
     expect(waiting.counterparts.find(({ id }) => id === atlas.id)).toEqual({
-      id: atlas.id, name: "Atlas", role: atlas.role, templateId: "senior-developer", color: "sky",
+      id: atlas.id, name: "Atlas", role: atlas.role, templateId: "senior-developer", color: "sky", avatar: mascotFor(atlas),
     });
     expect(value("conversations", await device.request({ op: "conversations", counterpartId: atlas.id }))).toMatchObject([{ id: chat.id }]);
     // A phone app from before counterparts asks without one, and still gets the default Dual's chats only.
@@ -431,7 +431,7 @@ describe("counterparts", () => {
       .toEqual({ files: "none", web: true, browser: true, apps: [{ app: "gmail", access: "read" }], servers: ["Context7"] });
 
     const edit = { op: "changeBot", counterpartId: atlas.id, revision: bot.revision };
-    for (const grant of [{ web: true }, { workspace: null }, { apps: [] }, { servers: [] }, { computer: "auto" }, { dailyTokens: null }, { model: { kind: "inherit" } }, { playbook: "" }]) {
+    for (const grant of [{ web: true }, { workspace: null }, { apps: [] }, { servers: [] }, { computer: "auto" }, { dailyTokens: null }, { model: { kind: "inherit" } }, { playbook: "" }, { avatar: { kind: "upload", data: "data:image/jpeg;base64,/9j/4AAQ" } }]) {
       expect((await device.request({ ...edit, ...grant })).status).toBe(400);
     }
     expect((await device.request({ ...edit, name: "Nova", style: "SECRET STYLE", paused: true })).reply).toMatchObject({ ok: true, value: {} });
