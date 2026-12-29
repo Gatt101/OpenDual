@@ -31,6 +31,14 @@ async function runShell(command: string, approve: ((request: ApprovalRequest) =>
   return results[0]!;
 }
 
+it("keeps the start and the end of a long output, where the error is, even through the harness's own limit", async () => {
+  const result = await runShell(`${node} -e "console.log('first line'); for (let i = 0; i < 9000; i++) console.log('building part ' + i); console.error('Error: missing font')"`, async () => true);
+  expect(result.content).toMatch(/^Exit code 0\nfirst line\n/);
+  expect(result.content).toMatch(/\[cut: \d+ characters left out here\]/);
+  expect(result.content.trimEnd()).toMatch(/building part 8999\nError: missing font$/);
+  expect(result.content).not.toContain("[truncated");
+});
+
 describe("run_shell", () => {
   it("asks the owner before every command, even when the policy allows it", async () => {
     const asked: ApprovalRequest[] = [];
@@ -79,7 +87,7 @@ describe("run_shell", () => {
       const shown = await tool.run({ command: `${node} -e "console.log(process.env.OPENDUAL_TEST_API_KEY ?? 'no key'); console.log('y'.repeat(500))"` }, { signal });
       expect(shown).toContain("no key");
       expect(shown).not.toContain("sk-test-hidden");
-      expect(shown).toMatch(/\[cut: \d+ more characters\]/);
+      expect(shown).toMatch(/\[cut: \d+ characters left out here\]/);
     } finally {
       delete process.env.OPENDUAL_TEST_API_KEY;
     }
