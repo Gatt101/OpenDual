@@ -48,7 +48,7 @@ Automations run while the OpenDual host is running. On desktop, keep the app ope
 
 When a bot needs your approval or finishes its work while you are in another app, the desktop app shows a notification on your computer. Click it to open that chat. This works while OpenDual is running, and your computer has to allow notifications from OpenDual. To mute them for part of the day, turn on **Quiet hours** in **Settings → Appearance**; what you missed is in the **Inbox**.
 
-For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. The shell tool is disabled on a server.` },
+For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. On a server with Docker, bots can also run programs there, such as ffmpeg to make a video.` },
   { id: "bots", title: "Your Dual, areas and bots", text: `Your Dual is you at work: what you do, what good work means to you, what it must never do, and how it should talk. Your work is split into areas, such as Coding or Planning, and each area holds bots that do one job each. Every bot follows your Dual, and has its own chats and memory.
 
 To change your Dual or its areas, choose the button beside **Your Dual** in the sidebar. Each bot follows the change from its next message. If you used OpenDual before there were areas, choose **Set up** when it offers; the bots and chats you have stay as they are, and you can move a bot into an area from its edit page.
