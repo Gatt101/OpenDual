@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { BellRing, FolderOpen, MessageCircleQuestion, NotebookPen, type LucideIcon } from "lucide-react";
 import { avatarOf, colorKey, colorOf, worn } from "@opendual/conversation";
 import type { CounterpartAvatar, CounterpartProfile, CounterpartTemplate } from "@opendual/protocol";
@@ -11,16 +11,34 @@ export type AvatarState = "idle" | "working" | "waiting";
 /** At this size and below, movement of under a pixel is left out: many bots can be on screen at once. */
 const SMALL = 32;
 
+/** Whether work ended a moment ago. */
+function useJustDone(state: AvatarState): boolean {
+  const before = useRef(state);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    const finished = before.current === "working" && state === "idle";
+    before.current = state;
+    setDone(finished);
+    if (!finished) return;
+    const timer = setTimeout(() => setDone(false), 1_600);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return done;
+}
+
 /** A counterpart's face: its mascot, built-in drawing or uploaded picture, else a stable preset for its role. */
-export function Avatar({ profile, avatar, size = 32, state = "idle" }: {
+export function Avatar({ profile, avatar, size = 32, state = "idle", pleased }: {
   profile: AvatarProfile | undefined; avatar?: CounterpartAvatar; size?: number; state?: AvatarState;
+  /** Its latest work went well, so it cheers when that ends. Otherwise it only comes to rest. */
+  pleased?: boolean;
 }) {
   const current = avatar ?? avatarOf(profile);
+  const done = useJustDone(state);
   const preset = current.kind === "preset" ? avatarPresetMeta(current.id) : undefined;
   const classes = [
     "avatar",
     `avatar-${current.kind}`,
-    current.kind === "mascot" ? `mascot-${current.move} ${size <= SMALL ? "mascot-small" : ""}`
+    current.kind === "mascot" ? `mascot-${current.move} ${size <= SMALL ? "mascot-small" : ""} ${done ? "mascot-done" : ""} ${done && pleased ? "mascot-glad" : ""}`
       : preset ? `avatar-shape-${preset.shape} avatar-scale-${preset.scale} avatar-anim-${preset.anim}` : "avatar-shape-circle",
     state !== "idle" ? `avatar-state-${state}` : "",
   ].join(" ").replace(/ +/g, " ").trim();
@@ -32,7 +50,7 @@ export function Avatar({ profile, avatar, size = 32, state = "idle" }: {
   } as CSSProperties;
   return <span className={classes} style={style} aria-hidden="true">
     {current.kind === "upload" ? <img src={current.data} alt="" draggable={false} />
-      : current.kind === "mascot" ? <MascotArt mascot={worn(current, colorKey(profile))} color={colorOf(profile)} />
+      : current.kind === "mascot" ? <MascotArt mascot={worn(done && pleased ? { ...current, eyes: "glad" } : current, colorKey(profile))} color={colorOf(profile)} />
       : <AvatarArt preset={current.id} />}
   </span>;
 }

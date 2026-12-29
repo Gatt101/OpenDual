@@ -1,5 +1,5 @@
 // How a counterpart and what it asks for read in words and colour, the same on the desktop and the phone.
-import { counterpartProposalSchema, PROPOSE_COUNTERPART, traitLines, type Activity, type Approval, type CounterpartProfile, type CounterpartProposal, type Usage } from "@opendual/protocol";
+import { counterpartProposalSchema, PROPOSE_COUNTERPART, traitLines, type Activity, type Approval, type CounterpartProfile, type CounterpartProposal, type Inbox, type Usage } from "@opendual/protocol";
 import { catalogApps } from "@opendual/protocol/app-catalog";
 import { approvalInput, words } from "./text.ts";
 
@@ -28,6 +28,12 @@ export function statusOf(id: string, activity: Activity[]): { text: string; tone
   const working = mine.find((item) => item.state === "working");
   if (working) return { text: `Working on ${working.title}`, tone: "working" };
   return { text: "Ready", tone: "idle" };
+}
+
+/** Whether the last thing a bot finished went well. */
+// ponytail: the Inbox leaves out work one bot did for another, so that is judged by the bot's own last job; add its outcome there if it matters.
+export function endedWell(id: string, recent: Inbox["recent"]): boolean {
+  return recent.filter((item) => item.counterpartId === id).toSorted((left, right) => right.finishedAt - left.finishedAt)[0]?.outcome === "done";
 }
 
 const PREVIEW_LINES = 40;

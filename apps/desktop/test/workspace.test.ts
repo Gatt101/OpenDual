@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
-import type { Approval, CounterpartProfile, StreamEvent } from "@opendual/protocol";
+import type { Approval, CounterpartProfile, Inbox, StreamEvent } from "@opendual/protocol";
 import { traitLines } from "@opendual/protocol";
 import { accessSummary, appRows, appSlug, withApp } from "../src/renderer/abilities.tsx";
-import { approvalPreview, approvalTitle, groupSteps, statusOf, usageText, workSteps } from "@opendual/conversation";
+import { approvalPreview, approvalTitle, endedWell, groupSteps, statusOf, usageText, workSteps } from "@opendual/conversation";
 import { modelOf } from "../src/renderer/profile-panel.tsx";
 import { unread } from "../src/renderer/rail.tsx";
 import { matching } from "../src/renderer/settings.tsx";
@@ -51,6 +51,10 @@ it("puts waiting before working before ready in a counterpart's status", () => {
   const working = { counterpartId: id, conversationId: "1", title: "Review", state: "working" } as const;
   expect(statusOf(id, [working]).text).toBe("Working on Review");
   expect(statusOf(id, [working, { ...working, conversationId: "2", state: "waiting" }]).tone).toBe("waiting");
+  const ended = (outcome: "done" | "failed", finishedAt: number) => ({ counterpartId: id, finishedAt, outcome }) as Inbox["recent"][number];
+  expect(endedWell(id, [ended("failed", 1), ended("done", 2)])).toBe(true);
+  expect(endedWell(id, [ended("failed", 3), ended("done", 2)])).toBe(false);
+  expect(endedWell(id, [])).toBe(false);
 });
 
 it("turns the personality dials into instructions", () => {
