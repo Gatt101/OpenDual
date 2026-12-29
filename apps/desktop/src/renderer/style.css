@@ -759,6 +759,49 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
   .avatar-art .av-part, .avatar-art .av-eyes { animation: none !important; }
   .avatar { transition: none; }
 }
+
+/* Two-piece mascots (mascot.tsx) stand on their own, without a frame. The far piece slides along the logo's slant while the
+   bot works, and moves apart when it needs the owner. Only groups inside the drawing move, and only with transforms. */
+.avatar-mascot { --slow: 1; overflow: visible; border-radius: 0; background: none; box-shadow: none; }
+.avatar-mascot::after { content: none; }
+:root { --mascot-ink: #1e1e1a; }
+:root[data-theme="dark"] { --mascot-ink: #f2e5cc; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --mascot-ink: #f2e5cc; } }
+.mascot-art { display: block; width: 100%; height: 100%; overflow: visible; }
+.mascot-art path { stroke-linejoin: round; }
+.mascot-eyes path { stroke-linecap: round; }
+.mascot-all { transform-origin: 32px 56px; }
+.mascot-eyes { animation: mascot-blink calc(5.4s * var(--slow)) calc(var(--av-delay) * -.7s) infinite; }
+.mascot-far { animation: mascot-nestle calc(4.2s * var(--slow)) ease-in-out calc(var(--av-delay) * -.5s) infinite; }
+.mascot-small .mascot-far { animation: none; }
+.mascot-calm { --slow: 1.35; }
+.mascot-lively { --slow: .72; }
+.mascot-curious .mascot-gaze { animation: mascot-look 6.5s ease-in-out calc(var(--av-delay) * -.9s) infinite; }
+.mascot-lively .mascot-all { animation: mascot-hop 2.6s ease-in-out calc(var(--av-delay) * -.4s) infinite; }
+.mascot-still .mascot-far { animation: none; }
+/* Moved apart even when nothing may animate, so work and waiting still show. */
+.avatar-mascot.avatar-state-working .mascot-far { transform: translate(2px, -2.9px); animation: mascot-slide 1.3s ease-in-out infinite; }
+.avatar-mascot.avatar-state-working .mascot-gaze { transform: translate(0, 1px); animation: mascot-read 1.9s ease-in-out infinite; }
+.avatar-mascot.avatar-state-waiting .mascot-far { transform: translate(3.6px, 2.5px); animation: mascot-part 1.8s ease-in-out infinite; }
+.avatar-mascot.avatar-state-waiting .mascot-gaze { transform: translate(1.6px, 1px); animation: none; }
+.avatar-mascot.avatar-state-working, .avatar-preview .avatar-mascot { box-shadow: none; }
+.mascot-glad .mascot-all { animation: mascot-cheer .8s cubic-bezier(.3, 1.5, .5, 1) 2; }
+.mascot-done .mascot-far { animation: mascot-snap .8s cubic-bezier(.3, 1.6, .5, 1); }
+/* A chosen "Still" keeps blinking, but never moves by itself, whatever the bot is doing. */
+.avatar-mascot.mascot-still :is(.mascot-all, .mascot-far, .mascot-gaze) { animation: none; }
+/* The choices in the picker hold still so the preview stands out. */
+.avatar-option:not(:hover) .mascot-art * { animation: none; }
+@keyframes mascot-blink { 0%, 92%, 100% { transform: scaleY(1); } 95%, 96.5% { transform: scaleY(.1); } }
+@keyframes mascot-nestle { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(.75px, -1.1px); } }
+@keyframes mascot-slide { 0%, 100% { transform: translate(-1.8px, 2.6px); } 50% { transform: translate(2px, -2.9px); } }
+@keyframes mascot-part { 0%, 100% { transform: translate(3px, 2.1px); } 50% { transform: translate(4.8px, 3.3px); } }
+@keyframes mascot-snap { 0% { transform: translate(6px, 4px); } 60%, 100% { transform: translate(0, 0); } }
+@keyframes mascot-look { 0%, 22%, 80%, 100% { transform: translate(0, 0); } 28%, 48% { transform: translate(-2.4px, -.6px); } 54%, 74% { transform: translate(2.4px, .6px); } }
+@keyframes mascot-read { 0%, 100% { transform: translate(-2.4px, 1px); } 50% { transform: translate(2.4px, 1px); } }
+@keyframes mascot-hop { 0%, 60%, 100% { transform: none; } 68% { transform: scale(1.05, .94); } 80% { transform: translateY(-3.4px) scale(.98, 1.03); } 92% { transform: scale(1.03, .97); } }
+@keyframes mascot-cheer { 0%, 100% { transform: none; } 25% { transform: scale(1.08, .9); } 60% { transform: translateY(-6px) scale(.96, 1.05); } }
+@media (prefers-reduced-motion: reduce) { .mascot-art * { animation: none !important; } }
+
 .avatar-wrap { position: relative; display: inline-flex; }
 .presence { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg-rail); background: var(--text-3); }
 .presence-waiting { background: var(--warn-dot); }
