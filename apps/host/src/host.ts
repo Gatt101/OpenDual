@@ -142,10 +142,7 @@ function respond(response: ServerResponse, status: number, value: unknown): void
   response.end(JSON.stringify(value));
 }
 
-async function readJson<T>(request: IncomingMessage, schema: ZodType<T>, maxBytes = 96 * 1024): Promise<T> {
-  if (request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
-    throw new RequestError(415, "Expected a JSON request.");
-  }
+async function readBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
@@ -153,9 +150,17 @@ async function readJson<T>(request: IncomingMessage, schema: ZodType<T>, maxByte
     if (bytes > maxBytes) throw new RequestError(413, "Request body is too large.");
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks);
+}
+
+async function readJson<T>(request: IncomingMessage, schema: ZodType<T>, maxBytes = 96 * 1024): Promise<T> {
+  if (request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+    throw new RequestError(415, "Expected a JSON request.");
+  }
+  const body = await readBody(request, maxBytes);
   let value: unknown;
   try {
-    value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    value = JSON.parse(body.toString("utf8"));
   } catch {
     throw new RequestError(400, "Invalid JSON.");
   }
