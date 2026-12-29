@@ -23,6 +23,15 @@ async function answerTo(path: string, init?: RequestInit): Promise<{ status: num
 
 const post = (path: string, value: unknown) => answerTo(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
 
+/** Downloads something the page holds. */
+function save(content: Blob, name: string): void {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(content);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000); // some browsers read a large file only after the click
+}
+
 /** Whether this browser is signed in. */
 export const signedIn = async () => (await answerTo("/api/session")).status === 200;
 
@@ -124,11 +133,7 @@ export function webApi(signedOut: () => void, desktop = false): DesktopApi {
     /** A browser has no save window, so the chat is downloaded. */
     async exportChat(id) {
       const { chat, bot, state } = (await call("exportChat", [id])).value as { chat: Parameters<typeof chatMarkdown>[0]; bot: string; state: Parameters<typeof chatMarkdown>[2] };
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([chatMarkdown(chat, bot, state)], { type: "text/markdown" }));
-      link.download = chatFileName(chat.title);
-      link.click();
-      URL.revokeObjectURL(link.href);
+      save(new Blob([chatMarkdown(chat, bot, state)], { type: "text/markdown" }), chatFileName(chat.title));
     },
     async copyDiagnostics() {
       const host = await api.status();
