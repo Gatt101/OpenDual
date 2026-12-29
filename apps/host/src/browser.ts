@@ -33,6 +33,8 @@ export interface BrowserOptions {
   needed?: (bot: string) => boolean;
   /** For tests, whose pages are on this computer. */
   allowPrivateNetwork?: boolean;
+  /** On a server, the socket of its place for commands: localhost is a site one of them serves (see browser-proxy.ts). */
+  sites?: string;
 }
 
 /** A browser OpenDual can drive, or undefined when this computer has none. Brave comes first: it took about a tenth less memory than Chrome. */
@@ -70,7 +72,7 @@ export const launchSettings = (path: string) => ({
 
 /** The address as http or https, or undefined for anything else: files, scripts and the browser's own pages stay closed. */
 export function webAddress(text: string): string | undefined {
-  const guess = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text) ? text : /^[^\s/]+\.[^\s/]+(?:[/?#:].*)?$|^localhost\b/i.test(text) ? `https://${text}` : undefined;
+  const guess = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text) ? text : /^[^\s/]+\.[^\s/]+(?:[/?#:].*)?$|^localhost\b/i.test(text) ? `${/^localhost\b/i.test(text) ? "http" : "https"}://${text}` : undefined;
   if (!guess || !URL.canParse(guess)) return undefined;
   const url = new URL(guess);
   return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password ? url.href : undefined;
@@ -152,6 +154,7 @@ export class Browsers {
   readonly replays: Replays;
   private readonly root: string;
   private readonly allowPrivateNetwork: boolean;
+  private readonly sites: string | undefined;
   private readonly needed: (bot: string) => boolean;
   private readonly closing = new Map<string, Promise<void>>();
   private launches: Promise<unknown> = Promise.resolve();
@@ -169,6 +172,7 @@ export class Browsers {
     this.replays = new Replays(root);
     this.path = options.path ?? findBrowser();
     this.allowPrivateNetwork = options.allowPrivateNetwork ?? false;
+    this.sites = options.sites;
     this.needed = options.needed ?? (() => false);
     this.timer = setInterval(() => this.tidy(), 2_000);
     this.timer.unref();
@@ -280,7 +284,7 @@ export class Browsers {
       await this.close(idle.bot);
     }
     const { chromium } = await import("playwright-core");
-    const proxy = await guardedProxy({ allowPrivateNetwork: this.allowPrivateNetwork });
+    const proxy = await guardedProxy({ allowPrivateNetwork: this.allowPrivateNetwork, sites: this.sites });
     let context: BrowserContext;
     const settings = launchSettings(this.path);
     try {
