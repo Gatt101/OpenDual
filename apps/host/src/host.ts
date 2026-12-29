@@ -759,8 +759,8 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
             throw new RequestError(409, "This bot was changed on another device. Try again.", "revision-conflict");
           }
-          // Losing write access ends its standing permissions, so giving access back later starts by asking again.
-          if (id !== DEFAULT_COUNTERPART_ID && updated.workspace?.access !== "write") store.grants.revokeAll(id, options.scheduleClock.now());
+          // Losing the folder ends its standing permissions, so giving access back later starts by asking again.
+          if (id !== DEFAULT_COUNTERPART_ID && !updated.workspace) store.grants.revokeAll(id, options.scheduleClock.now());
           // Pausing or archiving stops everything, queued work included. Another edit stops what started under the old profile.
           const halted = store.held(id) !== undefined;
           if (halted || id !== DEFAULT_COUNTERPART_ID) stopRuns(id, halted);

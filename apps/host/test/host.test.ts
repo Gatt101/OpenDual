@@ -268,20 +268,18 @@ it("limits scoped requests to granted workspace files and removes access on revo
   expect(provider.requests[0]?.system).not.toContain("Personal secret");
   const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
   writeFileSync(join(root, "diff.txt"), "changed line");
-  const grant = (revision: number, access: "read" | "write") =>
-    app.json(path, counterpartProfileSchema, "PUT", { revision, workspace: { root, access } });
   expect((await app.raw(path, "PUT", { revision: 1, workspace: { root: app.dataDir, access: "read" } })).status).toBe(400);
-  await grant(1, "read");
+  // "Read only" is from before a bot with the folder could always save in it.
+  expect(await app.json(path, counterpartProfileSchema, "PUT", { revision: 1, workspace: { root, access: "read" } })).toMatchObject({ workspace: { root, access: "write" } });
   const read = await app.send(chat.id, "Read diff.txt");
   await stream.until(finished(read.id));
-  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "search_chats", "read_file", "list_files", "git_changes", "schedule_routine", "list_routines", ...SELF_TOOLS]);
+  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "search_chats", "read_file", "list_files", "write_file", "git_changes", "schedule_routine", "list_routines", ...SELF_TOOLS]);
   expect(JSON.stringify(provider.requests[2]?.messages)).toContain("changed line");
-  await grant(2, "write");
   const save = await app.send(chat.id, "Save review");
   await stream.until(finished(save.id));
   expect(readFileSync(join(root, "review.txt"), "utf8")).toBe("Reviewed");
   expect(await app.json(`/v1/conversations/${chat.id}/approvals`, approvalsSchema)).toEqual([]);
-  await app.json(path, counterpartProfileSchema, "PUT", { revision: 3, workspace: null });
+  await app.json(path, counterpartProfileSchema, "PUT", { revision: 2, workspace: null });
   const denied = await app.send(chat.id, "Save another");
   await stream.until(finished(denied.id));
   expect(existsSync(join(root, "cancelled.txt"))).toBe(false);
