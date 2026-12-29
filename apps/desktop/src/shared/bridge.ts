@@ -69,7 +69,7 @@ export interface DesktopApi {
   stop(id: string): Promise<Run>;
   /** `choice` answers a proposed Dual: its name, role and what it may use. */
   decide(id: string, decision: ApprovalDecision, choice?: CounterpartChoice): Promise<Approval>;
-  /** The text of a PDF, Word, Excel or PowerPoint file the owner picked for a message. */
+  /** Reads text from a document or ZIP the owner picked for a message. */
   readDocument(name: string, bytes: ArrayBuffer): Promise<string>;
   openLink(url: string): Promise<void>;
   copyMessage(text: string): Promise<void>;

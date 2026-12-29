@@ -18,7 +18,7 @@ import { keepsRunning } from "./background.ts";
 import { BrowserAccess } from "./browsers.ts";
 import { PhoneAccess } from "./phone.ts";
 import { TailnetAddress } from "./tailnet.ts";
-import { documentKind, documentText } from "@opendual/tools/documents";
+import { attachmentDocumentKind, documentText } from "@opendual/tools/documents";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
 import { Supervisor } from "./supervisor.ts";
@@ -240,7 +240,7 @@ async function start() {
       if (await shell.openPath(join(data, "browser", idSchema.parse(id), "files"))) throw new Error("The folder could not be opened.");
     },
     [channels.readDocument]: (name: unknown, bytes: unknown) => {
-      const kind = documentKind(z.string().max(300).parse(name));
+      const kind = attachmentDocumentKind(z.string().max(300).parse(name));
       if (!kind || !(bytes instanceof ArrayBuffer)) throw new Error("That kind of file cannot be read.");
       return documentText(new Uint8Array(bytes), kind);
     },

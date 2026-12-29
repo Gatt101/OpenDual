@@ -15,7 +15,7 @@ const JPEG_QUALITY = 0.85;
 const TEXT_EXTENSIONS = [
   ".txt", ".md", ".markdown", ".csv", ".json", ".log", ".ts", ".tsx", ".js", ".jsx", ".py", ".html", ".css", ".yml", ".yaml", ".xml", ".sql", ".sh",
 ] as const;
-const DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".pptx"];
+const DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".pptx", ".zip"];
 export const MAX_DOCUMENT_FILE_BYTES = 32 * 1024 * 1024;
 /** What the file picker offers: documents, the known text extensions, and any other file the system calls text. */
 export const TEXT_ACCEPT = [...DOCUMENT_EXTENSIONS, ...TEXT_EXTENSIONS, "text/*"].join(",");
@@ -42,7 +42,9 @@ async function readDocumentAttachment(file: File, name: string, read: (name: str
   const text = (await read(name, await file.arrayBuffer())).trim();
   if (!text) throw new Error(`${name} has no text in it.`);
   const cut = text.length > MAX_TEXT_ATTACHMENT_CHARS;
-  const note = "\n[cut: the document goes on, but only this much fits a message. The owner can put the file in the project folder, where all of it can be read.]";
+  const note = extensionOf(file.name) === ".zip"
+    ? "\n[cut: only part of the ZIP text fits a message. The owner can unpack the ZIP in the project folder to share the rest.]"
+    : "\n[cut: the document goes on, but only this much fits a message. The owner can put the file in the project folder, where all of it can be read.]";
   return { attachment: { kind: "text", name, mediaType: "text/plain", text: cut ? text.slice(0, MAX_TEXT_ATTACHMENT_CHARS - note.length) + note : text }, cut };
 }
 
@@ -58,7 +60,7 @@ export async function readFileAttachment(file: File, read: (name: string, bytes:
  */
 export async function readTextAttachment(file: File): Promise<Attachment> {
   const name = nameOf(file);
-  if (!isTextFile(file)) throw new Error(`${name} cannot be attached. Attach a PDF, Word, Excel, PowerPoint or text file.`);
+  if (!isTextFile(file)) throw new Error(`${name} cannot be attached. Attach a ZIP, PDF, Word, Excel, PowerPoint or text file.`);
   if (file.size === 0) throw new Error(`${name} is empty.`);
   // One character is at most four UTF-8 bytes, so a bigger file cannot fit the limit whatever it holds.
   if (file.size > MAX_TEXT_ATTACHMENT_CHARS * 4) throw new Error(`${name} is too large. Attach a text file under ${formatChars(MAX_TEXT_ATTACHMENT_CHARS)}.`);

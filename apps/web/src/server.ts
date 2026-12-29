@@ -14,7 +14,7 @@ import { hostRestarted, ownerService } from "@opendual/host-client/owner-service
 import { cursorSchema, idSchema, settingsSchema } from "@opendual/protocol";
 import { startedSchema } from "@opendual/protocol/controls";
 import type { Presence } from "@opendual/protocol/presence";
-import { documentKind, documentText, MAX_DOCUMENT_BYTES } from "@opendual/tools/documents";
+import { attachmentDocumentKind, documentText, MAX_DOCUMENT_BYTES } from "@opendual/tools/documents";
 import { z } from "zod";
 import { browserName, SESSION_MS, SignIn } from "./sign-in.ts";
 
@@ -254,7 +254,7 @@ export async function startWeb(options: WebOptions) {
       return call(method, args);
     }
     if (route === "POST /api/document") {
-      const kind = documentKind(url.searchParams.get("kind") ?? "");
+      const kind = attachmentDocumentKind(url.searchParams.get("kind") ?? "");
       if (!kind) throw new Refused(400, "That kind of file cannot be read.");
       return { value: await documentText(still(await readBody(request, MAX_DOCUMENT_BYTES)), kind) };
     }

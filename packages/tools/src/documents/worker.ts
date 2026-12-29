@@ -3,6 +3,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { excelText, MAX_TEXT } from "./read-excel.ts";
 import { slidesText } from "./read-slides.ts";
 import { wordText } from "./read-word.ts";
+import { archiveText } from "./read-archive.ts";
 
 async function pdfText(bytes: Uint8Array): Promise<string> {
   const { getDocumentProxy } = await import("unpdf");
@@ -24,7 +25,7 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
 
 const { bytes, kind } = workerData as { bytes: Uint8Array; kind: string };
 const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-const read = async () => kind === ".pdf" ? pdfText(bytes) : kind === ".docx" ? wordText(file) : kind === ".xlsx" ? excelText(file) : slidesText(file);
+const read = async () => kind === ".zip" ? archiveText(file) : kind === ".pdf" ? pdfText(bytes) : kind === ".docx" ? wordText(file) : kind === ".xlsx" ? excelText(file) : slidesText(file);
 void read().then((text) => { parentPort!.postMessage({ text: text.length > 2 * MAX_TEXT ? `${text.slice(0, 2 * MAX_TEXT)}\n[the rest is left out: the file is too long]` : text }); }, (error: unknown) => {
   const name = error instanceof Error ? error.name : "";
   const plain = error instanceof Error && /^The file (?:is|holds) /.test(error.message);

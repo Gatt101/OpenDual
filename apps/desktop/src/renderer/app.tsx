@@ -324,7 +324,9 @@ export function App({ api }: { api: DesktopApi }) {
       if (refusal) setAttachProblem(refusal);
       else {
         setAttachments((current) => [...current, attachment]);
-        if (cut) setAttachProblem(`${attachment.name} is long, so only its first part fits a message. For all of it, put the file in the project folder and ask about it there.`);
+        if (cut) setAttachProblem(attachment.name.toLowerCase().endsWith(".zip")
+          ? `Only part of ${attachment.name} fits a message. For all of it, unpack the ZIP in the project folder and ask about it there.`
+          : `${attachment.name} is long, so only its first part fits a message. For all of it, put the file in the project folder and ask about it there.`);
       }
     } catch (error) {
       setAttachProblem(errorText(error, "That file could not be attached."));
