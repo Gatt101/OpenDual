@@ -2,7 +2,7 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineTool } from "@opendual/core/tools";
 import { FileHistory, keepingHistory, undoFilesTool, type HISTORY_LIMITS } from "../src/file-history.ts";
@@ -63,6 +63,11 @@ it("never writes over something it could not keep first", async () => {
   const [copy] = await kept.list();
   expect(await kept.restore(copy!.id)).toEqual({ back: [], failed: ["a.txt"], missed: [] });
   expect(await get("a.txt")).toBe("grown far too large to keep");
+  // A folder that cannot be read just then looks empty.
+  await put("a.txt", "new");
+  vi.spyOn(kept as unknown as { walk(): Promise<unknown[]> }, "walk").mockResolvedValueOnce([]);
+  expect((await kept.restore(copy!.id)).failed).toEqual(["a.txt"]);
+  expect(await get("a.txt")).toBe("new");
 });
 
 it("leaves out installed packages, and says which files were too large", async () => {

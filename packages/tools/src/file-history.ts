@@ -69,7 +69,7 @@ export class FileHistory {
       for (const [file, entry] of copy.files) {
         if (!inside(file) || now.files.get(file)?.hash === entry.hash) continue;
         // What is there now could not be kept, so it is not written over.
-        const done = !now.missed.includes(file) && await this.putBack(file, entry).then(() => true, () => false);
+        const done = !now.missed.includes(file) && await this.putBack(file, entry, now.files.has(file)).then(() => true, () => false);
         (done ? back : failed).push(file);
       }
       return { back, failed, missed: copy.missed.filter(inside) };
@@ -139,7 +139,7 @@ export class FileHistory {
     const into = async (folder: string, prefix: string): Promise<void> => {
       const entries = await pinned(folder, async (at) => Promise.all((await readdir(at, { withFileTypes: true })).map(async (entry) => ({
         entry, info: entry.isFile() ? await lstat(join(at, entry.name), { bigint: true }).catch(() => undefined) : undefined,
-      })))).catch(() => []);
+      })))).catch((error: unknown) => { if (prefix) return []; throw error; });
       for (const { entry, info } of entries) {
         const path = prefix + entry.name;
         if (entry.isDirectory()) { if (!LEFT_OUT.has(entry.name)) await into(join(folder, entry.name), `${path}/`); } else if (info?.isFile()) found.push({ path, info });
@@ -176,11 +176,12 @@ export class FileHistory {
     }
   }
 
-  private async putBack(path: string, { hash, mode }: Entry): Promise<void> {
+  /** Without `over`, a file that turns out to be there after all is left alone. */
+  private async putBack(path: string, { hash, mode }: Entry, over: boolean): Promise<void> {
     const source = await open(this.blob(hash), "r");
     try {
       await makeFolders(this.root, path.split("/").slice(0, -1));
-      const target = await openFile(await locate(this.root, path), constants.O_WRONLY | constants.O_CREAT, 0o600);
+      const target = await openFile(await locate(this.root, path), constants.O_WRONLY | constants.O_CREAT | (over ? 0 : constants.O_EXCL), 0o600);
       try {
         await target.truncate(); // only now that openFile has checked what it is
         for await (const chunk of source.createReadStream({ autoClose: false }) as AsyncIterable<Buffer>) await target.writeFile(chunk);
@@ -234,7 +235,7 @@ export function undoFilesTool(history: FileHistory): Tool {
     name: "undo_files",
     description: "Put project files back as they were before a request changed or deleted them. OpenDual keeps the folder as it was before each of the latest requests that changed it. "
       + "Without a copy, lists the ones there are. Files made since then stay, and the undo can be undone. Give a path to put back only one file or folder. "
-      + "Installed packages, such as node_modules, are not kept.",
+      + "Links and installed packages, such as node_modules, are not kept.",
     actionClass: "write",
     timeoutMs: 10 * 60_000,
     input: z.object({
