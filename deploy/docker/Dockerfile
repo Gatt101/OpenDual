@@ -14,12 +14,14 @@ RUN corepack pnpm --filter @opendual/desktop... install --frozen-lockfile --igno
 
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 # Chromium is the bots' browser, with letters for most of the world's languages. Its sandbox comes from seccomp.json, so the one that needs root stays out.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git chromium chromium-sandbox- fonts-liberation fonts-noto-core fonts-noto-color-emoji && rm -rf /var/lib/apt/lists/*
+# The last line is for the bots' own commands (see `commands` in compose.yaml).
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git chromium chromium-sandbox- fonts-liberation fonts-noto-core fonts-noto-color-emoji \
+        ffmpeg python3 python3-pip unzip curl iproute2 && rm -rf /var/lib/apt/lists/*
 # Codex runs the owner's ChatGPT plan as the model. The same version as deploy/vps/manage.
 RUN npm install --prefix /opt/codex --no-audit --no-fund --ignore-scripts --no-save @openai/codex@0.179.0 && rm -rf /root/.npm
 # An account number no server login has, so only root can read the data folder on the server.
 RUN groupadd --gid 10001 opendual && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin opendual \
-    && install -d -m 0700 -o opendual -g opendual /run/opendual-phone
+    && install -d -m 0700 -o opendual -g opendual /run/opendual-phone /home/opendual
 COPY --from=build /app /app
 # `opendual` chats and `opendual setup` chooses the model, from: docker compose exec host opendual
 RUN printf '#!/bin/sh\nexec node --disable-warning=ExperimentalWarning /app/apps/cli/src/cli.ts "$@"\n' > /usr/local/bin/opendual && chmod 0755 /usr/local/bin/opendual
