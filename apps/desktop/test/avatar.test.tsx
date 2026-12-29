@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import {
-  MAX_AVATAR_DATA_URL, counterpartAvatarPresets, counterpartAvatarSchema, counterpartProfileSchema, isAvatarImageDataUrl, mascotFor, type CounterpartAvatar,
+  MAX_AVATAR_DATA_URL, counterpartAvatarPresets, counterpartAvatarSchema, counterpartColors, counterpartProfileSchema, isAvatarImageDataUrl, mascotBodies, mascotFor, type CounterpartAvatar,
 } from "@opendual/protocol";
 import { avatarOf, avatarPresetForTemplate, defaultAvatarPreset } from "@opendual/conversation";
 import { Avatar } from "../src/renderer/identity.tsx";
@@ -82,6 +82,14 @@ it("draws a mascot without a frame, and shows on it what the bot is doing", () =
   for (const cut of cuts) expect(both).toContain(`url(#${cut})`);
 });
 
+it("opens the picker on a mascot with every part to choose", () => {
+  const avatar = mascotFor({ templateId: "outreach-writer" });
+  const html = renderToStaticMarkup(<AvatarPicker avatar={avatar} profile={{ name: "Writer", color: "amber" }} close={() => {}} confirm={() => {}} />);
+  for (const legend of ["Mascot", "Main colour", "Second colour", "Eyes", "Movement", "Paper characters"]) expect(html).toContain(`<legend>${legend}</legend>`);
+  expect(html).toContain("Mascot · Pip");
+  expect([...html.matchAll(/checked="" value="([a-z]+)"/g)].map(([, value]) => value)).toEqual(["pip", "amber", "coral", "keen", "lively"]);
+});
+
 it("centres, crops and shrinks an uploaded picture to a small square JPEG", async () => {
   const calls: unknown[] = [];
   let closed = false;
@@ -155,15 +163,16 @@ it("opens the avatar picker on the current choice with the whole pack, upload an
   expect(html).toContain("accept=\"image/jpeg,image/png,image/webp\"");
   expect(html).toContain("Use avatar");
   expect(html).toContain("Cancel");
-  expect(html.match(/type="radio"/g)).toHaveLength(avatarPresets.length);
+  expect(html.match(/type="radio"/g)).toHaveLength(avatarPresets.length + mascotBodies.length + counterpartColors.length);
+  expect(html).not.toContain("<legend>Eyes</legend>");
   expect(avatarPresets.map(({ id }) => id)).toEqual([...counterpartAvatarPresets]);
   for (const { label } of avatarPresets) expect(html).toContain(`>${label}</span>`);
   expect(html).toMatch(/checked="" value="orbit"/);
-  expect(html.match(/checked="" value="[a-z]+"/g)).toHaveLength(1);
+  expect([...html.matchAll(/checked="" value="([a-z]+)"/g)].map(([, value]) => value)).toEqual(["lilac", "orbit"]);
 
   const uploaded: CounterpartAvatar = { kind: "upload", data: jpeg };
   const uploadedHtml = renderToStaticMarkup(<AvatarPicker avatar={uploaded} profile={profile} close={() => {}} confirm={() => {}} />);
   expect(uploadedHtml).toContain(`<img src="${jpeg}" alt="" draggable="false"`);
   expect(uploadedHtml).toContain("Uploaded image");
-  expect(uploadedHtml).not.toMatch(/type="radio"[^>]*checked/);
+  expect(uploadedHtml.match(/checked="" value="[a-z]+"/g)).toEqual(['checked="" value="lilac"']);
 });

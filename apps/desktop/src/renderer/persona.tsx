@@ -48,7 +48,7 @@ export function PersonaFields({ persona, set, areas = [], templateId, nameOnly, 
         <span className="wizard-avatar-change">Change</span>
       </button>
       {pickingAvatar && <AvatarPicker avatar={persona.avatar} profile={avatarProfile} close={() => setPickingAvatar(false)}
-        confirm={(avatar) => { set({ avatar }); setPickingAvatar(false); }} />}
+        confirm={(avatar, color) => { set({ avatar, color }); setPickingAvatar(false); }} />}
     </div>
   </>;
   if (nameOnly) {
