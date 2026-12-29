@@ -57,6 +57,21 @@ describe("workspace tools", () => {
     }
   });
 
+  it("shows the model a picture, but not a fake or an oversized one", async () => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+    writeFileSync(join(root, "frame.png"), png);
+    writeFileSync(join(root, "notes.png"), "plain words");
+    writeFileSync(join(root, "huge.jpg"), Buffer.concat([Buffer.from("ffd8ff", "hex"), Buffer.alloc(400_000)]));
+    const shown: unknown[] = [];
+    const look = (path: string) => tools.get("read_file")!.run({ path }, { signal, show: (picture) => shown.push(picture) });
+    expect(await look("frame.png")).toBe("The picture frame.png (16 bytes):");
+    expect(shown).toEqual([{ mediaType: "image/png", data: png.toString("base64") }]);
+    expect(await look("notes.png")).toBe("plain words");
+    await expect(look("huge.jpg")).rejects.toThrow(/391 KB[\s\S]*smaller/);
+    expect(shown).toHaveLength(1);
+    expect(await use("read_file", { path: "frame.png" })).toMatch(/^Binary file/); // nobody there to look at it
+  });
+
   it("reads a long file in parts that together are the whole file", async () => {
     const text = Array.from({ length: 6000 }, (_, index) => `line ${index + 1} of the report`).join("\n");
     await use("write_file", { path: "long.txt", content: text });
