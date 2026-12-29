@@ -60,7 +60,7 @@ export interface OutsideText {
   /** The conversation holds some already, before this run adds anything. */
   seen: boolean;
   /** Whether what this tool returns can be someone else's words. */
-  from(tool: string): boolean;
+  from(tool: string, input: unknown): boolean;
   /** Whether this call asks the owner once there is outside text, whatever the policy allows. Calls classed as reads never do. */
   asks(tool: string, input: unknown): boolean;
 }
@@ -356,7 +356,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const batch = await runTools(calls, guards.steps);
       append({ role: "user", content: batch.results });
       // Only from the next turn on: the model wrote these calls before it read any of their results.
-      outsideSeen ||= calls.some(({ name }) => options.outsideText?.from(name));
+      outsideSeen ||= calls.some(({ name, input }) => options.outsideText?.from(name, input));
       const cancelled = interrupted();
       if (cancelled) return cancelled;
       if (batch.tripped) return giveUp(batch.tripped);
