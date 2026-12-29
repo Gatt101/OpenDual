@@ -46,10 +46,12 @@ export function EditCounterpart({ api, dual, profile, working, dismiss, saved, r
   async function save() {
     setBusy(true);
     setProblem("");
+    // Sent only when changed, like the fields below: a server from before mascots refuses one.
+    const look = { color: persona.color, ...(JSON.stringify(persona.avatar) !== JSON.stringify(avatarOf(profile)) && { avatar: persona.avatar }) };
     try {
-      saved(await api.updateCounterpart(profile.id, isDefault ? { revision: profile.revision, name: persona.name.trim(), color: persona.color, avatar: persona.avatar } : {
+      saved(await api.updateCounterpart(profile.id, isDefault ? { revision: profile.revision, name: persona.name.trim(), ...look } : {
         revision: profile.revision, name: persona.name.trim(), role: role.trim(),
-        responsibilities: lines(persona.responsibilities), color: persona.color, avatar: persona.avatar,
+        responsibilities: lines(persona.responsibilities), ...look,
         // Left alone unless changed: a server from before playbooks refuses one or an empty style, and the area it was in may be gone.
         ...(persona.playbook.trim() !== (profile.playbook ?? "") && { playbook: persona.playbook.trim() }),
         ...(persona.style.trim() !== profile.style && { style: persona.style.trim() }),
