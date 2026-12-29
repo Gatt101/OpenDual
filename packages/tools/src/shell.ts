@@ -65,8 +65,9 @@ export function endsOf(maxChars: number): { add: (text: string) => void; text: (
   };
 }
 
-/** Runs a program to its end and returns its exit code and output. Stopping it ends everything it started. */
-export function runProgram(file: string, args: readonly string[], cwd: string, { timeoutMs, maxOutputChars }: CommandLimits, signal: AbortSignal, shell = false): Promise<string> {
+/** Runs a program to its end and returns its exit code and output. Stopping it ends everything it started. `output` can be read while it runs. */
+export function runProgram(file: string, args: readonly string[], cwd: string, { timeoutMs, maxOutputChars }: CommandLimits, signal: AbortSignal, shell = false,
+  output = endsOf(maxOutputChars)): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     signal.throwIfAborted();
     const child = spawn(file, args, {
@@ -74,7 +75,6 @@ export function runProgram(file: string, args: readonly string[], cwd: string, {
       // Its own process group on POSIX, so a timeout ends the commands it started too.
       detached: process.platform !== "win32",
     });
-    const output = endsOf(maxOutputChars);
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", output.add);
     const shown = () => output.text() || "(no output)";
 

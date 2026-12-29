@@ -5,11 +5,18 @@ import { chmodSync, rmSync } from "node:fs";
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import { z } from "zod";
-import { COMMAND_LIMITS, commandInput, runProgram, type CommandLimits } from "./shell.ts";
+import { COMMAND_LIMITS, commandInput, endsOf, runProgram, type CommandLimits } from "./shell.ts";
 
 const requestSchema = z.strictObject({ command: commandInput, cwd: z.string().min(1).max(4096), internet: z.boolean() });
 const answerSchema = z.object({ ok: z.boolean(), text: z.string() });
 type CommandRequest = z.infer<typeof requestSchema>;
+
+/** A command that goes on by itself, such as a long render or a server to test. The host picks its id and saves it first. */
+const jobId = z.uuid();
+const startSchema = requestSchema.extend({ id: jobId });
+const jobSchema = z.strictObject({ id: jobId, stop: z.boolean() });
+const jobsSchema = z.array(z.object({ id: jobId, running: z.boolean() }));
+const JOB_LIMITS = { timeoutMs: 12 * 60 * 60_000, running: 6, kept: 50 };
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_ANSWER_BYTES = 256 * 1024;
@@ -47,30 +54,83 @@ export function commandLine({ command, cwd, internet }: CommandRequest): [string
 export function serveCommands(socketPath: string, options: Partial<CommandLimits> & { start?: (request: CommandRequest) => [string, string[]] } = {}): Server {
   const limits = { ...COMMAND_LIMITS, ...options };
   const start = options.start ?? commandLine;
+  const jobs = new Map<string, { output: ReturnType<typeof endsOf>; stop: AbortController; since: number; ended?: string }>();
+
+  function begin({ id, ...asked }: z.infer<typeof startSchema>): string {
+    if (jobs.has(id)) throw new Error("This job was already started.");
+    if ([...jobs.values()].filter(({ ended }) => ended === undefined).length >= JOB_LIMITS.running) {
+      throw new Error(`${JOB_LIMITS.running} background jobs are running already, which is the most at once. Wait for one to end, or stop one with check_job.`);
+    }
+    for (const [old, { ended }] of jobs) if (jobs.size >= JOB_LIMITS.kept && ended !== undefined) jobs.delete(old);
+    const job = { output: endsOf(limits.maxOutputChars), stop: new AbortController(), since: Date.now(), ended: undefined as string | undefined };
+    jobs.set(id, job);
+    void runProgram(...start(asked), "/", { ...limits, timeoutMs: JOB_LIMITS.timeoutMs }, job.stop.signal, false, job.output)
+      .catch((error: unknown) => error instanceof Error ? error.message : "The command could not start.").then((text) => { job.ended = text; });
+    return "Started.";
+  }
+
+  function lookAt({ id, stop }: z.infer<typeof jobSchema>): string {
+    const job = jobs.get(id);
+    if (!job) throw new Error(LOST_JOB);
+    if (job.ended !== undefined) return `It has ended. ${job.ended}`;
+    if (stop) job.stop.abort();
+    return `${stop ? "Stopped" : "Still running"} after ${Math.round((Date.now() - job.since) / 1000)} s. Output so far:\n${job.output.text() || "(no output)"}`;
+  }
+
+  const answer = async (path: string | undefined, body: unknown, signal: AbortSignal): Promise<string> => {
+    if (path === "/start") return begin(startSchema.parse(body));
+    if (path === "/job") return lookAt(jobSchema.parse(body));
+    if (path === "/jobs") return JSON.stringify([...jobs].map(([id, { ended }]) => ({ id, running: ended === undefined })));
+    return runProgram(...start(requestSchema.parse(body)), "/", limits, signal);
+  };
   const server = createServer((incoming, response) => {
     const stopped = new AbortController();
     response.once("close", () => stopped.abort()); // the host stopped waiting, so nobody needs the command any more
     void (async () => {
-      const asked = requestSchema.parse(JSON.parse(await readText(incoming, MAX_REQUEST_BYTES)));
-      return { ok: true, text: await runProgram(...start(asked), "/", limits, stopped.signal) };
+      return { ok: true, text: await answer(incoming.url, JSON.parse(await readText(incoming, MAX_REQUEST_BYTES)), stopped.signal) };
     })().catch((error: unknown) => ({ ok: false, text: error instanceof Error ? error.message : "The command could not start." }))
       .then((answer) => { if (!response.destroyed) response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(answer)); });
   });
+  server.once("close", () => { for (const { stop } of jobs.values()) stop.abort(); });
   // A crash leaves the socket behind, and it would stop the next start. A Windows pipe (tests) is no file.
   if (process.platform !== "win32") rmSync(socketPath, { force: true });
   server.listen(socketPath, () => { if (process.platform !== "win32") chmodSync(socketPath, 0o666); });
   return server;
 }
 
-function ask(socketPath: string, body: CommandRequest, signal: AbortSignal): Promise<z.infer<typeof answerSchema>> {
+/** What the service did, as text. Throws what it said when that failed. */
+async function ask(socketPath: string, path: "/" | "/start" | "/job" | "/jobs", body: object, signal: AbortSignal): Promise<string> {
+  const { ok, text } = await post(socketPath, path, body, signal).catch((cause: unknown) => {
+    signal.throwIfAborted();
+    throw new Error("The part of the server that runs commands did not answer. It may be starting again, so try once more in a moment.", { cause });
+  });
+  if (!ok) throw new Error(text);
+  return text;
+}
+
+function post(socketPath: string, path: string, body: object, signal: AbortSignal): Promise<z.infer<typeof answerSchema>> {
   return new Promise((resolve, reject) => {
-    const outbound = request({ socketPath, path: "/", method: "POST", signal, agent: false }, (response) => {
+    const outbound = request({ socketPath, path, method: "POST", signal, agent: false }, (response) => {
       readText(response, MAX_ANSWER_BYTES).then((text) => resolve(answerSchema.parse(JSON.parse(text)))).catch(reject);
     });
     outbound.once("error", reject);
     outbound.end(JSON.stringify(body));
   });
 }
+
+/** What the model hears about a job the service no longer has. */
+export const LOST_JOB = "This job is gone. The place where commands run was started again, which ends everything in it, or the job ended long ago.";
+
+/** Starts a job under an id the caller made and saved, and returns that id. */
+export async function startJob(socketPath: string, job: z.infer<typeof startSchema>, signal: AbortSignal): Promise<string> {
+  await ask(socketPath, "/start", job, signal);
+  return job.id;
+}
+
+/** Every job the service still knows, and whether it is running. */
+export const jobsOn = async (socketPath: string, signal: AbortSignal): Promise<z.infer<typeof jobsSchema>> => jobsSchema.parse(JSON.parse(await ask(socketPath, "/jobs", {}, signal)));
+/** How a job is going, or how it ended. */
+export const lookAtJob = (socketPath: string, id: string, stop: boolean, signal: AbortSignal): Promise<string> => ask(socketPath, "/job", { id, stop }, signal);
 
 export function serverShellTool(cwd: string, socketPath: string): Tool {
   const { timeoutMs } = COMMAND_LIMITS;
@@ -86,13 +146,8 @@ export function serverShellTool(cwd: string, socketPath: string): Tool {
     repeatable: true,
     timeoutMs: timeoutMs + 10_000,
     input: z.object({ command: commandInput, internet: z.boolean().default(false).describe("Whether this command needs the internet") }),
-    run: async ({ command, internet }, { signal }) => {
-      const { ok, text } = await ask(socketPath, { command, cwd, internet }, signal).catch((cause: unknown) => {
-        signal.throwIfAborted();
-        throw new Error("The part of the server that runs commands did not answer. It may be starting again, so try once more in a moment.", { cause });
-      });
-      if (!ok) throw new Error(text);
-      return text;
+    run: ({ command, internet }, { signal }) => {
+      return ask(socketPath, "/", { command, cwd, internet }, signal);
     },
   });
 }
