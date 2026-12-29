@@ -1,7 +1,7 @@
 // Commands a bot leaves running on a server: it hears how each one ended, in the chat it belongs to.
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call, say, scriptedProvider, type ScriptedTurn } from "@opendual/core/providers/scripted";
@@ -80,3 +80,19 @@ it("stops the work of a deleted chat, and says when a restart ended it", async (
   await vi.waitFor(async () => expect(await app.runs(chat.id)).toHaveLength(2), patient);
   expect(JSON.stringify(app.provider.requests.at(-1)!.messages.at(-1))).toContain("This job is gone");
 }, 30_000);
+
+it("puts back what a command deleted, when the owner asks", async () => {
+  let file = "";
+  const app = await fixture([() => ({ calls: [{ name: "run_shell", input: { command: `require("fs").rmSync(${JSON.stringify(file)})` } }] }), say("Deleted."), call({ name: "undo_files", input: {} }),
+    ({ messages }) => ({ calls: [{ name: "undo_files", input: { copy: /\\n([0-9a-z]+): \d{4}-/.exec(JSON.stringify(messages.at(-1)))?.[1] } }] }), say("It is back.")]);
+  await app.serve();
+  file = join((await app.client.request("/v1/workspace", z.object({ path: z.string() }))).path, "plan.txt");
+  await writeFile(file, "the plan");
+  const chat = await app.chat();
+  await app.send(chat.id, "Delete the plan");
+  await expect.poll(() => readFile(file, "utf8").catch(() => "gone"), patient).toBe("gone");
+  await vi.waitFor(async () => expect(await app.runs(chat.id)).toMatchObject([{ outcome: "done" }]), patient);
+  await app.send(chat.id, "Bring it back");
+  await vi.waitFor(async () => expect(await app.runs(chat.id)).toMatchObject([{ outcome: "done" }, { outcome: "done" }]), patient);
+  expect(await readFile(file, "utf8")).toBe("the plan");
+}, 25_000);
