@@ -5,6 +5,7 @@ import { readEvalRuns } from "./eval-results.ts";
 import { accountToName, moveAppAccess, relabelGrants } from "./app-access.ts";
 import { abilitiesOf, counterpartIdentity, dualText, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
@@ -27,6 +28,8 @@ import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedServer, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import { nameConnection, runAppTool } from "@opendual/tools/apps";
+import { MAX_DOCUMENT_BYTES } from "@opendual/tools/documents";
+import { openProjectFile, unpackZip } from "@opendual/tools/project-files";
 import {
   createConversationSchema, alertChangeSchema, proactiveChangeSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, moveAppAccessSchema, nameAppAccountSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
@@ -36,7 +39,7 @@ import {
 import { controlRequestSchema, type ControlMethod } from "@opendual/protocol/controls";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
-import { ZodError, type ZodType } from "zod";
+import { z, ZodError, type ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { chatSearchTools } from "./chat-search.ts";
@@ -120,6 +123,8 @@ const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 const COUNTERPART_BYTES = 256 * 1024;
 /** A message can carry attachments, which are capped at 900,000 characters before JSON overhead. */
 const PRESENCE_BYTES = 1_200_000;
+/** How long a file may take to arrive. */
+const FILE_MS = 5 * 60_000;
 /** How much finished work the Inbox lists. */
 const RECENT_RUNS = 50;
 const USAGE_DAYS = 30;
@@ -165,6 +170,13 @@ async function readJson<T>(request: IncomingMessage, schema: ZodType<T>, maxByte
     throw new RequestError(400, "Invalid JSON.");
   }
   return validate(schema, value);
+}
+
+/** Our own reasons are plain. The system's name the full path. */
+function fileProblem(error: unknown): never {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  if (code === "ENOENT") throw new RequestError(410, "That file is not in the project folder any more.");
+  throw new RequestError(400, code === "ENOSPC" ? "The disk is full." : code || !(error instanceof Error) ? "The project folder could not be used." : error.message);
 }
 
 function loadToken(dataDir: string): string {
@@ -418,7 +430,8 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       if (run.outcome === "done" && run.origin.type === "message") void learner?.kick(run.id);
     },
   });
-  const server = createServer({ headersTimeout: 10_000, requestTimeout: 30_000 }, (request, response) => {
+  // A ZIP on its way to a server over a slow connection takes minutes.
+  const server = createServer({ headersTimeout: 10_000, requestTimeout: FILE_MS }, (request, response) => {
     void route(request, response).catch((error: unknown) => {
       if (response.destroyed) return;
       if (response.headersSent) {
@@ -664,6 +677,19 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     }
     if (url.pathname === "/v1/workspace" && request.method === "GET") {
       return respond(response, 200, { path: folder ?? null, unavailable: options.grantable?.unavailable ?? null });
+    }
+    if (url.pathname === "/v1/files" && (request.method === "GET" || request.method === "POST")) {
+      if (!folder) throw new RequestError(409, "Choose a project folder first.");
+      const name = validate(z.string().min(1).max(1024), url.searchParams.get("path"));
+      if (request.method === "POST") {
+        const bytes = await readBody(request, MAX_DOCUMENT_BYTES);
+        return respond(response, 201, await unpackZip(folder, name, bytes).catch(fileProblem));
+      }
+      const file = await openProjectFile(folder, name).catch(fileProblem);
+      response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": file.size, "Cache-Control": "no-store" });
+      if (!file.size) { await file.handle.close(); return void response.end(); }
+      // A file still being written is sent as long as it was when asked for.
+      return pipeline(file.handle.createReadStream({ end: file.size - 1 }), response);
     }
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");

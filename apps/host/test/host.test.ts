@@ -22,6 +22,7 @@ import { z, type ZodType } from "zod";
 import { SELF_TOOLS } from "../src/self.ts";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
+import { writeZip } from "../../../packages/tools/src/documents/zip.ts";
 import { HISTORY_CHARS } from "../src/memory.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
 
@@ -1466,6 +1467,25 @@ it("omits the shell and uses the chosen workspace in VPS mode", async () => {
   expect(observed).not.toContain("run_shell");
   expect((await app.json(`/v1/conversations/${conversation.id}/messages`, messagesSchema)).map(({ text }) => text))
     .toContain("Server chat completed.");
+});
+
+it("takes a ZIP into the project folder and hands files back, for the owner alone", async () => {
+  const app = await fixture({ provider: scriptedProvider([]) });
+  const files = (path: string, init: RequestInit = {}, token = readToken(app.dataDir)) =>
+    fetch(`${app.host.url}/v1/files?${new URLSearchParams({ path })}`, { ...init, headers: { Authorization: `Bearer ${token}` } });
+  const zip = new Uint8Array(writeZip({ "SKILL.md": "# Motion", "font.woff2": "\u0000\u0001" }));
+  expect((await files("skill.zip", { method: "POST", body: zip }, "wrong")).status).toBe(401);
+  const added = await files("skill.zip", { method: "POST", body: zip });
+  expect([added.status, await added.json()]).toEqual([201, { folder: "Attachments/skill", files: 2 }]);
+  const font = await files("Attachments/skill/font.woff2");
+  expect([font.status, font.headers.get("content-length"), await font.text()]).toEqual([200, "2", "\u0000\u0001"]);
+  expect((await files("Attachments/skill/font.woff2", {}, "wrong")).status).toBe(401);
+  for (const [path, status] of [["gone.mp4", 410], ["../token", 400], ["Attachments", 400]] as const) {
+    const refused = await files(path);
+    expect([path, refused.status]).toEqual([path, status]);
+    expect(await refused.text()).not.toContain(app.dataDir.split(/[\\/]/).at(-1)); // says nothing about where things are
+  }
+  expect((await files("broken.zip", { method: "POST", body: "broken" })).status).toBe(400);
 });
 
 it("searches the chats of every bot for the owner, archived bots included", async () => {
