@@ -363,7 +363,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   };
   const self = selfKnowledge({
     store, settings, grantable: options.grantable, ownFolder: join(realpathSync(options.dataDir), "workspace"),
-    version: options.version, phone: options.phone, now: () => options.scheduleClock.now(),
+    version: options.version, phone: options.phone, server: options.serverWorkspace !== undefined, now: () => options.scheduleClock.now(),
     redact: options.redactProviderError ?? secretRedactor(process.env),
   });
   const folder = options.grantable?.workspace?.root;
