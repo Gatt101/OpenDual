@@ -7,6 +7,7 @@ import { actionClassSchema } from "@opendual/protocol";
 import { z } from "zod";
 import { APP_RUNNER, APP_TOOL_CLASSES, appCatalog, appToolClassifier, appToolClassSchema, appsServer, type AppCatalog } from "./apps.ts";
 import { checkJobTool, serverShellTool, type JobBook } from "./commands.ts";
+import { FileHistory, keepingHistory, undoFilesTool } from "./file-history.ts";
 import { gitChangesTool } from "./git.ts";
 import { httpTransport, McpClient, mcpTools, stdioTransport, type McpTransport } from "./mcp.ts";
 import type { PrintPdf } from "./documents/write.ts";
@@ -130,6 +131,7 @@ export interface LoadedTools {
 }
 
 const CONNECT_MS = 15_000;
+const CHANGES_FILES = new Set(["write_file", "run_shell"]);
 
 /**
  * The built-in tools plus every configured MCP server that connects in time. A server that fails is left out.
@@ -174,13 +176,20 @@ export async function loadTools(dataDir: string, options: {
   if (fromWorkspace === "" || (fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace))) {
     throw new Error(`${TOOLS_CONFIG_FILE}: the workspace may not be the OpenDual data directory or a folder that contains it.`);
   }
-  const builtIn = [
+  const builtIn: Tool[] = [
     ...workspaceTools(workspace, { printPdf: options.printPdf }),
     // Where commands share the folder, Git runs as one of them: the host's own Git must not read what they can change under it.
     ...(options.restrictedServer && options.commandsSocket ? [serverShellTool(workspace, options.commandsSocket, options.jobs), ...(options.jobs ? [checkJobTool(options.commandsSocket, options.jobs)] : [])] : [gitChangesTool(workspace)]),
     webFetchTool(),
     ...(options.restrictedServer ? [] : [shellTool(workspace)]),
   ];
+  // ponytail: only where bots run commands freely. On the owner's own computer the folder can be their whole Documents,
+  // and commands ask first there; add it when copies can say how much of the owner's disk they take.
+  if (options.restrictedServer && options.commandsSocket) {
+    const history = new FileHistory(await realpath(workspace), join(dataDir, "project-history"));
+    for (const [at, tool] of builtIn.entries()) if (CHANGES_FILES.has(tool.name)) builtIn[at] = keepingHistory(tool, history, console.warn);
+    builtIn.push(undoFilesTool(history));
+  }
   const taken = new Set([...(options.reserved ?? []), ...builtIn.map((tool) => tool.name)]);
   const clients: McpClient[] = [];
   /** The servers that did not answer. */

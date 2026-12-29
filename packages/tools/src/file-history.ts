@@ -4,6 +4,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { defineTool, type Tool } from "@opendual/core/tools";
+import { z } from "zod";
 import { locate, makeFolders, openFile, pinned, workspaceParts } from "./workspace.ts";
 
 /** Installed or generated again by a command, and large. */
@@ -209,4 +211,49 @@ export class FileHistory {
     for (const name of await readdir(join(this.dir, "files"))) sum += (await stat(this.blob(name))).size;
     return sum;
   }
+}
+
+/** The same tool, but the project is kept as it was before the first change of each run. */
+export function keepingHistory(tool: Tool, history: FileHistory, warn: (problem: string) => void): Tool {
+  return {
+    ...tool,
+    timeoutMs: (tool.timeoutMs ?? 120_000) + HISTORY_LIMITS.ms * 2,
+    run: async (input, context) => {
+      // Work goes on without a copy: a full disk must not stop a bot from freeing it.
+      if (context.runId) await history.before(context.runId).catch((error: unknown) => warn(`The project was not kept before a change: ${error instanceof Error ? error.message : String(error)}`));
+      context.signal.throwIfAborted();
+      return tool.run(input, context);
+    },
+  };
+}
+
+const some = (files: readonly string[]) => files.slice(0, 50).join("\n") + (files.length > 50 ? `\n(and ${files.length - 50} more)` : "");
+
+export function undoFilesTool(history: FileHistory): Tool {
+  return defineTool({
+    name: "undo_files",
+    description: "Put project files back as they were before a request changed or deleted them. OpenDual keeps the folder as it was before each of the latest requests that changed it. "
+      + "Without a copy, lists the ones there are. Files made since then stay, and the undo can be undone. Give a path to put back only one file or folder. "
+      + "Installed packages, such as node_modules, are not kept.",
+    actionClass: "write",
+    timeoutMs: 10 * 60_000,
+    input: z.object({
+      copy: z.string().regex(/^[0-9a-z]{1,20}$/).optional().describe("The copy to go back to, from the list"),
+      path: z.string().min(1).max(1024).default(".").describe("Only this file or folder, relative to the project folder"),
+    }),
+    run: async ({ copy, path }, { runId }) => {
+      if (!copy) {
+        const copies = await history.list();
+        return copies.length ? `The project as it was, newest first:\n${copies.map(({ id, at, run }) =>
+          `${id}: ${new Date(at).toISOString()}, before ${run === runId ? "the first change of this request" : run.startsWith("undo-") ? "an undo" : "a request"}`).join("\n")}`
+          : "Nothing has been kept yet. The first copy is made before the next change.";
+      }
+      const { back, failed, missed } = await history.restore(copy, path);
+      return [
+        back.length ? `Put back:\n${some(back)}` : failed.length ? "Nothing was put back." : "Nothing to put back: every file kept then is still the same.",
+        failed.length ? `Could not be put back, and left as they are:\n${some(failed)}` : "",
+        missed.length ? `Not in that copy, because they were too large or could not be read then:\n${some(missed)}` : "",
+      ].filter(Boolean).join("\n\n");
+    },
+  });
 }
