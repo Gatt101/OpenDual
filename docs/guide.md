@@ -85,6 +85,8 @@ Ask for a file by what is in it, for example "find where the refund rule is writ
 
 Bots read PDF, Word, Excel and PowerPoint files too, in the folder, in a message you attach them to on your computer, on the web, and in what their browser downloads. They read the text, not the pictures, so a scanned PDF can't be read yet.
 
+Attach a ZIP and OpenDual unpacks all of it in your project folder, under **Attachments**, so a bot can use what is in it, such as pictures and fonts. When a bot makes a file for you, it links the file in the chat. In a browser, or from a server, the link downloads it. On your own computer, it shows the file in its folder.
+
 Ask for a document and a bot makes a real one, for example "write the offer letter as a Word file" or "put these numbers in an Excel sheet with a total". PDF files need Brave, Chrome or Edge on the computer. A bot can replace a document it made itself. It never replaces one that you made or changed; it saves its own under a new name.
 
 ## Search the web
