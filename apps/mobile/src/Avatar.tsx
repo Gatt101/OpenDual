@@ -1,7 +1,8 @@
-import { avatarOf, colorOf } from "@opendual/conversation";
+import { avatarOf, colorKey, colorOf, worn } from "@opendual/conversation";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import { Image, View, type ViewStyle } from "react-native";
 import { AvatarArt, avatarPalette, avatarPresetShape, type AvatarShape } from "./avatar-art";
+import { MascotArt } from "./Mascot";
 import { useTheme } from "./theme";
 
 function shapeRadius(shape: AvatarShape, size: number): ViewStyle {
@@ -29,15 +30,24 @@ function shapeRadius(shape: AvatarShape, size: number): ViewStyle {
   }
 }
 
-/** A counterpart's face: the desktop's illustrated preset or uploaded image, shaped and coloured to match. */
-export function Avatar({ profile, size, state = "idle" }: {
+type AvatarState = "idle" | "working" | "waiting";
+
+/** A counterpart's face: its mascot, or the desktop's paper character or uploaded image, shaped and coloured to match. */
+export function Avatar({ profile, size, state = "idle", held }: {
   profile: PhoneCounterpart;
   size: number;
-  state?: "idle" | "working" | "waiting";
+  state?: AvatarState;
+  /** Never moves, as one of many choices side by side. */
+  held?: boolean;
 }) {
-  const { tokens } = useTheme();
+  const { tokens, scheme } = useTheme();
   const current = avatarOf(profile);
   const color = colorOf(profile);
+  if (current.kind === "mascot") {
+    return <View importantForAccessibility="no-hide-descendants" style={{ width: size, height: size }}>
+      <MascotArt key={state} mascot={worn(current, colorKey(profile))} color={color} size={size} act={state} dark={scheme === "dark"} held={held} />
+    </View>;
+  }
   const palette = avatarPalette(color);
   const shape: AvatarShape = current.kind === "preset" ? avatarPresetShape(current.id) : "circle";
   const ringColor = state === "waiting" ? tokens.warn : state === "working" ? tokens.live : "rgba(30, 30, 26, 0.14)";

@@ -1,12 +1,21 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { Check, ImagePlus, X } from "lucide-react";
-import { palette, type Color } from "@opendual/conversation";
+import { mascotLabels, palette, type Color } from "@opendual/conversation";
 import { type CounterpartAvatar, type CounterpartAvatarPreset } from "@opendual/protocol";
 import { avatarPresetLabel, avatarPresetMeta, avatarPresets } from "./avatar-art.tsx";
 import { readAvatarFile } from "./avatar-upload.ts";
 import { Avatar } from "./identity.tsx";
 
-/** Preview, upload or choose a built-in face, then confirm. Cancel leaves the counterpart's current avatar alone. */
+const shapeNames = { circle: "Round", squircle: "Tile", arch: "Arch", pebble: "Stone", diamond: "Cut" } as const;
+
+/** What an avatar is, in a few words. */
+export function avatarLabel(avatar: CounterpartAvatar): string {
+  if (avatar.kind === "upload") return "Uploaded image";
+  return avatar.kind === "mascot" ? `Mascot · ${mascotLabels.body[avatar.body]}`
+    : `Built-in · ${avatarPresetLabel(avatar.id)} · ${shapeNames[avatarPresetMeta(avatar.id).shape]}`;
+}
+
+/** Preview, make a mascot, upload or choose a built-in face, then confirm. Cancel leaves the counterpart's current avatar alone. */
 export function AvatarPicker({ avatar, profile, close, confirm }: {
   avatar: CounterpartAvatar;
   profile: { name: string; color: Color; templateId?: string };
@@ -54,11 +63,6 @@ export function AvatarPicker({ avatar, profile, close, confirm }: {
     void upload(event.dataTransfer.files[0]);
   }
 
-  const shapeNames = { circle: "Round", squircle: "Tile", arch: "Arch", pebble: "Stone", diamond: "Cut" } as const;
-  const label = choice.kind === "upload"
-    ? "Uploaded image"
-    : `Built-in · ${avatarPresetLabel(choice.id)} · ${shapeNames[avatarPresetMeta(choice.id).shape]}`;
-
   return <dialog ref={dialog} className="settings avatar-dialog" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
     <header className="settings-heading">
       <h2 id={titleId}>Choose avatar</h2>
@@ -75,7 +79,7 @@ export function AvatarPicker({ avatar, profile, close, confirm }: {
         </div>
         <div className="avatar-preview-text">
           <h3>{displayName}</h3>
-          <p>{label}</p>
+          <p>{avatarLabel(choice)}</p>
           <div className={`avatar-upload-zone ${dragging ? "avatar-upload-dragging" : ""}`}
             onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
             onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}

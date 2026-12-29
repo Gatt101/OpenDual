@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import {
-  MAX_AVATAR_DATA_URL, counterpartAvatarPresets, counterpartAvatarSchema, counterpartProfileSchema, isAvatarImageDataUrl, type CounterpartAvatar,
+  MAX_AVATAR_DATA_URL, counterpartAvatarPresets, counterpartAvatarSchema, counterpartProfileSchema, isAvatarImageDataUrl, mascotFor, type CounterpartAvatar,
 } from "@opendual/protocol";
 import { avatarOf, avatarPresetForTemplate, defaultAvatarPreset } from "@opendual/conversation";
 import { Avatar } from "../src/renderer/identity.tsx";
@@ -64,6 +64,22 @@ it("draws built-in faces and uploaded pictures in the same round frame", () => {
   expect(upload).toContain("avatar avatar-upload");
   expect(upload).toContain(`<img src="${png}" alt="" draggable="false"`);
   expect(upload).not.toContain("<svg");
+});
+
+it("draws a mascot without a frame, and shows on it what the bot is doing", () => {
+  const mascot = mascotFor({ templateId: "inbox-sorter" });
+  const draw = (props: object = {}) => renderToStaticMarkup(<Avatar profile={{ name: "Inbox", color: "coral", avatar: mascot }} size={48} {...props} />);
+  expect(draw()).toMatch(/class="avatar avatar-mascot mascot-curious"/);
+  expect(draw({ size: 28 })).toContain("mascot-small");
+  expect(draw({ state: "waiting" })).toContain("avatar-state-waiting");
+  expect(draw({ avatar: { ...mascot, second: "ink" } })).toContain("fill:var(--mascot-ink)");
+  // The second colour is never the main one, whichever screen or app picked them.
+  expect(renderToStaticMarkup(<Avatar profile={{ color: "coral", avatar: { ...mascot, second: "coral" } }} />)).toContain("fill:var(--mascot-ink)");
+  // Two on one page must not share their cut-outs.
+  const both = renderToStaticMarkup(<><Avatar profile={{ avatar: mascot }} /><Avatar profile={{ avatar: mascot }} /></>);
+  const cuts = [...both.matchAll(/<clipPath id="([^"]+)"/g)].map(([, cut]) => cut);
+  expect(new Set(cuts).size).toBe(4);
+  for (const cut of cuts) expect(both).toContain(`url(#${cut})`);
 });
 
 it("centres, crops and shrinks an uploaded picture to a small square JPEG", async () => {

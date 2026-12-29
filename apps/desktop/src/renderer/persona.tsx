@@ -1,8 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { Area, CounterpartAvatar } from "@opendual/protocol";
 import { palette, type Color } from "@opendual/conversation";
-import { avatarPresetLabel } from "./avatar-art.tsx";
-import { AvatarPicker } from "./avatar-picker.tsx";
+import { AvatarPicker, avatarLabel } from "./avatar-picker.tsx";
 import { Avatar } from "./identity.tsx";
 
 /** What a bot is: its job and how it looks. How it speaks belongs to the owner's Dual (dual.tsx). */
@@ -35,7 +34,6 @@ export function PersonaFields({ persona, set, areas = [], templateId, nameOnly, 
 }) {
   const [pickingAvatar, setPickingAvatar] = useState(false);
   const avatarProfile = { name: persona.name, color: persona.color, templateId };
-  const avatarText = persona.avatar.kind === "upload" ? "Uploaded image" : `Built-in · ${avatarPresetLabel(persona.avatar.id)}`;
   const nameAndColor = <>
     <label>Name<input value={persona.name} maxLength={80} autoFocus onChange={(event) => set({ name: event.target.value })} /></label>
     <div className="wizard-colors" role="radiogroup" aria-label="Signature colour">Signature colour
@@ -46,7 +44,7 @@ export function PersonaFields({ persona, set, areas = [], templateId, nameOnly, 
       <span className="wizard-avatar-caption">Avatar</span>
       <button type="button" className="wizard-avatar-button" onClick={() => setPickingAvatar(true)}>
         <Avatar profile={avatarProfile} avatar={persona.avatar} size={40} />
-        <span className="wizard-avatar-text"><strong>{avatarText}</strong></span>
+        <span className="wizard-avatar-text"><strong>{avatarLabel(persona.avatar)}</strong></span>
         <span className="wizard-avatar-change">Change</span>
       </button>
       {pickingAvatar && <AvatarPicker avatar={persona.avatar} profile={avatarProfile} close={() => setPickingAvatar(false)}

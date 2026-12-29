@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { mascotSchema } from "./mascot.ts";
 
 export const DEFAULT_COUNTERPART_ID = "c2486a01-9465-4430-a372-265a564698de";
 
@@ -99,6 +100,7 @@ export function isAvatarImageDataUrl(value: string): boolean {
 export const counterpartAvatarSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("preset"), id: z.enum(counterpartAvatarPresets) }),
   z.strictObject({ kind: z.literal("upload"), data: z.string().max(MAX_AVATAR_DATA_URL).refine(isAvatarImageDataUrl, "Use a JPEG, PNG or WebP image.") }),
+  mascotSchema,
 ]);
 export type CounterpartAvatar = z.infer<typeof counterpartAvatarSchema>;
 // Personality as three dials: gentle (0) to direct (100), brief to thorough, asks first to proposes and acts.
