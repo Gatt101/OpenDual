@@ -533,8 +533,7 @@ export function App({ api }: { api: DesktopApi }) {
           </div>
           <div className="chat-chips">
             {me?.workspace && <span className="icon-badge" role="img"
-              title={me.workspace.access === "write" ? "Can read and change files" : "Can read files"}
-              aria-label={me.workspace.access === "write" ? "Can read and change files" : "Can read files"}>
+              title="Can read and change files" aria-label="Can read and change files">
               <FolderOpen aria-hidden="true" />
             </span>}
             <ActivityMenu showSteps={showSteps} toggleSteps={() => setShowSteps((shown) => !shown)} history={() => openPanel("activity")} />
