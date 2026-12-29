@@ -71,6 +71,24 @@ jobs:
             const [offline, internet] = [await run(online, false), await run(online, true)];
             console.log({ made, offline, internet });
             process.exit(made.includes("10001") && made.includes("format,1.0") && !offline.includes("200") && internet.includes("200") ? 0 : 1);'
+      # A site that one command serves, without internet, is there for the next one and for the bot's browser, and ends when it is stopped.
+      - run: |
+          docker compose -f deploy/docker/compose.yaml exec -T host node --input-type=module -e '
+            const { lookAtJob, serverShellTool, startJob } = await import("/app/packages/tools/src/commands.ts");
+            const { Browsers } = await import("/app/apps/host/src/browser.ts");
+            const sites = process.env.OPENDUAL_COMMANDS_SOCKET, signal = AbortSignal.timeout(90_000);
+            const run = (command) => serverShellTool("/srv/opendual", sites).run({ command, internet: false }, { signal });
+            const id = await startJob(sites, { id: crypto.randomUUID(), command: "python3 -u -m http.server 8123", cwd: "/srv/opendual", internet: false }, signal);
+            const curl = await run("curl -sS --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8123/ | head -c 300");
+            const { page } = await new Browsers("/tmp/ci-sites", { sites }).open("ci");
+            await page.goto("http://localhost:8123/");
+            const title = await page.title();
+            const outside = (await page.goto("http://localhost:45432/")).status(); // the host itself, which only looks like a site nobody serves
+            const log = await lookAtJob(sites, id, true, signal);
+            await new Promise((done) => setTimeout(done, 1_000));
+            const after = await lookAtJob(sites, id, false, signal);
+            console.log({ curl, title, outside, log, after });
+            process.exit(curl.includes("Directory listing") && title.includes("Directory listing") && outside === 403 && log.startsWith("Stopped") && after.startsWith("It has ended") ? 0 : 1);'
       # The page is there, and a code from the terminal signs a browser in once.
       - run: |
           at=(-H 'Host: opendual.localhost:45434' -H 'Sec-Fetch-Site: same-origin' http://localhost:45434)
