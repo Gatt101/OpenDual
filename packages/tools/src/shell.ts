@@ -70,10 +70,15 @@ export function runProgram(file: string, args: readonly string[], cwd: string, {
   output = endsOf(maxOutputChars)): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     signal.throwIfAborted();
-    const child = spawn(file, args, {
-      cwd, shell, env: childEnv(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+    // Errors go out the same way as the rest, or they could arrive before lines printed earlier, and be cut from the middle.
+    // ponytail: not on Windows, where cmd.exe has no safe way to say this around somebody else's command.
+    const windows = process.platform === "win32";
+    const [program, given] = windows ? [file, args]
+      : ["/bin/sh", ["-c", 'exec "$@" 2>&1', "sh", ...(shell ? ["/bin/sh", "-c", file] : [file, ...args])]];
+    const child = spawn(program, given, {
+      cwd, shell: shell && windows, env: childEnv(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
       // Its own process group on POSIX, so a timeout ends the commands it started too.
-      detached: process.platform !== "win32",
+      detached: !windows,
     });
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", output.add);
     const shown = () => output.text() || "(no output)";
