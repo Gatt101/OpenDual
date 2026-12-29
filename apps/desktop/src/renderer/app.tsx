@@ -10,6 +10,7 @@ import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
+import { projectFile } from "@opendual/protocol/web-link";
 import { MessageActions } from "./message-actions.tsx";
 import { onComputer, opensSetup } from "./setup.tsx";
 import { DualPage } from "./dual.tsx";
@@ -474,7 +475,7 @@ export function App({ api }: { api: DesktopApi }) {
   useEffect(() => api.onOpenChat((chat) => openFromNotification(chat)), [api]);
 
   const openLink = useCallback((url: string) => {
-    void api.openLink(url).catch((error: unknown) => setProblem(errorMessage(error)));
+    void (projectFile(url) ? api.openFile(url) : api.openLink(url)).catch((error: unknown) => setProblem(errorMessage(error)));
   }, [api]);
 
   if (setup) {

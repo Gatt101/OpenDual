@@ -109,6 +109,7 @@ const api: DesktopApi = {
   browserAct: (id, action) => ipcRenderer.invoke(channels.browserAct, id, action),
   replay: (runId) => ipcRenderer.invoke(channels.replay, runId),
   replayPicture: (runId, shot) => ipcRenderer.invoke(channels.replayPicture, runId, shot),
+  openFile: (link) => ipcRenderer.invoke(channels.openFile, link),
   readDocument: (name, bytes) => ipcRenderer.invoke(channels.readDocument, name, bytes),
   openDownloads: (id) => ipcRenderer.invoke(channels.openDownloads, id),
   setTheme: (theme) => ipcRenderer.invoke(channels.setTheme, theme),
