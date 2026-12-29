@@ -20,12 +20,13 @@ export class HostError extends Error {
 async function jsonRequest(url: URL, agent: Agent, { token, body: value, method = "GET", maxBytes = 4 * 1024 * 1024, timeoutMs = 10_000, headers = {} }: {
   token?: string;
   headers?: Record<string, string>;
+  /** Sent as JSON, or bytes as they are. */
   body?: object;
   method?: "GET" | "POST" | "PUT" | "DELETE";
   maxBytes?: number;
   timeoutMs?: number;
 }) {
-  const body = value === undefined ? undefined : JSON.stringify(value);
+  const body = value === undefined || Buffer.isBuffer(value) ? value : JSON.stringify(value);
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     const outbound = request(url, {
       agent,
@@ -33,7 +34,7 @@ async function jsonRequest(url: URL, agent: Agent, { token, body: value, method 
       headers: {
         ...headers,
         ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
-        ...(body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }),
+        ...(body === undefined ? {} : { "Content-Type": Buffer.isBuffer(body) ? "application/octet-stream" : "application/json", "Content-Length": Buffer.byteLength(body) }),
       },
       signal: AbortSignal.timeout(timeoutMs),
     }, resolve);
