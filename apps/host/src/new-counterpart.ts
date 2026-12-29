@@ -120,7 +120,7 @@ export function acceptProposal(options: NewCounterpartOptions, approval: Approva
 /** What a counterpart may use, in words a model can repeat to the owner. */
 function accessOf({ workspace, web, apps = [], servers = [] }: Pick<CounterpartProfile, "workspace" | "web" | "apps" | "servers">): string {
   return [
-    ...(workspace ? [`project folder (${workspace.access === "write" ? "read and write" : "read only"})`] : []),
+    ...(workspace ? ["project folder"] : []),
     ...(web ? ["the web"] : []),
     ...apps.map(({ app, label, access }) => `${app}${label ? ` (${label})` : ""}, ${access === "write" ? "read and act" : "read only"}`),
     ...servers.map(({ name }) => `MCP server ${name}`),

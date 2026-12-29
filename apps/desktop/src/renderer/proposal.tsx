@@ -48,7 +48,7 @@ export function ProposalBody({ api, proposal, pending, choice, folder, others, s
   const none = grants.access === "none" && !grants.web && !grants.apps.length && !grants.servers.length;
   const given = choice && [
     ...(choice.apps ?? []).map(({ app, label }) => `${appName(app)}${label ? ` (${label})` : ""}`),
-    ...(choice.workspace ? [choice.workspace.access === "write" ? "read and write project files" : "read project files"] : []),
+    ...(choice.workspace ? ["read and save project files"] : []),
     ...(choice.web ? ["the web"] : []), ...(choice.servers ?? []).map((server) => server.name),
   ].join(", ");
 
