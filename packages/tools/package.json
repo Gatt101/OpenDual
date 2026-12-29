@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/config.ts",
     "./apps": "./src/apps.ts",
+    "./commands": "./src/commands.ts",
     "./documents": "./src/documents/read.ts",
     "./git": "./src/git.ts",
     "./mcp": "./src/mcp.ts",
