@@ -1,0 +1,13 @@
+#!/bin/sh
+# Starts the place where bots run programs. Root closes the way to this server's own network, then starts each command as OpenDual's account.
+set -eu
+# Private networks, Tailscale, the address cloud servers hand out their credentials on, and this server itself. The internet stays open.
+gateway=$(ip -4 route show default | awk '{ print $3 }')
+for net in 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 "$gateway/32"; do
+    ip route add blackhole "$net"
+done
+# Development packages are wanted here, unlike in the services.
+unset NODE_ENV
+export HOME=/home/opendual NPM_CONFIG_PREFIX=/home/opendual/.local PATH="/home/opendual/.local/bin:$PATH" \
+    PIP_USER=1 PIP_BREAK_SYSTEM_PACKAGES=1 CHROME_PATH=/usr/bin/chromium PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium FFMPEG_PATH=/usr/bin/ffmpeg
+exec /usr/local/bin/node --disable-warning=ExperimentalWarning apps/host/src/commands.ts
