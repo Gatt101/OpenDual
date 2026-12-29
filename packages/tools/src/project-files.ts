@@ -1,10 +1,10 @@
 // Whole files in and out of the project folder: a ZIP the owner attached goes in unpacked, and a file a bot made comes out.
 import { constants } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, type FileHandle } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { guardedName } from "@opendual/protocol";
 import { openZip } from "./documents/zip.ts";
-import { locate, makeFolders, openFile, pinned } from "./workspace.ts";
+import { locate, makeFolders, openFile, pinned, workspaceParts } from "./workspace.ts";
 
 const FOLDER = "Attachments";
 const MAX_FILES = 5_000;
@@ -65,4 +65,17 @@ export async function unpackZip(root: string, name: string, bytes: Buffer): Prom
     }
   }
   return { folder: `${FOLDER}/${folder}`, files: files.length };
+}
+
+/** Opens one file of the project for the owner to save. The caller closes it. */
+export async function openProjectFile(root: string, path: string): Promise<{ handle: FileHandle; name: string; size: number }> {
+  const parts = workspaceParts(path);
+  if (!parts.length) throw new Error("Name a file.");
+  const handle = await openFile(await locate(root, parts.join("/")), constants.O_RDONLY);
+  try {
+    return { handle, name: parts.at(-1)!, size: (await handle.stat()).size };
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
 }

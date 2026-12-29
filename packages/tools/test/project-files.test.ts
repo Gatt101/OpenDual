@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { writeZip } from "../src/documents/zip.ts";
-import { unpackZip } from "../src/project-files.ts";
+import { openProjectFile, unpackZip } from "../src/project-files.ts";
 import { pinned } from "../src/workspace.ts";
 
 let dir: string;
@@ -47,6 +47,15 @@ it("saves nothing from a damaged ZIP, and nothing through a link", async () => {
   await symlink(elsewhere, join(root, "Attachments"), "junction");
   await expect(unpackZip(root, "a.zip", zip)).rejects.toThrow("Links are not followed");
   expect(await readdir(elsewhere)).toEqual([]);
+});
+
+it("opens a finished file for the owner, and only one inside the project", async () => {
+  await writeFile(join(dir, "secret.txt"), "secret");
+  await writeFile(join(root, "film.mp4"), "a film");
+  const { handle, name, size } = await openProjectFile(root, "film.mp4");
+  expect([name, size, await handle.readFile("utf8")]).toEqual(["film.mp4", 6, "a film"]);
+  await handle.close();
+  for (const path of ["../secret.txt", join(dir, "secret.txt"), ".", "", "gone.mp4"]) await expect(openProjectFile(root, path), path).rejects.toThrow();
 });
 
 it.runIf(process.platform === "linux")("notices a folder that was swapped for a link after it was checked", async () => {
