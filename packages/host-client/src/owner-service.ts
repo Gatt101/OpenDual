@@ -12,7 +12,7 @@ import {
 import type { ownerControls } from "@opendual/host/owner-controls";
 import type { Presence } from "@opendual/protocol/presence";
 import { controlResponseSchema, controlResults, startedSchema, type AppsState, type ControlMethod, type ControlResult } from "@opendual/protocol/controls";
-import { isOpenAiPage, webLink } from "@opendual/protocol/web-link";
+import { isOpenAiPage, projectFile, webLink } from "@opendual/protocol/web-link";
 import { z } from "zod";
 import { HostError, type HostClient } from "./index.ts";
 
@@ -41,6 +41,16 @@ export async function withUnpackedZip(client: HostClient, name: string, bytes: B
     if (error instanceof HostError && (error.status === 404 || text.trim())) return text;
     throw error;
   }
+}
+
+/** Opens a project file that a bot linked, from its link. */
+export async function linkedFile(client: HostClient, link: unknown) {
+  const path = projectFile(link);
+  if (!path) throw new Error("That file link does not work.");
+  const stream = await client.file(path).catch((error: unknown) => {
+    throw error instanceof HostError && error.status === 404 ? new Error("OpenDual on the server is older than this app, so it cannot hand over files yet. Update it there first.") : error;
+  });
+  return { stream, path, name: path.split("/").at(-1)! };
 }
 
 /** Waits until the host answers as another run than `before`. */
