@@ -9,6 +9,7 @@
     "./documents": "./src/documents/read.ts",
     "./git": "./src/git.ts",
     "./mcp": "./src/mcp.ts",
+    "./project-files": "./src/project-files.ts",
     "./shell": "./src/shell.ts",
     "./web": "./src/web.ts",
     "./workspace": "./src/workspace.ts"
