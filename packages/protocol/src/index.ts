@@ -177,6 +177,8 @@ export const runOriginSchema = z.discriminatedUnion("type", [
     page: z.string().optional() }),
   /** Background work a live turn handed off. `meeting` marks work a bot got from a meeting, in a chat of its own. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional(), meeting: z.literal(true).optional() }),
+  /** A command the bot had left running in the background ended. */
+  z.object({ type: z.literal("job") }),
   /** A part of a bigger task, asked for by another bot. `outside`: a stranger's words were in the chat it came from. */
   z.object({ type: z.literal("team"), runId: idSchema, by: z.string(), task: z.string(), outside: z.literal(true).optional() }),
   /** Something happened in a connected app, such as a new email, or a meeting the Dual was in ended. */
