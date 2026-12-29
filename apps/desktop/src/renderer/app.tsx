@@ -28,7 +28,7 @@ import { TeamCard } from "./team-card.tsx";
 import { ComposerUsage } from "./usage.tsx";
 import { WorkSteps } from "./work-steps.tsx";
 import { ConnectCards } from "./connect-card.tsx";
-import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, newsSince, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun, wholeReply } from "@opendual/conversation";
+import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endedWell, endingText, mergeConversations, mergeThread, newsSince, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun, statusOf, wholeReply } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";
@@ -507,6 +507,8 @@ export function App({ api }: { api: DesktopApi }) {
     });
   };
   const area = dual?.dual?.areas.find(({ id }) => id === me?.areaId);
+  const tone = me && !me.paused ? statusOf(me.id, activity).tone : "idle";
+  const pleased = !me?.paused && endedWell(who, inbox.recent);
   const laterDual = () => {
     setDualLater(true);
     try { localStorage.setItem(onComputer(DUAL_LATER_KEY, computers?.active ?? null), "1"); } catch { /* offered again next time */ }
@@ -519,7 +521,7 @@ export function App({ api }: { api: DesktopApi }) {
     <div ref={workspaceBox} className={`workspace ${panel ? "workspace-with-panel" : ""} ${panel === "profile" && panelFull ? "workspace-panel-full" : ""}`}
       style={{ "--cp": colorOf(me), "--panel-width": `${width}px` } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
-      <Rail api={api} computers={computers} switchComputer={api.signOut ? undefined : switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
+      <Rail api={api} computers={computers} switchComputer={api.signOut ? undefined : switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} ended={inbox.recent} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} unseen={inbox.alerts?.filter(({ seen: known }) => !known).length ?? 0} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={(id) => openChat(id, null)}
         renameChat={(item) => setManagingChat({ kind: "rename", chat: item })} deleteChat={(item) => setManagingChat({ kind: "delete", chat: item })}
         exportChat={(item) => void api.exportChat(item.id).catch((error: unknown) => setProblem(errorMessage(error)))} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
@@ -527,7 +529,7 @@ export function App({ api }: { api: DesktopApi }) {
 
       <main className="chat">
         <header className="chat-heading">
-          <Avatar profile={me} size={28} />
+          <Avatar key={me?.id} profile={me} size={28} state={tone} pleased={pleased} />
           <div className="chat-who">
             <h1>{name}</h1>
             <p title={selectedTitle}>{[area?.name, selectedTitle === name ? undefined : selectedTitle ?? "New conversation"].filter(Boolean).join(" · ")}</p>
@@ -549,7 +551,7 @@ export function App({ api }: { api: DesktopApi }) {
           following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
         }}>
           {empty ? <div className="empty-view">
-            <Avatar profile={me} size={48} />
+            <Avatar key={me?.id} profile={me} size={48} state={tone} pleased={pleased} />
             <h2>What should {name} work on?</h2>
             <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It takes on your work and remembers what matters."}</p>
             {!archived && <div className="starters">
@@ -670,7 +672,7 @@ export function App({ api }: { api: DesktopApi }) {
       {panel === "inbox" && <InboxPanel inbox={inbox} profiles={profiles} open={openChat} close={() => setPanel(null)} />}
       {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} dual={dual?.dual} openDual={() => setDualOpen(true)} profile={me} profiles={profiles} settings={settings} thread={current}
         folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
-        working={activity.some((item) => item.counterpartId === who)} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
+        working={activity.some((item) => item.counterpartId === who)} state={tone} pleased={pleased} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void bringBack(me, { status: "active" }); }}
         openChat={(id) => openChat(who, id)} full={panelFull} setFull={setPanelFull} widen={setRoomy} server={Boolean(computers?.active)} />}
       <AlertCards alerts={popped.flatMap((id): Alert[] => inbox.alerts?.filter((alert) => alert.id === id && !alert.seen) ?? [])} profiles={profiles} dismiss={dismissAlert}

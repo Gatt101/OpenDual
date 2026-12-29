@@ -10,7 +10,7 @@ import { Ability, AbilityPicker, grantsOf, type Grants } from "./abilities.tsx";
 import { ProactiveSetting } from "./alerts.tsx";
 import { Computer } from "./computer.tsx";
 import { colorOf, usageText } from "@opendual/conversation";
-import { Avatar } from "./identity.tsx";
+import { Avatar, type AvatarState } from "./identity.tsx";
 import { Timeline } from "./timeline.tsx";
 
 export type Tab = "profile" | "abilities" | "computer" | "activity" | "memory";
@@ -21,7 +21,7 @@ export function modelOf(profile: CounterpartProfile | undefined, settings: Setti
   return id === "default" ? "ChatGPT" : id;
 }
 
-export function ProfilePanel({ api, dual, openDual, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat, full, setFull, widen, server }: {
+export function ProfilePanel({ api, dual, openDual, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, state, pleased, paused, openApps, openChat, full, setFull, widen, server }: {
   api: DesktopApi;
   dual: Dual | null | undefined;
   openDual: () => void;
@@ -41,6 +41,9 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
   reload: () => void;
   /** It has work in progress, which changing what it may use stops. */
   working: boolean;
+  /** What its picture acts out. */
+  state?: AvatarState;
+  pleased?: boolean;
   /** Settings is open over the panel. */
   paused: boolean;
   openApps: () => void;
@@ -109,7 +112,7 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
 
       {tab === "profile" && profile && <div className="panel-body">
         <div className="panel-identity">
-          <Avatar profile={profile} size={52} />
+          <Avatar key={profile.id} profile={profile} size={52} state={state} pleased={pleased} />
           <div><h2>{profile.name}</h2><span className="panel-role">{profile.role}</span>{profile.status === "archived" && <span className="panel-role status-waiting">Archived</span>}</div>
           <button type="button" className="icon-button panel-edit" aria-label={`Edit ${profile.name}`} title="Edit" onClick={edit}><Pencil aria-hidden="true" /></button>
         </div>

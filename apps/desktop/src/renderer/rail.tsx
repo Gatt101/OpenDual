@@ -1,7 +1,7 @@
 import { Archive, CalendarClock, ChevronRight, Download, Gauge, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, Trash2, UserRoundCog } from "lucide-react";
 import { byArea, DEFAULT_COUNTERPART_ID, type DualState, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { DesktopApi, FeedState, RemoteState } from "../shared/bridge.ts";
-import { statusOf } from "@opendual/conversation";
+import { endedWell, statusOf } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
 import { ChatSearch } from "./chat-search.tsx";
 
@@ -12,12 +12,14 @@ export function unread(id: string, recent: InboxFeed["recent"], seenAt: number):
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ api, profiles, who, activity, recent, seen, conversations, selected, connection, unseen, inboxOpen, inbox, routines, switchTo, openChat, newChat, renameChat, exportChat, deleteChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
+export function Rail({ api, profiles, who, activity, recent, ended = recent, seen, conversations, selected, connection, unseen, inboxOpen, inbox, routines, switchTo, openChat, newChat, renameChat, exportChat, deleteChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
   api: DesktopApi;
   profiles: CounterpartProfile[];
   who: string;
   activity: Activity[];
   recent: InboxFeed["recent"];
+  /** The same finished work, also in quiet hours, when `recent` is empty. */
+  ended?: InboxFeed["recent"];
   /** When the owner last looked at each counterpart. */
   seen: (id: string) => number;
   conversations: Conversation[];
@@ -65,7 +67,7 @@ export function Rail({ api, profiles, who, activity, recent, seen, conversations
     return (
       <div className="counterpart-row" key={profile.id}>
         <button type="button" className="counterpart-link" aria-current={profile.id === who ? "true" : undefined} onClick={() => switchTo(profile.id)}>
-          <span className="avatar-wrap"><Avatar profile={profile} size={28} state={status.tone} />{status.tone !== "idle" && <span className={`presence presence-${status.tone}`} aria-hidden="true" />}</span>
+          <span className="avatar-wrap"><Avatar profile={profile} size={28} state={status.tone} pleased={!profile.paused && endedWell(profile.id, ended)} />{status.tone !== "idle" && <span className={`presence presence-${status.tone}`} aria-hidden="true" />}</span>
           <span className="counterpart-text">
             <span className="counterpart-name"><strong title={profile.name}>{profile.name}</strong>
               {fresh && <span className="unread-dot" title="Finished new work"><span className="sr-only">, finished new work</span></span>}</span>

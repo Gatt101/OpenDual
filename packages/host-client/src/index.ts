@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Agent, request, type IncomingMessage } from "node:http";
 import { createInterface } from "node:readline";
 import { hostIdentityProof, LOOPBACK } from "@opendual/host/config";
-import { errorSchema, hostIdentitySchema, streamEventSchema, type StreamEvent } from "@opendual/protocol";
+import { errorSchema, hostIdentitySchema, MASCOT_HEADER, streamEventSchema, type StreamEvent } from "@opendual/protocol";
 import { presenceResults, type HandledEvent, type Presence, type PresenceEvent, type PresenceEventInput } from "@opendual/protocol/presence";
 import { WebSocket } from "ws";
 import type { z, ZodType } from "zod";
@@ -32,6 +32,7 @@ async function jsonRequest(url: URL, agent: Agent, { token, body: value, method 
       agent,
       method,
       headers: {
+        [MASCOT_HEADER]: "1",
         ...headers,
         ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
         ...(body === undefined ? {} : { "Content-Type": Buffer.isBuffer(body) ? "application/octet-stream" : "application/json", "Content-Length": Buffer.byteLength(body) }),

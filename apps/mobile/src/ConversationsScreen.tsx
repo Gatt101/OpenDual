@@ -328,7 +328,7 @@ export function ConversationsScreen({ client, data, onOpen, onBot, onAddBot, onU
       {/* Selected counterpart spotlight card */}
       <Pressable accessibilityRole="button" accessibilityLabel={`About ${current.name}, ${current.role}. ${current.paused ? "Paused" : status.text}`} onPress={() => onBot(current.id)}
         style={({ pressed }) => [styles.heroCard, { backgroundColor: pressed ? tokens.railHover : tokens.surface, borderColor: tokens.line }]}>
-        <Avatar profile={current} size={48} state={status.tone} />
+        <Avatar key={current.id} profile={current} size={48} state={status.tone} />
         <View style={styles.heroInfo}>
           <Text style={[styles.heroName, { color: tokens.text }]} numberOfLines={1}>{current.name}</Text>
           <Text style={[styles.heroRole, { color: tokens.text2 }]} numberOfLines={1}>{current.id === DEFAULT_COUNTERPART_ID ? people.dual?.title ?? current.role : current.role}</Text>

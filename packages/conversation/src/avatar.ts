@@ -9,11 +9,6 @@ const byTemplate: Record<string, CounterpartAvatarPreset> = {
   "research-analyst": "orbit", "inbox-sorter": "crane", "weekly-planner": "crescent", "account-researcher": "owl", "outreach-writer": "kite", "feedback-organizer": "bloom",
 };
 
-/** A role's first avatar. Templates are stable, so every new counterpart opens with a fitting one. */
-export function avatarPresetForTemplate(templateId: string | undefined): CounterpartAvatarPreset {
-  return (templateId && byTemplate[templateId]) || "sprout";
-}
-
 /** A legacy profile without a saved avatar keeps one look forever, without needing a data migration. */
 export function defaultAvatarPreset(profile: AvatarProfile | undefined): CounterpartAvatarPreset {
   if (profile?.templateId && byTemplate[profile.templateId]) return byTemplate[profile.templateId]!;

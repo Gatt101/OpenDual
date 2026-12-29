@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { areaSchema, dualSchema, phoneSetupSchema, professionsSchema } from "./dual.ts";
 import { withChatMessage } from "./attachments.ts";
-import { activitySchema, appGrantSchema, configuredModelSchema, counterpartProfileSchema, counterpartTemplateSchema, memoryChangeSchema, savedFactsSchema, teamPartsSchema, usageSchema } from "./counterparts.ts";
+import { activitySchema, appGrantSchema, configuredModelSchema, counterpartAvatarSchema, counterpartProfileSchema, counterpartTemplateSchema, memoryChangeSchema, savedFactsSchema, teamPartsSchema, usageSchema } from "./counterparts.ts";
 import { auditSchema, serviceUsageSchema } from "./records.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, cursorSchema, idSchema,
@@ -19,6 +19,9 @@ const sealed = {
 
 /** What a phone may change about a bot. Like setup, it has no field for access: that is only ever chosen at the computer. */
 const { name, role, style, responsibilities, color, areaId, paused, status } = counterpartProfileSchema.shape;
+const [preset, , mascot] = counterpartAvatarSchema.options;
+/** A picture of the owner's own is only ever chosen at the computer. */
+const avatar = z.discriminatedUnion("kind", [preset, mascot]).optional();
 
 const serviceId = z.string().regex(/^[a-z0-9-]{1,40}$/);
 
@@ -43,7 +46,7 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...sealed, op: z.literal("archivedBots") }),
   z.strictObject({
     ...sealed, op: z.literal("changeBot"), counterpartId: idSchema, revision: counterpartProfileSchema.shape.revision,
-    ...z.strictObject({ name, role, style, responsibilities, color, areaId, paused, status }).partial().shape,
+    ...z.strictObject({ name, role, style, responsibilities, color, avatar, areaId, paused, status }).partial().shape,
   }),
   // The phone picks the id, so a create sent again after a lost answer finds the same bot.
   z.strictObject({

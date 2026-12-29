@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import type { ToolSpec } from "@opendual/core/types";
 import {
-  counterpartProfileSchema, counterpartProposalSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
+  counterpartProfileSchema, counterpartProposalSchema, DEFAULT_COUNTERPART_ID, mascotFor, PROPOSE_COUNTERPART,
   type Approval, type CounterpartChoice, type CounterpartProfile, type createCounterpartSchema, type Dual, type SetupDual,
 } from "@opendual/protocol";
 import { z } from "zod";
@@ -78,7 +78,8 @@ export function createProfile({ store, folder }: Pick<NewCounterpartOptions, "st
   if (template.version !== input.templateVersion) throw new RequestError(409, "Refresh the template catalog.");
   const profile = counterpartProfileSchema.parse({
     role: template.role, style: template.style, responsibilities: template.responsibilities, ...(template.playbook && { playbook: template.playbook }),
-    model: { kind: "inherit" }, mode: "copilot", status: "active", revision: 1, ...input,
+    model: { kind: "inherit" }, mode: "copilot", status: "active", revision: 1,
+    avatar: mascotFor(input), ...input,
   });
   const existing = store.getCounterpart(input.id);
   if (existing) {

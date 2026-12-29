@@ -6,6 +6,7 @@ export * from "./browser.ts";
 export * from "./counterparts.ts";
 export * from "./dual.ts";
 export * from "./grants.ts";
+export * from "./mascot.ts";
 export * from "./providers.ts";
 export * from "./records.ts";
 

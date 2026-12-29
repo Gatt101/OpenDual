@@ -7,6 +7,7 @@ import { words } from "./text.ts";
 export * from "./avatar.ts";
 export * from "./counterpart.ts";
 export * from "./dual-setup.ts";
+export * from "./mascot.ts";
 export * from "./schedule.ts";
 export * from "./usage.ts";
 export * from "./news.ts";
