@@ -73,8 +73,8 @@ it.runIf(process.platform === "win32")("works in a project folder that Windows a
 it.runIf(process.platform === "linux")("refuses a project folder that was itself swapped for a link", async () => {
   await writeFile(join(dir, "secret.txt"), "secret");
   await symlink(dir, join(root, "swapped"));
-  await expect(openProjectFile(join(root, "swapped"), "secret.txt")).rejects.toThrow("leaves the workspace");
-  await expect(unpackZip(join(root, "swapped"), "a.zip", writeZip({ "a.txt": "a" }))).rejects.toThrow();
+  await expect(openProjectFile(join(root, "swapped"), "secret.txt")).rejects.toThrow("ENOTDIR"); // a link is not opened as a folder
+  await expect(unpackZip(join(root, "swapped"), "a.zip", writeZip({ "a.txt": "a" }))).rejects.toThrow("ENOTDIR");
 });
 
 it.runIf(process.platform === "linux")("notices a folder that was swapped for a link after it was checked", async () => {
