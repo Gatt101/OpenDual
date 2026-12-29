@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { DEFAULT_COUNTERPART_ID, type CounterpartProfile, type CounterpartTemplate, type Inbox, type Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, mascotFor, type CounterpartProfile, type CounterpartTemplate, type Inbox, type Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { CounterpartWizard, creationInput, type Draft } from "../src/renderer/counterpart-wizard.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "../src/renderer/manage.tsx";
@@ -26,6 +26,14 @@ it("sends the granted folder, trimmed responsibilities and the default model", (
   });
   expect(creationInput(id, { ...draft, access: "none" }, "/work")?.workspace).toBeNull();
   expect(creationInput(id, draft, null)?.workspace).toBeNull();
+});
+
+it("leaves the mascot to the host until the owner changes it, since an older host refuses one", () => {
+  const usual = mascotFor({ id, templateId: template.id });
+  expect(creationInput(id, { ...draft, avatar: usual }, null)).not.toHaveProperty("avatar");
+  expect(creationInput(id, { ...draft, avatar: usual, color: "coral" }, null)).not.toHaveProperty("avatar");
+  const chosen = { ...usual, move: "still" as const };
+  expect(creationInput(id, { ...draft, avatar: chosen }, null)?.avatar).toEqual(chosen);
 });
 
 it("carries an uploaded avatar into the new counterpart", () => {

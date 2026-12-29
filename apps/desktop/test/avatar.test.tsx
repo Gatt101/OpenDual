@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import {
   MAX_AVATAR_DATA_URL, counterpartAvatarPresets, counterpartAvatarSchema, counterpartColors, counterpartProfileSchema, isAvatarImageDataUrl, mascotBodies, mascotFor, type CounterpartAvatar,
 } from "@opendual/protocol";
-import { avatarOf, avatarPresetForTemplate, defaultAvatarPreset } from "@opendual/conversation";
+import { avatarOf, defaultAvatarPreset } from "@opendual/conversation";
 import { Avatar } from "../src/renderer/identity.tsx";
 import { AvatarPicker } from "../src/renderer/avatar-picker.tsx";
 import { avatarPresetMeta, avatarPresets } from "../src/renderer/avatar-art.tsx";
@@ -36,8 +36,6 @@ it("accepts JPEG, PNG and WebP by their real bytes and refuses anything else", (
 });
 
 it("gives every profile one consistent avatar, preferring its saved choice and role", () => {
-  expect(avatarPresetForTemplate("researcher")).toBe("orbit");
-  expect(avatarPresetForTemplate("unknown")).toBe("sprout");
   const id = "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a10";
   expect(defaultAvatarPreset({ id })).toBe(defaultAvatarPreset({ id }));
   expect(counterpartAvatarPresets).toContain(defaultAvatarPreset({ id }));

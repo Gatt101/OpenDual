@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
 import { X } from "lucide-react";
-import type { Conversation, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Dual, Settings } from "@opendual/protocol";
+import { mascotFor, type Conversation, type CounterpartProfile, type CounterpartTemplate, type CreateCounterpart, type Dual, type Settings } from "@opendual/protocol";
 import { AbilityPicker, appSlug, type Grants } from "./abilities.tsx";
 import { appName } from "./app-name.ts";
-import { avatarPresetForTemplate, colorKey } from "@opendual/conversation";
+import { colorKey } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 import { FolderPicker } from "./folder.tsx";
 import { modelOf } from "./profile-panel.tsx";
@@ -27,12 +27,14 @@ export function creationInput(id: string, draft: Draft, folder: string | null): 
   const typed = (text: string) => text.trim() || template.playbook ? text.trim() : undefined;
   const style = typed(draft.style);
   const playbook = typed(draft.playbook);
+  // Left out too when it is what the host picks by itself: one from before mascots refuses them.
+  const usual = JSON.stringify(draft.avatar) === JSON.stringify(mascotFor({ id, templateId: template.id }));
   return {
     id, templateId: template.id, templateVersion: template.version,
     name: draft.name.trim(), role: template.id === "custom" ? draft.name.trim() : template.role, ...(style !== undefined && { style }),
     responsibilities: lines(draft.responsibilities),
     model: { kind: "inherit" },
-    color: draft.color, avatar: draft.avatar, ...(playbook !== undefined && { playbook }), ...(draft.areaId && { areaId: draft.areaId }),
+    color: draft.color, ...(!usual && { avatar: draft.avatar }), ...(playbook !== undefined && { playbook }), ...(draft.areaId && { areaId: draft.areaId }),
     workspace: folder && draft.access !== "none" ? { root: folder, access: draft.access } : null,
     ...(draft.web && { web: true }), ...(draft.apps.length > 0 && { apps: draft.apps }), ...(draft.servers.length > 0 && { servers: draft.servers }),
   };
@@ -58,7 +60,7 @@ export function CounterpartWizard({ api, dual, area, dismiss, finish }: {
   const [step, setStep] = useState<Step>("role");
   const [draft, setDraft] = useState<Draft>({
     name: "", style: "", responsibilities: "", playbook: "", areaId: dual?.areas.find(({ id }) => id === area)?.id ?? null, access: "none", web: false, apps: [], servers: [],
-    color: "amber", avatar: { kind: "preset", id: avatarPresetForTemplate(undefined) },
+    color: "amber", avatar: mascotFor({ id }),
   });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -85,7 +87,7 @@ export function CounterpartWizard({ api, dual, area, dismiss, finish }: {
       // A bot that works with files starts able to read and save them, as in setup. The next step shows it and can turn it
       // off. Everything else starts off.
       access: template.id === "custom" || template.suggestedTools.includes("write_file") ? "write" : "none", web: false, apps: [], servers: [],
-      avatar: { kind: "preset", id: avatarPresetForTemplate(template.id) },
+      avatar: mascotFor({ id, templateId: template.id }),
       color: colorKey({ templateId: template.id }),
     }));
     setStep("identity");
