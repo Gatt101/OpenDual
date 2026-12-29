@@ -14,7 +14,7 @@ import { WEB_SEARCH } from "./web-search.ts";
  * Count them too if that is ever used against someone; every chat about code would then ask once.
  */
 const OWN = new Set([
-  "current_time", "read_notes", "write_note", "read_file", "list_files", "write_file", "git_changes", "run_shell", "check_job",
+  "current_time", "read_notes", "write_note", "read_file", "list_files", "write_file", "git_changes", "run_shell", "check_job", "undo_files",
   "remember", "forget", "recall", "schedule_routine", "list_routines", "remind_me", "prepare_meeting", "record_commitment",
   "draft_follow_up", "hand_off", "list_counterparts", PROPOSE_COUNTERPART, ...SELF_TOOLS, "find_app_actions",
   // The app router's own lists of what an app can do, not what is in the app.
@@ -23,7 +23,7 @@ const OWN = new Set([
 
 /** Looking things up counts as reading, though a request leaves the computer. The browser asks by itself before a button that commits to something. */
 const FREE = new Set([
-  "web_fetch", WEB_SEARCH, RESEARCH_MANY, "check_job",
+  "web_fetch", WEB_SEARCH, RESEARCH_MANY, "check_job", "undo_files",
   "browser_open", "browser_look", "browser_click", "browser_type", "browser_select", "browser_move", "browser_file",
 ]);
 

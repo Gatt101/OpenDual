@@ -252,7 +252,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       root: realpathSync(loaded.workspace),
       // A server's commands reach the project folder and nothing else, so a bot that works there may run them. On the
       // owner's own computer a command can do anything they can, so only their Dual has it.
-      tools: loaded.tools.filter(({ name }) => FILE_TOOLS.includes(name) || (options.serverWorkspace && ["run_shell", "check_job"].includes(name))),
+      tools: loaded.tools.filter(({ name }) => FILE_TOOLS.includes(name) || (options.serverWorkspace && ["run_shell", "check_job", "undo_files"].includes(name))),
     };
     const ready = (server: LoadedServer) => ({ ...server, tools: meetings.tools(server.tools).map(commitments) });
     const servers = loaded?.servers.map(ready) ?? [];

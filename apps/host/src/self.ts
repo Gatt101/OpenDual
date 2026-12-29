@@ -102,7 +102,7 @@ export function selfKnowledge(options: SelfOptions) {
     const shell = grantable?.workspace?.tools.find(({ name }) => name === "run_shell");
     if (!shell) return "Commands: this server runs none. The owner can turn them on by updating OpenDual on the server with Docker and its new compose.yaml.";
     const usable = (profile.id === DEFAULT_COUNTERPART_ID || profile.workspace?.root === grantable?.workspace?.root) && decide(settings.policy, shell.name, shell.actionClass) !== "deny";
-    return usable ? "Commands: you can run programs on this server, in a place of their own that holds the project folder and none of the owner's keys. Render, convert, build and test there yourself, and hand over the finished file."
+    return usable ? "Commands: you can run programs on this server, in a place of their own that holds the project folder and none of the owner's keys. Render, convert, build and test there yourself, and hand over the finished file. If a change goes wrong or the owner wants the old files back, use undo_files."
       + (grantable?.browser && computerOf(profile) !== "off" ? " To try out a site or app you make, start its server with run_shell in the background, then use your browser at http://localhost:PORT. The owner can see and use it there too, in your Computer tab. Stop the job when you are done with it." : "")
       : "Commands: you cannot run programs without file access. The owner can allow it in your Abilities tab.";
   }
