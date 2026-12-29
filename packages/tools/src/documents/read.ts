@@ -16,14 +16,16 @@ export const DOCUMENT_TYPES: Readonly<Record<string, DocumentKind>> = {
 };
 
 export const documentKind = (name: string): DocumentKind | undefined => DOCUMENT_KINDS.find((kind) => name.toLowerCase().endsWith(kind));
+export const attachmentDocumentKind = (name: string): DocumentKind | ".zip" | undefined =>
+  name.toLowerCase().endsWith(".zip") ? ".zip" : documentKind(name);
 
 /** Beside this file when run from source, and built next to the host in the desktop app, where there is no such address. */
 const workerFile = import.meta.url ? new URL("./worker.ts", import.meta.url) : join(__dirname, "document-worker.cjs");
 
-export function documentText(bytes: Uint8Array, kind: DocumentKind, signal?: AbortSignal): Promise<string> {
+export function documentText(bytes: Uint8Array, kind: DocumentKind | ".zip", signal?: AbortSignal): Promise<string> {
   if (bytes.length > MAX_DOCUMENT_BYTES) return Promise.reject(new Error(`The file is over ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB, which is too large to read.`));
   // What Office saves with a password, and its formats from before 2007, start the same way.
-  if (kind !== ".pdf" && bytes[0] === 0xd0 && bytes[1] === 0xcf) return Promise.reject(new Error("The file is locked with a password, or was saved in an old format. Save it again without a password."));
+  if (kind !== ".pdf" && kind !== ".zip" && bytes[0] === 0xd0 && bytes[1] === 0xcf) return Promise.reject(new Error("The file is locked with a password, or was saved in an old format. Save it again without a password."));
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const worker = new Worker(workerFile, { workerData: { bytes: new Uint8Array(bytes), kind }, resourceLimits: { maxOldGenerationSizeMb: 512 }, env: {}, execArgv: ["--disable-warning=ExperimentalWarning"] });

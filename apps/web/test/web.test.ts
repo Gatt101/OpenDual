@@ -7,10 +7,12 @@ import { say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { startHost, type OpenDualHost } from "@opendual/host";
 import { readToken } from "@opendual/host/config";
 import { hostClient } from "@opendual/host-client";
-import type { StreamEvent } from "@opendual/protocol";
+import { MAX_TEXT_ATTACHMENT_CHARS, type StreamEvent } from "@opendual/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { writeWord } from "../../../packages/tools/src/documents/write-word.ts";
+import { writeZip } from "../../../packages/tools/src/documents/zip.ts";
 import { channels, type FeedStatus } from "../../desktop/src/shared/bridge.ts";
+import { readFileAttachment, TEXT_ACCEPT } from "../../desktop/src/renderer/attachments.ts";
 import { onDesktop, signedIn, signIn, webApi } from "../../desktop/src/web/api.ts";
 import { KeyFile } from "../../host/src/key-file.ts";
 import { command } from "../src/command.ts";
@@ -374,6 +376,27 @@ it("runs the desktop app's own screens' calls from a browser: chat live, restart
   const bytes = new Uint8Array(writeWord("The refund rule")).buffer;
   expect(await api.readDocument("Private name.docx", bytes)).toContain("The refund rule");
   await expect(api.readDocument("run.exe", bytes)).rejects.toThrow("cannot be read");
+  expect(TEXT_ACCEPT.split(",")).toContain(".zip");
+  const skillZip = new File([new Uint8Array(writeZip({
+    "skill/example.ts": "export const speed = 2;",
+    "skill/logo.png": "\u0000binary",
+    "skill/SKILL.md": "# Motion",
+  }))], "motion.ZIP");
+  expect(await readFileAttachment(skillZip, api.readDocument)).toEqual({
+    attachment: {
+      kind: "text", name: "motion.ZIP", mediaType: "text/plain",
+      text: '--- File: "skill/SKILL.md" ---\n# Motion\n\n--- File: "skill/example.ts" ---\nexport const speed = 2;',
+    },
+    cut: false,
+  });
+  const largeZip = new File([new Uint8Array(writeZip({
+    "skill/SKILL.md": "x".repeat(MAX_TEXT_ATTACHMENT_CHARS),
+  }))], "large.zip");
+  expect(await readFileAttachment(largeZip, api.readDocument)).toMatchObject({
+    attachment: { text: expect.stringContaining("[cut: only part of the ZIP text fits a message.") },
+    cut: true,
+  });
+  await expect(readFileAttachment(new File(["broken"], "broken.zip"), api.readDocument)).rejects.toThrow("damaged");
   const connecting = api.connectApp("gmail");
   expect(open).toHaveBeenCalledTimes(1); // at the click, before anything is asked
   await expect(connecting).rejects.toThrow(); // no Composio key yet
