@@ -297,7 +297,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   }) : undefined;
   const web = [...search ? [search] : [], ...research ? [research] : []];
   const browsers = given.grantable && given.browser !== false && given.allowRealApps !== false ? new Browsers(join(given.dataDir, "browser"), {
-    ...given.browser, needed: (bot) => store.openApprovals().some(({ conversationId, tool }) => isBrowserTool({ name: tool }) && counterpartOf(conversationId) === bot),
+    ...given.browser, sites: given.commandsSocket, needed: (bot) => store.openApprovals().some(({ conversationId, tool }) => isBrowserTool({ name: tool }) && counterpartOf(conversationId) === bot),
   }) : undefined;
   const browser = browsers?.path === undefined ? undefined : browserTools(browsers, (runId) => {
     const run = runId && store.getRun(runId);
