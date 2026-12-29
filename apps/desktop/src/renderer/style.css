@@ -961,8 +961,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 
 /* Avatar picker: a preview and upload row above the built-in pack. */
 .avatar-dialog { width: min(620px, calc(100% - 48px)); height: auto; max-height: min(680px, var(--dialog-room)); }
-.avatar-picker-body { display: flex; flex-direction: column; gap: 20px; padding: 20px 24px; }
-.avatar-preview { display: flex; align-items: center; gap: 20px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.avatar-picker-body { scroll-padding-top: 136px; display: flex; flex-direction: column; gap: 20px; padding: 0 24px 20px; }
+/* Stays in view, so every choice below is seen on the bot at once. */
+.avatar-preview { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 20px; margin: 0 -24px; padding: 16px 28px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .avatar-preview-stage { display: flex; align-items: flex-end; gap: 10px; flex: none; }
 .avatar-size-strip { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-bottom: 2px; }
 .avatar-preview-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
@@ -975,6 +976,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .avatar-upload-zone small { color: var(--text-3); font-size: 12px; line-height: 1.35; }
 .avatar-picker-body input.avatar-file-input[type="file"] { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; border: 0; opacity: 0; clip-path: inset(50%); white-space: nowrap; pointer-events: none; }
 .avatar-problem { margin: 0; padding: 8px 12px; border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-surface); color: var(--warn); font-size: 12px; line-height: 1.4; }
+.settings .avatar-fieldset { margin: 0; padding: 0; border: 0; }
 .avatar-fieldset legend { margin-bottom: 12px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-3); }
 .avatar-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .avatar-option { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 4px 8px; border: 1px solid transparent; border-radius: 12px; background: transparent; cursor: pointer; color: var(--text-2); transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 140ms var(--ease-out); }
@@ -986,11 +988,22 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .avatar-option-art { position: relative; display: grid; place-items: center; width: 56px; height: 56px; }
 .avatar-option-art .avatar { transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }
 .avatar-option:hover .avatar { transform: translateY(-1px); }
-.avatar-option:has(input:checked) .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--live); }
+.avatar-option:has(input:checked) .avatar:not(.avatar-mascot) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--live); }
 .avatar-option-check { position: absolute; top: -4px; right: -4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 2px var(--surface); }
 .avatar-option-check svg { width: 11px; height: 11px; stroke-width: 2.6; }
+.avatar-grid-wide { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.avatar-colors { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.avatar-swatches { display: flex; gap: 10px; }
+.avatar-swatches label { position: relative; width: 28px; height: 28px; border-radius: 50%; background: var(--cp); cursor: pointer; box-shadow: inset 0 0 0 1px rgb(30 30 26 / .14); }
+.avatar-swatches label:has(input:checked) { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--live); }
+.avatar-swatches label:has(input:focus-visible), .avatar-moves label:has(input:focus-visible) { outline: 2px solid var(--live); outline-offset: 6px; }
+.avatar-moves { display: flex; flex-wrap: wrap; gap: 8px; }
+.avatar-moves label { position: relative; padding: 7px 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--field); font-size: 13px; cursor: pointer; }
+.avatar-moves label:has(input:checked) { border-color: var(--live); background: var(--raised); }
+.avatar-moves label:has(input:focus-visible) { outline-offset: 1px; }
+.avatar-swatches input, .avatar-moves input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
 .avatar-option-label { font-size: 12px; line-height: 14px; font-weight: 500; white-space: nowrap; }
-@media (max-width: 560px) { .avatar-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .avatar-preview { align-items: flex-start; flex-wrap: wrap; } }
+@media (max-width: 560px) { .avatar-grid, .avatar-grid-wide { grid-template-columns: repeat(4, minmax(0, 1fr)); } .avatar-preview { align-items: flex-start; flex-wrap: wrap; } }
 .wizard-preview { position: sticky; top: 0; display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .wizard-preview h3 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
 .wizard-sample { font-size: 13px; line-height: 1.55; color: var(--text-2); white-space: pre-line; padding-top: 12px; border-top: 1px solid var(--line); }
