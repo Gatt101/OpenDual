@@ -7,7 +7,7 @@ import {
   inboxSchema, alertChangeSchema, proactiveChangeSchema, proactiveOverviewSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, dualSchema, dualStateSchema, professionsSchema, setupDualSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelServicesSchema, serviceUsageSchema, teamPartsSchema, modelsRequestSchema, modelsSchema,
-  runsSchema, chatMessageSchema, settingsSchema, workspaceStatusSchema, DEFAULT_COUNTERPART_ID, type WorkspaceStatus,
+  runsSchema, chatMessageSchema, settingsSchema, workspaceStatusSchema, DEFAULT_COUNTERPART_ID, UNPACKED, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { ownerControls } from "@opendual/host/owner-controls";
 import type { Presence } from "@opendual/protocol/presence";
@@ -18,6 +18,7 @@ import { HostError, type HostClient } from "./index.ts";
 
 /** Checking an MCP server or an app can take a while; the host has its own, shorter limits. */
 const CONTROL_MS = 60_000;
+const FILE_MS = 5 * 60_000;
 /** Null from a server that is older than what is asked of it. */
 const newer = <T>(ask: Promise<T>) => ask.catch((error: unknown) => {
   if (error instanceof HostError && error.status === 404) return null;
@@ -29,6 +30,18 @@ const olderChats = (what: string) => (error: unknown): never => {
   throw error instanceof HostError && !error.code && (error.status === 404 || error.status === 400)
     ? new Error(`OpenDual on the server is older than this app, so it cannot ${what} chats yet. Update it there first.`) : error;
 };
+
+/** Unpacks an attached ZIP in the project folder and says so before its text, since bots get only text with a message. */
+export async function withUnpackedZip(client: HostClient, name: string, bytes: Buffer, text: string): Promise<string> {
+  try {
+    const { folder, files } = await client.request(`/v1/files?${new URLSearchParams({ path: name })}`, z.object({ folder: z.string(), files: z.int() }), bytes, "POST", FILE_MS);
+    return `${UNPACKED}${folder}, ${files} ${files === 1 ? "file" : "files"}. Work with them there: pictures, fonts and sound are not in the text below, which can also be cut. If it is a skill to use again, remember this folder.]\n\n${text}`;
+  } catch (error) {
+    // An older server, or none of it can be saved. The text alone still helps.
+    if (error instanceof HostError && (error.status === 404 || text.trim())) return text;
+    throw error;
+  }
+}
 
 /** Waits until the host answers as another run than `before`. */
 export async function hostRestarted(client: () => Promise<HostClient>, before: string): Promise<void> {

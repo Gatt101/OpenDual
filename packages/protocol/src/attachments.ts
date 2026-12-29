@@ -9,6 +9,9 @@ export const MAX_IMAGE_DATA_CHARS = 400_000;
 /** The sum of text characters and image payload characters in one message. */
 export const MAX_ATTACHMENTS_TOTAL_CHARS = 900_000;
 
+/** How the text of a ZIP starts when all of it was unpacked in the project folder. */
+export const UNPACKED = "[Unpacked in the project folder: ";
+
 export const attachmentImageMediaTypes = ["image/jpeg", "image/png", "image/webp"] as const;
 export type AttachmentImageMediaType = (typeof attachmentImageMediaTypes)[number];
 
