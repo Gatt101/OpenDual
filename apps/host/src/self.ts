@@ -88,10 +88,10 @@ export function selfKnowledge(options: SelfOptions) {
     if (!root) return "Project folder: not available.";
     const main = profile.id === DEFAULT_COUNTERPART_ID;
     if (!main && profile.workspace?.root !== root) return "Project folder: you have no file access. The owner can allow it in your Abilities tab.";
-    const writes = (main || profile.workspace?.access === "write") && decide(settings.policy, "write_file", "write") !== "deny";
+    const saves = decide(settings.policy, "write_file", "write") !== "deny";
     const name = root === options.ownFolder ? "none chosen, so files go in OpenDual's own folder" : `"${plain(basename(root) || "a whole drive")}"`;
     const lost = grantable.unavailable ? " The folder the owner chose cannot be opened right now." : "";
-    return `Project folder: ${name}, ${writes ? "read and write" : "read only"}.${lost}`;
+    return `Project folder: ${name}, ${saves ? "which you read and save in" : "which you read; the owner's rules block saving"}.${lost} To give the owner a file from it, link it in your reply by its path in the folder, with %20 for a space: [film.mp4](project:out/film.mp4). They get it with one click.`;
   }
 
   function browserLine(profile: CounterpartProfile): string {
