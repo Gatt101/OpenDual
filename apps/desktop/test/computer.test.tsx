@@ -31,7 +31,7 @@ it("offers the browser on a card that needs the owner there", () => {
 it("folds a card into one line once it is answered", () => {
   const approval = { id: "a", tool: "act_in_app", actionClass: "external", input: { account: "gmail", action: "GMAIL_SEND_EMAIL" }, status: "approved", expiresAt: 0 } as unknown as Approval;
   const html = renderToStaticMarkup(<ApprovalCard approval={approval} who="Dev" decide={async () => {}} />);
-  expect(html).toContain("Approved: send email in gmail");
+  expect(html).toContain("Approved: send email in Gmail");
   expect(html).toContain("<details>");
   expect(html).not.toContain("<button");
 });
@@ -39,6 +39,12 @@ it("folds a card into one line once it is answered", () => {
 it("offers to allow everything in the chat only where the host does, above the one-time answers", () => {
   const approval = { id: "a", tool: "act_in_app", actionClass: "external", input: { account: "gmail", action: "GMAIL_SEND_EMAIL" }, status: "pending", expiresAt: Date.now() + 60_000 } as unknown as Approval;
   const labels = (item: Approval) => [...renderToStaticMarkup(<ApprovalCard approval={item} who="Dev" decide={async () => {}} />).matchAll(/<button[^>]*>([^<]*)</g)].map(([, label]) => label);
-  expect(labels({ ...approval, forChat: true })).toEqual(["Allow all for this session", "No", "Allow only for this command"]);
-  expect(labels(approval)).toEqual(["No", "Allow only for this command"]);
+  expect(labels({ ...approval, forChat: true })).toEqual(["Allow all for this session", "Don&#x27;t allow", "Allow once"]);
+  expect(labels(approval)).toEqual(["Don&#x27;t allow", "Allow once"]);
+  const html = renderToStaticMarkup(<ApprovalCard who="Dev" decide={async () => {}} approval={{ ...approval, input: { account: "gmail [ca_nB4Me7fNLLYx]", action: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "sam@example.com" } } }} />);
+  // The account's id and the raw request are only in the part that starts closed.
+  const [shown, folded] = html.split("<details");
+  for (const text of ["Send email in Gmail", "Dev needs your OK", "<dt>To</dt><dd>sam@example.com</dd>"]) expect(shown).toContain(text);
+  expect(shown).not.toContain("ca_nB4Me7fNLLYx");
+  expect(folded).toContain("ca_nB4Me7fNLLYx");
 });

@@ -579,7 +579,7 @@ export function App({ api }: { api: DesktopApi }) {
                     notes={folded?.notes.length ? <MessageMarkdown text={folded.notes.join("\n\n")} openLink={openLink} /> : undefined} />}
                   {askedTeam(current.events, run.id) && <TeamCard api={api} runId={run.id} live={run.status !== "finished"} profiles={profiles} open={openChat} />}
                   {/* Kept in one place so a card keeps its note once answered; the styles put a waiting one last. */}
-                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
+                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name} apps={api.apps}
                     browse={async () => {
                       await api.browserAct(who, { type: "take" }).catch((error: unknown) => { throw new Error(errorMessage(error)); });
                       openPanel("computer");

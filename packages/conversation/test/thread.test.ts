@@ -1,6 +1,6 @@
 import { DEFAULT_COUNTERPART_ID, type Approval, type Run, type StreamEvent } from "@opendual/protocol";
 import { expect, it } from "vitest";
-import { automatedRequest, chatsFor, approvalRecord, emptyThread, foldReply, isSettled, mergeConversations, mergeThread, receiveEvent, recordApproval, wholeReply } from "../src/index.ts";
+import { automatedRequest, chatsFor, approvalAsk, approvalFields, approvalRecord, emptyThread, foldReply, isSettled, mergeConversations, mergeThread, receiveEvent, recordApproval, wholeReply } from "../src/index.ts";
 
 const running: Run = {
   id: "run", conversationId: "thread", lane: "normal", origin: { type: "message" }, createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
@@ -119,10 +119,25 @@ it("keeps the answer apart from the short notes on the way, but never folds away
 
 it("puts an answered approval in one line, without the account's internal id", () => {
   const draft: Approval = { ...approval, tool: "act_in_app", status: "approved", counterpart: { id: "c", name: "Video Generator" }, input: { account: "gmail [ca_nB4Me7fNLLYx]", action: "GMAIL_CREATE_EMAIL_DRAFT" } };
-  expect(approvalRecord(draft)).toBe("Approved: create email draft in gmail");
+  expect(approvalRecord(draft)).toBe("Approved: create email draft in Gmail");
+  expect(approvalAsk(draft)).toBe("Create email draft in Gmail");
+  expect(approvalRecord({ ...draft, tool: "write_file", input: { path: "my_file.md", content: "" } })).toBe("Approved: write my_file.md");
   expect(isSettled(draft)).toBe(true);
   expect(isSettled(approval)).toBe(false);
   expect(isSettled({ ...draft, tool: "propose_counterpart" })).toBe(false);
+});
+
+it("reads a request as labelled lines that leave out only what is empty", () => {
+  const fields = (tool: string, input: unknown) => approvalFields({ ...approval, tool, input });
+  expect(fields("act_in_app", { account: "gmail [ca_nB4Me7fNLLYx]", action: "GMAIL_SEND_EMAIL", arguments: {
+    recipient_email: "sam@example.com", cc: ["a@example.com", "b@example.com"], bcc: [], body: "Hi\u202e", is_html: false, attachment: { name: "a.mp4" }, thread_id: "",
+  } })).toEqual([
+    { label: "Account", text: "Account LLYx" }, { label: "To", text: "sam@example.com" }, { label: "Cc", text: "a@example.com, b@example.com" },
+    { label: "Message", text: "Hi\\u202e" }, { label: "Is html", text: "No" }, { label: "Attachment", text: '{\n  "name": "a.mp4"\n}' },
+  ]);
+  expect(fields("act_in_app", { account: "gmail (Work)", action: "GMAIL_SEND_EMAIL", arguments: "odd" })).toBeUndefined();
+  expect(fields("save", { account: "x [y]", text: "Hello" })).toEqual([{ label: "Account", text: "x [y]" }, { label: "Text", text: "Hello" }]);
+  expect(fields("write_file", { path: "a", content: "b" })).toBeUndefined();
 });
 
 it("shows what a bot wrote between its steps as one reply", () => {

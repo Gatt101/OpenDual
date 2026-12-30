@@ -50,13 +50,26 @@ export function usageText({ messages, inputTokens, outputTokens }: Usage): strin
 /** An app's name from its slug. One that is not in the catalog reads by rule: "some_app" is "Some App". */
 export const appName = (slug: string): string => catalogApps.get(slug)?.name ?? slug.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
-/** "send email in gmail (Work)" for an action a counterpart runs in a connected app. */
+/** The host adds an account's id only when the app has another account and this one has no name of its own. */
+const ACCOUNT_ID = / \[([^\]\s]+)\]$/;
+
+/** The app and account an approval acts on: the id is there only when nothing else tells two accounts apart. */
+export function approvalApp({ tool, input }: Pick<Approval, "tool" | "input">): { slug: string; name: string; accountId?: string } | undefined {
+  const account = (input as { account?: unknown } | null)?.account;
+  if ((tool !== "act_in_app" && tool !== "read_from_app") || typeof account !== "string") return undefined;
+  const slug = account.split(" ")[0]!;
+  const accountId = ACCOUNT_ID.exec(account)?.[1];
+  return { slug, name: visible(appName(slug)), ...(accountId && { accountId }) };
+}
+
+/** "send email in Gmail (Work)" for an action a counterpart runs in a connected app. */
 export function appAction(value: unknown): string {
   const input = value as { account?: unknown; action?: unknown } | null;
-  const account = typeof input?.account === "string" ? visible(input.account) : "a connected app";
+  const [slug = "", ...label] = typeof input?.account === "string" ? input.account.replace(ACCOUNT_ID, "").split(" ") : [];
+  const account = slug ? visible([appName(slug), ...label].join(" ")) : "a connected app";
   if (typeof input?.action !== "string") return `an action in ${account}`;
   // GMAIL_SEND_EMAIL in gmail reads as "send email".
-  const app = account.split(" ")[0]!.toUpperCase();
+  const app = slug.toUpperCase();
   const name = visible(input.action);
   return `${words(name.startsWith(`${app}_`) ? name.slice(app.length + 1) : name).toLowerCase()} in ${account}`;
 }
@@ -98,6 +111,12 @@ export function approvalTitle(approval: Approval, fallback = "OpenDual"): string
   return `${who} wants to use ${words(approval.tool).toLowerCase()}`;
 }
 
+/** The same without who asks, for a card that already says it: "Create email draft in Gmail". */
+export function approvalAsk(approval: Approval, fallback = "OpenDual"): string {
+  const ask = approvalTitle(approval, fallback).replace(`${approval.counterpart?.name ?? fallback} wants to `, "");
+  return ask.charAt(0).toUpperCase() + ask.slice(1);
+}
+
 /** Roles from before jobs had playbooks. The proposal itself is all they follow, as with a custom one. */
 const withoutPlaybook = ["custom", "personal", "senior-developer", "researcher"];
 
@@ -106,6 +125,28 @@ export function proposalFacts({ templateId, area }: Pick<CounterpartProposal, "t
   return [
     ...(withoutPlaybook.includes(templateId) ? [] : [{ label: "Follows", text: `OpenDual's ${templateId.replaceAll("-", " ")} instructions` }]),
     ...(area ? [{ label: "Area", text: area }] : []),
+  ];
+}
+
+const isFields = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const fieldNames: Record<string, string> = { recipient_email: "To", body: "Message", message_body: "Message" };
+const isEmpty = (value: unknown) => value === null || value === "" || (typeof value === "object" && !Object.keys(value).length);
+function fieldText(value: unknown): string {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (Array.isArray(value) && value.every((item) => typeof item !== "object")) return visible(value.join(", "));
+  return typeof value === "object" ? approvalInput(value) : visible(String(value));
+}
+
+/** What is asked as labelled lines, "To: sam@example.com", or undefined when the request reads better as its preview. Only empty values are left out. */
+export function approvalFields(approval: Approval): { label: string; text: string }[] | undefined {
+  if (approvalPreview(approval).kind !== "json" || !isFields(approval.input)) return undefined;
+  const app = approvalApp(approval);
+  const fields = app ? approval.input.arguments ?? {} : approval.input;
+  if (!isFields(fields)) return undefined;
+  return [
+    ...(app?.accountId ? [{ label: "Account", text: `Account ${visible(app.accountId.slice(-4))}` }] : []),
+    ...Object.entries(fields).filter(([, value]) => !isEmpty(value))
+      .map(([key, value]) => ({ label: Object.hasOwn(fieldNames, key) ? fieldNames[key]! : visible(words(key)), text: fieldText(value) })),
   ];
 }
 

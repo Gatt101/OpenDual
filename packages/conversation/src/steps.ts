@@ -1,7 +1,7 @@
 // What a bot did, in words: its steps in a chat and its action history, the same on the desktop and the phone.
 import { ASK_TEAM, PROPOSE_COUNTERPART, type Approval, type AuditEntry, type StreamEvent, type TeamPart } from "@opendual/protocol";
 import { CONNECT_APP, connectChoices, type Connectable } from "@opendual/protocol/connect";
-import { appAction, approvalTitle, siteOf } from "./counterpart.ts";
+import { appAction, approvalAsk, approvalTitle, siteOf } from "./counterpart.ts";
 import { words } from "./text.ts";
 
 function pathOf(input: unknown): string | undefined {
@@ -134,11 +134,10 @@ export function compactStepLabel(label: string): string {
     .trim();
 }
 
-/** An answered approval in one line: "Approved: create email draft in gmail". */
+/** An answered approval in one line: "Approved: create email draft in Gmail". */
 export function approvalRecord(approval: Approval, name?: string): string {
-  const title = approvalTitle(approval, name);
-  const asked = title.replace(`${approval.counterpart?.name ?? name ?? "OpenDual"} wants to `, "");
-  return `${words(approval.status)}: ${approval.tool === "act_in_app" || approval.tool === "read_from_app" ? compactStepLabel(asked) : asked}`;
+  const ask = approvalAsk(approval, name);
+  return `${words(approval.status)}: ${ask === approvalTitle(approval, name) ? ask : ask.charAt(0).toLowerCase() + ask.slice(1)}`;
 }
 
 /** Whether an approval is over and needs only a line. A bot that was created keeps its card, which says what it may use. */
