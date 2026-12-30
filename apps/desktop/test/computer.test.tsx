@@ -28,6 +28,14 @@ it("offers the browser on a card that needs the owner there", () => {
   expect(html).not.toContain("Allow all");
 });
 
+it("folds a card into one line once it is answered", () => {
+  const approval = { id: "a", tool: "act_in_app", actionClass: "external", input: { account: "gmail", action: "GMAIL_SEND_EMAIL" }, status: "approved", expiresAt: 0 } as unknown as Approval;
+  const html = renderToStaticMarkup(<ApprovalCard approval={approval} who="Dev" decide={async () => {}} />);
+  expect(html).toContain("Approved: send email in gmail");
+  expect(html).toContain("<details>");
+  expect(html).not.toContain("<button");
+});
+
 it("offers to allow everything in the chat only where the host does, above the one-time answers", () => {
   const approval = { id: "a", tool: "act_in_app", actionClass: "external", input: { account: "gmail", action: "GMAIL_SEND_EMAIL" }, status: "pending", expiresAt: Date.now() + 60_000 } as unknown as Approval;
   const labels = (item: Approval) => [...renderToStaticMarkup(<ApprovalCard approval={item} who="Dev" decide={async () => {}} />).matchAll(/<button[^>]*>([^<]*)</g)].map(([, label]) => label);

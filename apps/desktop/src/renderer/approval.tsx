@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ALLOW_ALL_NOTE, approvalPreview, approvalTitle, timeLeft, words } from "@opendual/conversation";
+import { ChevronDown, CircleAlert, ShieldCheck } from "lucide-react";
+import { ALLOW_ALL_NOTE, approvalPreview, approvalRecord, approvalTitle, isSettled, timeLeft, words } from "@opendual/conversation";
 import type { Approval, ApprovalDecision, CounterpartChoice, CounterpartProfile } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { ProposalBody, proposalOf } from "./proposal.tsx";
@@ -61,6 +62,26 @@ export function ApprovalCard({ approval, decide, allow, browse, who, creating }:
     }
   }
 
+  const said = <>
+    {note && <p className="settings-note" role="status">{note}</p>}
+    {error && <p className="inline-error" role="alert">{error}</p>}
+  </>;
+  const details = <pre dir="ltr" className={preview.kind === "diff" ? "approval-diff" : undefined}>
+    {preview.lines.map((line, index) => <span key={index} data-added={preview.kind === "diff" && index > 0 ? "" : undefined}>{line}{"\n"}</span>)}
+    {preview.more > 0 && <span className="approval-more">… {preview.more} more lines</span>}
+  </pre>;
+
+  if (isSettled(approval)) {
+    const Icon = approval.status === "approved" ? ShieldCheck : CircleAlert;
+    return <section className="approval-record" aria-label="Approval record">
+      <details>
+        <summary className="work-summary"><Icon aria-hidden="true" /><span>{approvalRecord(approval, who)}</span><ChevronDown aria-hidden="true" /></summary>
+        {details}
+      </details>
+      {said}
+    </section>;
+  }
+
   return (
     <section className={`approval ${pending ? "approval-pending" : ""}`} aria-label={pending ? "Approval requested" : "Approval record"}>
       <div className="approval-heading">
@@ -71,10 +92,7 @@ export function ApprovalCard({ approval, decide, allow, browse, who, creating }:
       </div>
       {approval.actionClass === "commitment" && <p className="settings-note">The commitment details are written by the assistant. Check that the arguments do what they describe.</p>}
       {proposal && creating ? <ProposalBody api={creating.api} proposal={proposal} pending={pending} choice={approval.choice} folder={creating.folder} others={creating.others}
-        saving={saving} expired={!seconds} answer={(decision, choice) => void answer(decision, choice)} open={() => creating.open(approval.id, proposal.firstTask)} /> : <><pre dir="ltr" className={preview.kind === "diff" ? "approval-diff" : undefined}>
-        {preview.lines.map((line, index) => <span key={index} data-added={preview.kind === "diff" && index > 0 ? "" : undefined}>{line}{"\n"}</span>)}
-        {preview.more > 0 && <span className="approval-more">… {preview.more} more lines</span>}
-      </pre>
+        saving={saving} expired={!seconds} answer={(decision, choice) => void answer(decision, choice)} open={() => creating.open(approval.id, proposal.firstTask)} /> : <>{details}
       {pending && approval.forChat && <div className="approval-all">
         <button type="button" className="button button-line" disabled={saving || !seconds} aria-describedby={`all-${approval.id}`} onClick={() => void answer("approve_chat")}>Allow all for this session</button>
         <p className="settings-note" id={`all-${approval.id}`}>{ALLOW_ALL_NOTE}</p>
@@ -90,8 +108,7 @@ export function ApprovalCard({ approval, decide, allow, browse, who, creating }:
           onClick={() => void always()}>Approve and always allow in {folder}</button>}
         <button type="button" className="button button-primary" disabled={saving || !seconds} onClick={() => void answer("approve")}>{signIn ? "Done" : "Allow only for this command"}</button>
       </div>}</>}
-      {note && <p className="settings-note" role="status">{note}</p>}
-      {error && <p className="inline-error" role="alert">{error}</p>}
+      {said}
     </section>
   );
 }

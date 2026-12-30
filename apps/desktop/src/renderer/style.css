@@ -394,6 +394,14 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 
 .approval { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .approval-pending { background: var(--warn-surface); border-color: var(--warn-line); }
+.reply-body > .approval-pending { order: 1; }
+.approval-record summary { width: fit-content; max-width: 100%; list-style: none; cursor: pointer; }
+.approval-record summary::-webkit-details-marker { display: none; }
+.approval-record summary span { min-width: 0; overflow-wrap: anywhere; }
+.approval-record summary svg { flex: none; }
+.approval-record details[open] summary > svg:last-child { transform: rotate(180deg); }
+.approval-record pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; margin: 4px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--code); font: 12px/1.55 var(--font-mono); color: var(--text-2); }
+.approval-record + .approval-record { margin-top: -8px; }
 .approval-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .approval .kind { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 12px; }
 .approval-pending .kind { color: var(--warn); }

@@ -1,6 +1,6 @@
 import { DEFAULT_COUNTERPART_ID, type Approval, type Run, type StreamEvent } from "@opendual/protocol";
 import { expect, it } from "vitest";
-import { automatedRequest, chatsFor, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, wholeReply } from "../src/index.ts";
+import { automatedRequest, chatsFor, approvalRecord, emptyThread, isSettled, mergeConversations, mergeThread, receiveEvent, recordApproval, wholeReply } from "../src/index.ts";
 
 const running: Run = {
   id: "run", conversationId: "thread", lane: "normal", origin: { type: "message" }, createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
@@ -104,6 +104,14 @@ it("drops what streamed of a reply that was held back", () => {
   expect(receiveEvent(draft, checked(false)).drafts[running.id]).toBe("Saved.");
   const again = receiveEvent(receiveEvent(draft, checked(true)), event(3, { type: "text.delta", delta: "It is not saved." }));
   expect(again.drafts[running.id]).toBe("It is not saved.");
+});
+
+it("puts an answered approval in one line, without the account's internal id", () => {
+  const draft: Approval = { ...approval, tool: "act_in_app", status: "approved", counterpart: { id: "c", name: "Video Generator" }, input: { account: "gmail [ca_nB4Me7fNLLYx]", action: "GMAIL_CREATE_EMAIL_DRAFT" } };
+  expect(approvalRecord(draft)).toBe("Approved: create email draft in gmail");
+  expect(isSettled(draft)).toBe(true);
+  expect(isSettled(approval)).toBe(false);
+  expect(isSettled({ ...draft, tool: "propose_counterpart" })).toBe(false);
 });
 
 it("shows what a bot wrote between its steps as one reply", () => {

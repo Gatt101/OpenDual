@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, wholeReply, words, workSteps, type Thread,
+  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalRecord, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, isSettled, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, wholeReply, words, workSteps, type Thread,
 } from "@opendual/conversation";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
@@ -579,6 +579,7 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
   const [now, setNow] = useState(Date.now);
   const [saving, setSaving] = useState(false);
   const [full, setFull] = useState(false);
+  const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState("");
   const preview = approvalPreview(approval);
   const title = approvalTitle(approval, name);
@@ -600,6 +601,21 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
     } finally {
       setSaving(false);
     }
+  }
+  if (isSettled(approval)) {
+    const record = approvalRecord(approval, name);
+    const Chevron = open ? ChevronUp : ChevronDown;
+    return (
+      <View>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={record} onPress={() => setOpen(!open)}
+          style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Text numberOfLines={open ? undefined : 1} style={{ color: tokens.text2, fontSize: 13, lineHeight: 19, fontFamily: fonts.sans, flexShrink: 1 }}>{record}</Text>
+          <Chevron size={15} color={tokens.text3} />
+        </Pressable>
+        {open && <Text style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: tokens.text, backgroundColor: tokens.code, borderRadius: 6, padding: 8 }}>{approvalInput(approval.input)}</Text>}
+        {problem ? <Text style={{ color: tokens.warn, fontSize: 14, fontFamily: fonts.sans, lineHeight: 20 }}>{problem}</Text> : null}
+      </View>
+    );
   }
   return (
     <View style={{ borderColor: pending ? tokens.accent : tokens.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6, backgroundColor: pending ? tokens.accentSurface : tokens.surface }}>

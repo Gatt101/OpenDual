@@ -575,6 +575,14 @@ export function App({ api }: { api: DesktopApi }) {
                 <Reply profile={me} name={name}>
                   {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} replay={() => setReplay(run.id)} />}
                   {askedTeam(current.events, run.id) && <TeamCard api={api} runId={run.id} live={run.status !== "finished"} profiles={profiles} open={openChat} />}
+                  {/* Kept in one place so a card keeps its note once answered; the styles put a waiting one last. */}
+                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
+                    browse={async () => {
+                      await api.browserAct(who, { type: "take" }).catch((error: unknown) => { throw new Error(errorMessage(error)); });
+                      openPanel("computer");
+                    }}
+                    creating={{ api, folder: workspace?.path ?? null, others: profiles, open: (id, firstTask) => void openProposed(id, firstTask) }}
+                    allow={othersIn || run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {answer && <div>
                     <MessageMarkdown text={answer.text} openLink={openLink} />
                     {run.status === "finished" && <MessageActions key={answer.id} api={api} message={answer}
@@ -585,13 +593,6 @@ export function App({ api }: { api: DesktopApi }) {
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
                   <ConnectCards api={api} choices={offeredConnections(current.events, run.id)} bot={me} busy={Boolean(active)} paused={settingsOpen !== false} saved={changed} openSettings={setSettingsOpen}
                     reload={() => void api.counterparts().then(setProfiles).catch(() => {})} />
-                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
-                    browse={async () => {
-                      await api.browserAct(who, { type: "take" }).catch((error: unknown) => { throw new Error(errorMessage(error)); });
-                      openPanel("computer");
-                    }}
-                    creating={{ api, folder: workspace?.path ?? null, others: profiles, open: (id, firstTask) => void openProposed(id, firstTask) }}
-                    allow={othersIn || run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
                   {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
                   {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")}
