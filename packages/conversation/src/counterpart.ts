@@ -169,10 +169,13 @@ export function approvalFields(approval: Approval, account?: string): { label: s
 
 const LINE_FIELDS = 4;
 const LINE_CHARS = 80;
+const LABEL_CHARS = 30;
+/** Who gets it, and from which account. The bot picks the order of fields, so these come first and are never the ones left out. */
+const GOES_TO = /^(?:to|cc|bcc|account)$|^(?:to|cc|bcc)[ _]|recipient|attendee|invitee|channel|chat[ _]?id|share|email/i;
 
 /**
  * What is asked, as short as it can be said: a question and the one line that matters. A command is always whole.
- * Anything left out of the line shows as "…" or "+2 more", and short values such as who gets it come before long texts.
+ * Anything left out of the line shows as "…" or "+2 more". Who gets it comes first, then short values, then long texts.
  */
 export function approvalShort(approval: Approval, fallback?: string, account?: string): { ask: string; line: string; command: boolean } {
   const command = commandOf(approval);
@@ -192,10 +195,11 @@ export function approvalShort(approval: Approval, fallback?: string, account?: s
   }
   const fields = approvalFields(approval, account) ?? [{ label: "", text: preview.lines.join(" ") }];
   if (fields.length === 1) return { ask, line: clip(oneLine(fields[0]!.text), 3 * LINE_CHARS), command: false };
-  const isLong = ({ text }: { text: string }) => text.length > LINE_CHARS;
-  const sorted = [...fields.filter((field) => !isLong(field)), ...fields.filter(isLong)];
-  const left = sorted.length - LINE_FIELDS;
-  return { ask, line: [...sorted.slice(0, LINE_FIELDS).map(({ label, text }) => `${label}: ${clip(oneLine(text), LINE_CHARS)}`), ...(left > 0 ? [`+${left} more`] : [])].join(" · "), command: false };
+  const rank = ({ label, text }: { label: string; text: string }) => GOES_TO.test(label) ? 0 : text.length > LINE_CHARS ? 2 : 1;
+  const sorted = [...fields].sort((left, right) => rank(left) - rank(right));
+  const most = Math.max(LINE_FIELDS, fields.filter((field) => !rank(field)).length);
+  const left = sorted.length - most;
+  return { ask, line: [...sorted.slice(0, most).map(({ label, text }) => `${clip(oneLine(label), LABEL_CHARS)}: ${clip(oneLine(text), LINE_CHARS)}`), ...(left > 0 ? [`+${left} more`] : [])].join(" · "), command: false };
 }
 
 type Edit = { find: string; replace: string };

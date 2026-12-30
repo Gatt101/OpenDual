@@ -153,7 +153,13 @@ it("asks in one short question and one line, whatever it wants to do", () => {
   expect(short("remind_me", { at: "2027-01-02", text: "Call" })).toEqual(["Set a reminder?", "At: 2027-01-02 · Text: Call"]);
   // A long text cannot push out who it goes to, and what is left out is counted.
   const mail = short("act_in_app", { account: "gmail", action: "GMAIL_SEND_EMAIL", arguments: { body: "b".repeat(500), recipient_email: "sam@example.com", subject: "Hi", cc: ["c@example.com"], bcc: ["d@example.com"], is_html: true } });
-  expect(mail).toEqual(["Send email in Gmail?", "To: sam@example.com · Subject: Hi · Cc: c@example.com · Bcc: d@example.com · +2 more"]);
+  expect(mail).toEqual(["Send email in Gmail?", "To: sam@example.com · Cc: c@example.com · Bcc: d@example.com · Subject: Hi · +2 more"]);
+  // Nor can fields a bot put before it, or a field name of its own making.
+  const last = short("act_in_app", { account: "slack", action: "SLACK_SEND_MESSAGE", arguments: { a: 1, b: 2, c: 3, d: 4, ["n".repeat(400)]: 5, channel: "#all-staff" } })[1]!;
+  expect(last).toMatch(/^Channel: #all-staff · /);
+  expect(last.length).toBeLessThan(200);
+  const many = Object.fromEntries(["to", "cc", "bcc", "email_1", "email_2", "recipient_email"].map((name) => [name, `${name}@example.com`]));
+  expect(short("act_in_app", { account: "gmail", action: "GMAIL_SEND_EMAIL", arguments: many })[1]).toContain("To: recipient_email@example.com");
   expect(approvalRecord({ ...approval, tool: "run_shell", status: "approved", input: { command: "npm test" } })).toBe("Approved: run npm test");
 });
 
