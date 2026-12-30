@@ -22,6 +22,8 @@ import { isPrivateAddress } from "../src/network.ts";
 
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   for (const step of cleanup.splice(0).reverse()) await step();
 });
 
@@ -31,14 +33,14 @@ async function directory(prefix: string) {
   return dir;
 }
 
-async function setup(script: Parameters<typeof scriptedProvider>[0] = [], hold: { until?: Promise<void> } = {}) {
+async function setup(script: Parameters<typeof scriptedProvider>[0] = [], hold: { until?: Promise<void> } = {}, ownTools = false) {
   let offset = 0;
   const clock = () => Date.now() + offset;
   const save = vi.fn(() => "Saved.");
   const hostDir = await directory("opendual-companion-host-");
   const host: OpenDualHost = await startHost({
     dataDir: hostDir, port: 0, provider: scriptedProvider(script),
-    tools: [defineTool({ name: "save", description: "Save a test value.", actionClass: "write", input: z.object({ text: z.string() }), run: save })],
+    ...(ownTools ? { browser: false } : { tools: [defineTool({ name: "save", description: "Save a test value.", actionClass: "write", input: z.object({ text: z.string() }), run: save })] }),
   });
   cleanup.push(() => host.close());
   const hostPort = Number(new URL(host.url).port);
@@ -340,8 +342,8 @@ describe("counterparts", () => {
   const value = <K extends keyof typeof companionResults>(op: K, { reply }: { reply?: CompanionResponse }) =>
     companionResults[op].parse(reply?.ok && reply.value) as z.infer<(typeof companionResults)[K]>;
 
-  async function withAtlas(script: Parameters<typeof scriptedProvider>[0] = []) {
-    const app = await setup(script);
+  async function withAtlas(script: Parameters<typeof scriptedProvider>[0] = [], ownTools = false) {
+    const app = await setup(script, {}, ownTools);
     const host = hostClient(app.hostPort, readToken(app.hostDir));
     const atlas = await host.request("/v1/counterparts", counterpartProfileSchema, {
       id: crypto.randomUUID(), templateId: "senior-developer", templateVersion: 1, name: "Atlas", color: "sky",
@@ -369,6 +371,35 @@ describe("counterparts", () => {
     expect(approvals).toEqual([]);
     expect(await host.request(`/v1/runs/${run.id}`, runSchema)).toMatchObject({ outcome: "done" });
     expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).toContain(atlas.id);
+  });
+
+  it("says how an app stands and where to sign in, for listed apps only and never whose account it is", async () => {
+    vi.stubEnv("COMPOSIO_API_KEY", "composio-secret-key");
+    let link = "https://connect.composio.dev/link/one";
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.hostname !== "backend.composio.dev") return real(input, init);
+      if (url.pathname.endsWith("/link")) return Response.json({ redirect_url: link });
+      if (url.pathname.endsWith("/auth_configs")) return Response.json({ items: [{ id: "ac_1", status: "ENABLED", toolkit: { slug: "gmail" } }] });
+      return url.pathname.endsWith("/connected_accounts") ? Response.json({ items: [
+        { id: "ca_mail", status: "ACTIVE", alias: "Work", toolkit: { slug: "gmail" }, state: { val: { displayName: "owner@example.com" } } },
+        { id: "ca_old", status: "EXPIRED", toolkit: { slug: "outlook" } },
+      ] }) : new Response("{}", { status: 404 });
+    });
+    const { app, atlas, device } = await withAtlas([], true);
+    const ask = async (slug: string, counterpartId: string) => (await device.request({ op: "appConnection", app: slug, counterpartId })).reply;
+    expect(await ask("gmail", DEFAULT_COUNTERPART_ID)).toMatchObject({ ok: true, value: { state: "connected", usable: true } });
+    const other = await ask("gmail", atlas.id);
+    expect(other).toMatchObject({ ok: true, value: { state: "connected", usable: false } });
+    expect(JSON.stringify(other)).not.toMatch(/ca_mail|Work|owner@/);
+    expect(await ask("outlook", DEFAULT_COUNTERPART_ID)).toMatchObject({ ok: true, value: { state: "expired", usable: false } });
+    expect(await ask("slack", DEFAULT_COUNTERPART_ID)).toMatchObject({ ok: true, value: { state: "none", usable: false } });
+    for (const slug of ["made_up", "../settings"]) expect((await device.request({ op: "connectApp", app: slug })).status).toBe(400);
+    expect((await device.request({ op: "connectApp", app: "gmail" })).reply).toMatchObject({ ok: true, value: { url: link } });
+    link = "http://plain.example/";
+    expect((await device.request({ op: "connectApp", app: "gmail" })).reply).toMatchObject({ ok: false });
+    expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("connect.composio.dev");
   });
 
   it("starts a chat for a counterpart, but not for an archived one", async () => {

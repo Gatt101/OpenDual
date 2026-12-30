@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { readEvalRuns } from "./eval-results.ts";
-import { accountToName, moveAppAccess, relabelGrants } from "./app-access.ts";
+import { accountToName, connectionFor, moveAppAccess, relabelGrants } from "./app-access.ts";
 import { abilitiesOf, counterpartIdentity, dualText, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
@@ -28,7 +28,7 @@ import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedServer, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
-import { nameConnection, runAppTool } from "@opendual/tools/apps";
+import { connectApp, nameConnection, runAppTool } from "@opendual/tools/apps";
 import { MAX_DOCUMENT_BYTES } from "@opendual/tools/documents";
 import { openProjectFile, unpackZip } from "@opendual/tools/project-files";
 import {
@@ -37,6 +37,7 @@ import {
   chatSearchQuerySchema, settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema, browserActionSchema, computerOf, MASCOT_HEADER,
   type Activity, type Conversation, type CounterpartProfile, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
+import { catalogSlugSchema } from "@opendual/protocol/connect";
 import { controlRequestSchema, type ControlMethod } from "@opendual/protocol/controls";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
@@ -965,6 +966,19 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       for (const { id: bot } of using) stopRuns(bot, false);
       if (moved.automations) void watches.check();
       return respond(response, 200, moved);
+    }
+    if (collection === "app-connections" && id && !action && (method === "GET" || method === "POST")) {
+      const app = validate(catalogSlugSchema, id);
+      const apps = options.grantable?.apps;
+      if (method === "POST") {
+        if (!apps) throw new RequestError(409, "Set up apps in Settings first.");
+        const page = await connectApp(apps.key, app).catch(() => { throw new RequestError(502, "Could not open the sign-in page. Try again."); });
+        return respond(response, 200, { url: page });
+      }
+      const profile = found(store.getCounterpart(validate(idSchema, url.searchParams.get("counterpartId") ?? DEFAULT_COUNTERPART_ID)));
+      if (!apps) return respond(response, 200, { state: "no-key", usable: false });
+      const connections = await apps.connections(true).catch(() => { throw new RequestError(502, "Could not check your apps. Try again."); });
+      return respond(response, 200, connectionFor(connections, app, profile));
     }
     if (collection === "app-names" && id === undefined && method === "POST") {
       const input = await readJson(request, nameAppAccountSchema);

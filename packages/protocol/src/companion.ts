@@ -1,10 +1,11 @@
 // What a paired phone may ask the companion, and what it gets back. These are the decrypted payloads; on the wire
 // every one travels sealed (see @opendual/secure-channel). The request union is the companion's whole allowlist:
-// settings, keys and tool configuration have no operation at all.
+// settings, keys and tool configuration have no operation at all. Connecting an app only opens the app's own sign-in.
 import { z } from "zod";
 import { areaSchema, dualSchema, phoneSetupSchema, professionsSchema } from "./dual.ts";
 import { withChatMessage } from "./attachments.ts";
 import { activitySchema, appGrantSchema, configuredModelSchema, counterpartAvatarSchema, counterpartProfileSchema, counterpartTemplateSchema, memoryChangeSchema, savedFactsSchema, teamPartsSchema, usageSchema } from "./counterparts.ts";
+import { appConnectionSchema, catalogSlugSchema, signInPageSchema } from "./connect.ts";
 import { auditSchema, serviceUsageSchema } from "./records.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, cursorSchema, idSchema,
@@ -75,6 +76,9 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   // Which of the bot's accounts it may read is still only chosen at the computer.
   z.strictObject({ ...sealed, op: z.literal("setProactive"), counterpartId: idSchema, ...proactiveChangeSchema.shape }),
   z.strictObject({ ...sealed, op: z.literal("declineProactive") }),
+  // An app a bot offered to connect. Letting any bot but the default Dual use it is still chosen at the computer.
+  z.strictObject({ ...sealed, op: z.literal("appConnection"), app: catalogSlugSchema, counterpartId: idSchema }),
+  z.strictObject({ ...sealed, op: z.literal("connectApp"), app: catalogSlugSchema }),
   z.strictObject({ ...sealed, op: z.literal("automations") }),
   // One made on a phone only drafts in its chat: letting it use files or act by itself is chosen at the computer.
   z.strictObject({
@@ -180,6 +184,8 @@ export const companionResults = {
   proactive: proactiveOverviewSchema,
   setProactive: z.object({}),
   declineProactive: z.object({}),
+  appConnection: appConnectionSchema,
+  connectApp: signInPageSchema,
   automations: phoneAutomationsSchema,
   createAutomation: z.object({}),
   changeAutomation: z.object({}),
