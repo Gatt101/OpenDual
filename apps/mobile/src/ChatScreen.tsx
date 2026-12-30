@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  ALLOW_ALL_NOTE, approvalFields, approvalInput, approvalPreview, approvalRecord, approvalShort, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, foldReply, groupSteps, isSettled, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, wholeReply, words, workSteps, type Thread,
+  ALLOW_ALL_NOTE, approvalFields, approvalInput, approvalPreview, approvalRecord, approvalShort, approvalTitle, askedTeam, automatedRequest, canContinue, CONTINUE_TEXT, emptyThread, endingText, foldReply, groupSteps, isSettled, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, wholeReply, words, workSteps, type Thread,
 } from "@opendual/conversation";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
@@ -15,6 +15,7 @@ import { attachmentRefusal, attachmentsChars, pickImageAttachment, pickTextAttac
 import { Avatar } from "./Avatar";
 import { ChatModel } from "./ChatModel";
 import { Banner, BottomSheet, Button, EmptyState } from "./components";
+import { ConnectCard } from "./ConnectCard";
 import { Markdown } from "./markdown";
 import { fonts, useTheme } from "./theme";
 import { WorkSteps } from "./WorkSteps";
@@ -289,7 +290,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
             scrolledTo.current = contentOffset.y;
           }}
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
-          renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} team={<TeamCard client={client} runId={run.id} live={run.status !== "finished"} onPart={onPart && ((part) => onPart(part, { draft, attachments }))} />}
+          renderItem={({ item: run }) => <Turn run={run} thread={thread} client={client} bot={counterpart} decide={decide} team={<TeamCard client={client} runId={run.id} live={run.status !== "finished"} onPart={onPart && ((part) => onPart(part, { draft, attachments }))} />}
             resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
         />
         <View style={{ paddingHorizontal: 12, paddingTop: 6, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
@@ -502,8 +503,8 @@ function TeamCard({ client, runId, live, onPart }: { client: CompanionClient; ru
 }
 
 /** One request and everything that came of it: the message, approvals, the answer or its live draft, the outcome. */
-function Turn({ run, thread, name, decide, team, resume, resuming }: {
-  run: Run; thread: Thread; name: string; decide: (approval: Approval, decision: ApprovalDecision) => Promise<void>;
+function Turn({ run, thread, client, bot, decide, team, resume, resuming }: {
+  run: Run; thread: Thread; client: CompanionClient; bot: PhoneCounterpart; decide: (approval: Approval, decision: ApprovalDecision) => Promise<void>;
   /** Who does what, shown when it gave parts to other bots. */
   team: ReactNode;
   /** Tells it to go on with unfinished work. */
@@ -539,7 +540,7 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
       <WorkSteps events={thread.events} runId={run.id} live={run.status === "running"} waiting={waiting} replying={Boolean(reply)}
         notes={folded?.notes.length ? <Markdown text={folded.notes.join("\n\n")} /> : undefined} />
       {askedTeam(thread.events, run.id) && team}
-      {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={name} decide={decide} />)}
+      {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={bot.name} decide={decide} />)}
       {reply ? (
         // The answer has the width of the screen to itself, as on the desktop. It can be copied once it is whole.
         <View style={{ gap: 2 }}>
@@ -547,18 +548,7 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
           {run.status === "finished" && <CopyButton text={reply} />}
         </View>
       ) : null}
-      {offers.length > 0 && (
-        <View style={{ borderColor: tokens.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6, backgroundColor: tokens.surface }}>
-          {offers.map((item) => {
-            const { name: title, about } = item.kind === "app" ? item.app : { name: item.server.title, about: item.server.about };
-            return <View key={connectionKey(item)}>
-              <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{title}</Text>
-              <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{about}</Text>
-            </View>;
-          })}
-          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>To connect {offers.length === 1 ? "it" : "them"}, open this chat in OpenDual on your computer.</Text>
-        </View>
-      )}
+      {offers.length > 0 && <ConnectCard client={client} bot={bot} offers={offers} />}
       {run.status === "queued" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>Queued</Text>}
       {run.status === "finished" && run.outcome !== "done" && (
         <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{endingText(run.outcome)}{run.error ? ` · ${run.error}` : ""}</Text>

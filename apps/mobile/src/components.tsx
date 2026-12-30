@@ -88,15 +88,15 @@ export function ListRow({ title, subtitle, right, onPress, accessibilityLabel }:
 
 type ButtonVariant = "primary" | "secondary" | "destructive";
 
-export function Button({ label, onPress, variant = "primary", disabled, loading, style }: {
-  label: string; onPress: () => void; variant?: ButtonVariant; disabled?: boolean; loading?: boolean; style?: StyleProp<ViewStyle>;
+export function Button({ label, accessibilityLabel = label, onPress, variant = "primary", disabled, loading, style }: {
+  label: string; accessibilityLabel?: string; onPress: () => void; variant?: ButtonVariant; disabled?: boolean; loading?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   const { tokens } = useTheme();
   const isDisabled = disabled || loading;
   const backgroundColor = variant === "primary" ? tokens.primary : variant === "destructive" ? tokens.warn : "transparent";
   const color = variant === "primary" ? tokens.onPrimary : variant === "destructive" ? tokens.onAccent : tokens.text;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!isDisabled, busy: !!loading }}
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: !!isDisabled, busy: !!loading }}
       disabled={isDisabled} onPress={onPress}
       style={({ pressed }) => [
         styles.button,
