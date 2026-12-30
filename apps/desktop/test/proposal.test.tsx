@@ -51,7 +51,7 @@ it("shows what was chosen once approved, and opens the new Dual", () => {
 });
 
 it("falls back to the plain card for a proposal it cannot read", () => {
-  expect(card({ ...approval, input: { name: "Odd" } })).toContain("<pre");
+  expect(card({ ...approval, input: { name: "Odd" } })).toContain("<dt>Name</dt><dd>Odd</dd>");
 });
 
 it("answers with only what was turned on", () => {

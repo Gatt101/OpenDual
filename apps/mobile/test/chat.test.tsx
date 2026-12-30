@@ -57,6 +57,8 @@ it("allows everything in a bot's part from one question, and is not asked there 
   const part = open.mock.calls[0]![0];
   const theirs = await mount(<ChatScreen client={client} conversation={{ id: part.conversationId, title: part.title }} counterpart={people.find(({ id }) => id === scout)!} onBack={vi.fn()} onUnpaired={async () => undefined} />);
   await theirs.press("Allow all for this session");
+  await theirs.sees("In this chat, everything then runs without asking");
+  await theirs.press("Yes, allow all");
   await theirs.sees("Saved both.");
   await phone.sees("All done.");
 });

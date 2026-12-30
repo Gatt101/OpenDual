@@ -1,6 +1,6 @@
 import { DEFAULT_COUNTERPART_ID, type Approval, type Run, type StreamEvent } from "@opendual/protocol";
 import { expect, it } from "vitest";
-import { automatedRequest, chatsFor, approvalAsk, approvalFields, approvalRecord, emptyThread, foldReply, isSettled, mergeConversations, mergeThread, receiveEvent, recordApproval, wholeReply } from "../src/index.ts";
+import { automatedRequest, chatsFor, approvalAsk, approvalFields, approvalRecord, approvalShort, emptyThread, foldReply, isSettled, mergeConversations, mergeThread, receiveEvent, recordApproval, wholeReply } from "../src/index.ts";
 
 const running: Run = {
   id: "run", conversationId: "thread", lane: "normal", origin: { type: "message" }, createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
@@ -138,6 +138,23 @@ it("reads a request as labelled lines that leave out only what is empty", () => 
   expect(fields("act_in_app", { account: "gmail (Work)", action: "GMAIL_SEND_EMAIL", arguments: "odd" })).toBeUndefined();
   expect(fields("save", { account: "x [y]", text: "Hello" })).toEqual([{ label: "Account", text: "x [y]" }, { label: "Text", text: "Hello" }]);
   expect(fields("write_file", { path: "a", content: "b" })).toBeUndefined();
+});
+
+it("asks in one short question and one line, whatever it wants to do", () => {
+  const short = (tool: string, input: unknown) => { const { ask, line } = approvalShort({ ...approval, tool, input }); return [ask, line]; };
+  expect(short("run_shell", { command: "npm install\nnpm test", internet: false })).toEqual(["Run this command?", "npm install\nnpm test"]);
+  expect(short("run_shell", { command: "npm i", internet: true, background: true })[0]).toBe("Run this command in the background with internet access?");
+  // A command is never cut: what is hidden could be what matters.
+  expect(short("run_shell", { command: "x".repeat(5_000) })[1]).toHaveLength(5_000);
+  expect(short("write_file", { path: "a.md", content: "one\ntwo" })).toEqual(["Write a.md?", "2 lines"]);
+  expect(short("write_file", { path: "a.md", edits: [{ find: "old", replace: "new\nline" }] })).toEqual(["Write a.md?", "2 lines in, 1 out"]);
+  expect(short("remember", { fact: "Prefers trains" })).toEqual(["Remember a fact?", "Prefers trains"]);
+  expect(short("github__create_issue", { title: "Bug" })).toEqual(["Create issue in GitHub?", "Bug"]);
+  expect(short("remind_me", { at: "2027-01-02", text: "Call" })).toEqual(["Set a reminder?", "At: 2027-01-02 · Text: Call"]);
+  // A long text cannot push out who it goes to, and what is left out is counted.
+  const mail = short("act_in_app", { account: "gmail", action: "GMAIL_SEND_EMAIL", arguments: { body: "b".repeat(500), recipient_email: "sam@example.com", subject: "Hi", cc: ["c@example.com"], bcc: ["d@example.com"], is_html: true } });
+  expect(mail).toEqual(["Send email in Gmail?", "To: sam@example.com · Subject: Hi · Cc: c@example.com · Bcc: d@example.com · +2 more"]);
+  expect(approvalRecord({ ...approval, tool: "run_shell", status: "approved", input: { command: "npm test" } })).toBe("Approved: run npm test");
 });
 
 it("shows what a bot wrote between its steps as one reply", () => {

@@ -36,15 +36,12 @@ it("folds a card into one line once it is answered", () => {
   expect(html).not.toContain("<button");
 });
 
-it("offers to allow everything in the chat only where the host does, above the one-time answers", () => {
+it("offers to allow everything in the chat only where the host does, in one short card", () => {
   const approval = { id: "a", tool: "act_in_app", actionClass: "external", input: { account: "gmail", action: "GMAIL_SEND_EMAIL" }, status: "pending", expiresAt: Date.now() + 60_000 } as unknown as Approval;
   const labels = (item: Approval) => [...renderToStaticMarkup(<ApprovalCard approval={item} who="Dev" decide={async () => {}} />).matchAll(/<button[^>]*>([^<]*)</g)].map(([, label]) => label);
-  expect(labels({ ...approval, forChat: true })).toEqual(["Allow all for this session", "Don&#x27;t allow", "Allow once"]);
-  expect(labels(approval)).toEqual(["Don&#x27;t allow", "Allow once"]);
+  expect(labels({ ...approval, forChat: true })).toEqual(["Deny", "Allow all for this session", "Allow once"]);
+  expect(labels(approval)).toEqual(["Deny", "Allow once"]);
   const html = renderToStaticMarkup(<ApprovalCard who="Dev" decide={async () => {}} approval={{ ...approval, input: { account: "gmail [ca_nB4Me7fNLLYx]", action: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "sam@example.com" } } }} />);
-  // The account's id and the raw request are only in the part that starts closed.
-  const [shown, folded] = html.split("<details");
-  for (const text of ["Send email in Gmail", "Dev needs your OK", "<dt>To</dt><dd>sam@example.com</dd>"]) expect(shown).toContain(text);
-  expect(shown).not.toContain("ca_nB4Me7fNLLYx");
-  expect(folded).toContain("ca_nB4Me7fNLLYx");
+  for (const text of ["Send email in Gmail?", "Account: Account LLYx · To: sam@example.com"]) expect(html).toContain(text);
+  expect(html).not.toContain("ca_nB4Me7fNLLYx");
 });

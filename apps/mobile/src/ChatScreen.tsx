@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  ALLOW_ALL_NOTE, approvalAsk, approvalFields, approvalInput, approvalPreview, approvalRecord, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, foldReply, groupSteps, isSettled, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, wholeReply, words, workSteps, type Thread,
+  ALLOW_ALL_NOTE, approvalFields, approvalInput, approvalPreview, approvalRecord, approvalShort, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, foldReply, groupSteps, isSettled, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, wholeReply, words, workSteps, type Thread,
 } from "@opendual/conversation";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
@@ -582,12 +582,24 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
   const [now, setNow] = useState(Date.now);
   const [saving, setSaving] = useState(false);
   const [full, setFull] = useState(false);
+  /** Allowing everything says what that means first. */
+  const [sure, setSure] = useState(false);
   const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState("");
   const preview = approvalPreview(approval);
   const title = approvalTitle(approval, name);
-  const ask = approvalAsk(approval, name);
+  const short = approvalShort(approval, name);
   const fields = approvalFields(approval);
+  const details = fields ? (
+    <View style={{ gap: 6 }}>
+      {fields.map(({ label, text }, index) => (
+        <View key={index}>
+          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{label}</Text>
+          <Text selectable style={{ color: tokens.text, fontSize: 14, lineHeight: 20, fontFamily: fonts.sans }}>{text}</Text>
+        </View>
+      ))}
+    </View>
+  ) : <Text selectable style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: tokens.text, backgroundColor: tokens.code, borderRadius: 6, padding: 8 }}>{preview.more > 0 ? approvalInput(approval.input) : preview.lines.join("\n")}</Text>;
   const proposal = approval.tool === PROPOSE_COUNTERPART ? counterpartProposalSchema.safeParse(approval.input).data : undefined;
   const suggested = proposal ? proposedAccess(proposal.access) : "";
   useEffect(() => {
@@ -617,20 +629,18 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
           <Text numberOfLines={open ? undefined : 1} style={{ color: tokens.text2, fontSize: 13, lineHeight: 19, fontFamily: fonts.sans, flexShrink: 1 }}>{record}</Text>
           <Chevron size={15} color={tokens.text3} />
         </Pressable>
-        {open && <Text style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: tokens.text, backgroundColor: tokens.code, borderRadius: 6, padding: 8 }}>{approvalInput(approval.input)}</Text>}
+        {open && details}
         {problem ? <Text style={{ color: tokens.warn, fontSize: 14, fontFamily: fonts.sans, lineHeight: 20 }}>{problem}</Text> : null}
       </View>
     );
   }
   return (
-    <View style={{ borderColor: pending ? tokens.lineStrong : tokens.line, borderWidth: 1, borderRadius: 12, padding: 14, gap: 8, backgroundColor: tokens.surface }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, flexShrink: 1 }}>{pending ? `${approval.counterpart?.name ?? name} needs your OK` : words(approval.status)}</Text>
-        {pending && <Text style={{ color: seconds < 60 ? tokens.warn : tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{seconds ? `Expires in ${timeLeft(seconds)}` : "Expiring"}</Text>}
+    <View style={{ borderColor: pending ? tokens.lineStrong : tokens.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6, backgroundColor: tokens.surface }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+        <Text style={{ color: tokens.text, fontSize: 15, lineHeight: 21, fontFamily: fonts.semiBold, flexShrink: 1 }}>{proposal ? title : short.ask}</Text>
+        {pending && <Text accessibilityLabel={`Time left to answer: ${timeLeft(seconds)}`} style={{ color: seconds < 60 ? tokens.warn : tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{seconds ? timeLeft(seconds) : "Expiring"}</Text>}
       </View>
-      <Text style={{ color: tokens.text, fontSize: 17, fontFamily: fonts.bold }}>{pending ? ask : title.replace(" wants to ", " asked to ")}</Text>
-      {approval.tool === "write_file" && approval.counterpart?.workspace && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>In {approval.counterpart.workspace}</Text>}
-      {approval.actionClass === "commitment" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>The commitment details are written by the assistant. Check that they match what it will do.</Text>}
+      {approval.actionClass === "commitment" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>The bot wrote this. Check that it is right.</Text>}
       {proposal ? (
         <View style={{ gap: 6 }}>
           <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{approval.choice?.name ?? proposal.name} · {approval.choice?.role ?? proposal.role}</Text>
@@ -651,39 +661,29 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
             </Text>
           )}
         </View>
-      ) : fields ? (
-        <>
-          {fields.length > 0 && <View style={{ borderColor: tokens.line, borderTopWidth: 1 }}>
-            {fields.map(({ label, text }, index) => (
-              <View key={index} style={{ borderColor: tokens.line, borderBottomWidth: 1, paddingVertical: 8, gap: 2 }}>
-                <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{label}</Text>
-                <Text selectable style={{ color: tokens.text, fontSize: 15, lineHeight: 22, fontFamily: fonts.sans }}>{text}</Text>
-              </View>
-            ))}
-          </View>}
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: full }} accessibilityLabel="Technical details" onPress={() => setFull(!full)} style={{ minHeight: 48, justifyContent: "center" }}>
-            <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{full ? "Hide technical details" : "Technical details"}</Text>
-          </Pressable>
-          {full && <Text style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: tokens.text, backgroundColor: tokens.code, borderRadius: 6, padding: 8 }}>{approvalInput(approval.input)}</Text>}
-        </>
       ) : (
         <>
-          <Text style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: tokens.text, backgroundColor: tokens.code, borderRadius: 6, padding: 8 }}>{full ? approvalInput(approval.input) : preview.lines.join("\n")}</Text>
-          {preview.more > 0 && <Pressable accessibilityRole="button" accessibilityLabel={full ? "Show less" : `Show ${preview.more} more lines`} onPress={() => setFull(!full)} style={{ minHeight: 48, justifyContent: "center" }}>
-            <Text style={{ color: tokens.accentInk, fontFamily: fonts.bold, textDecorationLine: "underline" }}>{full ? "Show less" : `Show ${preview.more} more lines`}</Text>
-          </Pressable>}
+          {short.line ? <Text selectable style={short.command
+            ? { fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: tokens.text, backgroundColor: tokens.code, borderRadius: 6, padding: 8 }
+            : { color: tokens.text2, fontSize: 14, lineHeight: 20, fontFamily: fonts.sans }}>{short.line}</Text> : null}
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: full }} accessibilityLabel="Details" onPress={() => setFull(!full)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>Details</Text>
+            {full ? <ChevronUp size={14} color={tokens.text3} /> : <ChevronDown size={14} color={tokens.text3} />}
+          </Pressable>
+          {full && details}
         </>
       )}
-      {pending && approval.forChat && (
-        <View style={{ gap: 6 }}>
-          <Button label="Allow all for this session" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("approve_chat")} />
-          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{ALLOW_ALL_NOTE}</Text>
-        </View>
-      )}
+      {pending && sure && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{ALLOW_ALL_NOTE}</Text>}
       {pending && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-          <Button label="Don't allow" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("reject")} />
-          <Button label={proposal ? "Approve" : approval.tool === "browser_sign_in" ? "Done" : "Allow once"} disabled={saving || !seconds} loading={saving} onPress={() => void answer("approve")} />
+          {sure ? <>
+            <Button label="Back" variant="secondary" disabled={saving} onPress={() => setSure(false)} />
+            <Button label="Yes, allow all" disabled={saving || !seconds} loading={saving} onPress={() => void answer("approve_chat")} />
+          </> : <>
+            <Button label="Deny" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("reject")} />
+            {approval.forChat && <Button label="Allow all for this session" variant="secondary" disabled={saving || !seconds} onPress={() => setSure(true)} />}
+            <Button label={proposal ? "Approve" : approval.tool === "browser_sign_in" ? "Done" : "Allow once"} disabled={saving || !seconds} loading={saving} onPress={() => void answer("approve")} />
+          </>}
         </View>
       )}
       {problem ? <Text style={{ color: tokens.warn, fontSize: 14, fontFamily: fonts.sans, lineHeight: 20 }}>{problem}</Text> : null}

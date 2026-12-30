@@ -87,6 +87,17 @@ export function siteOf(value: unknown): string {
 /** What "Allow all for this session" covers, on every approval card that offers it. */
 export const ALLOW_ALL_NOTE = "In this chat, everything then runs without asking, also sending, deleting and paying through an app. It ends after 24 hours, when you press Stop while the bot works, change the bot, or restart OpenDual. Sign-ins, browser purchases and promises still ask.";
 
+const asks: Record<string, string> = {
+  schedule_routine: "schedule a routine", remind_me: "set a reminder", prepare_meeting: "prepare for a meeting", record_commitment: "record a promise",
+  draft_follow_up: "draft a follow-up", write_note: "save a note", watch_page: "watch a page", undo_files: "put project files back",
+};
+const clip = (text: string, most: number) => text.length > most ? `${text.slice(0, most)}…` : text;
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+const commandOf = ({ tool, input }: Pick<Approval, "tool" | "input">): string | undefined => {
+  const command = (input as { command?: unknown } | null)?.command;
+  return tool === "run_shell" && typeof command === "string" ? visible(command) : undefined;
+};
+
 /** A sentence for what is asked: "Atlas wants to write REVIEW.md". */
 export function approvalTitle(approval: Approval, fallback = "OpenDual"): string {
   const who = approval.counterpart?.name ?? fallback;
@@ -108,6 +119,12 @@ export function approvalTitle(approval: Approval, fallback = "OpenDual"): string
     const proposed = approval.choice?.name ?? (approval.input as { name?: unknown } | null)?.name;
     return `${who} wants to create a new Dual${typeof proposed === "string" ? `, ${visible(proposed)}` : ""}`;
   }
+  const command = commandOf(approval);
+  if (command) return `${who} wants to run ${clip(oneLine(command), 80)}`;
+  if (Object.hasOwn(asks, approval.tool)) return `${who} wants to ${asks[approval.tool]}`;
+  // A connected server's tool is "server__tool".
+  const [, server, tool] = /^(.+?)__(.+)$/.exec(approval.tool) ?? [];
+  if (server && tool) return `${who} wants to ${words(tool).toLowerCase()} in ${appName(server)}`;
   return `${who} wants to use ${words(approval.tool).toLowerCase()}`;
 }
 
@@ -138,16 +155,47 @@ function fieldText(value: unknown): string {
 }
 
 /** What is asked as labelled lines, "To: sam@example.com", or undefined when the request reads better as its preview. Only empty values are left out. */
-export function approvalFields(approval: Approval): { label: string; text: string }[] | undefined {
+export function approvalFields(approval: Approval, account?: string): { label: string; text: string }[] | undefined {
   if (approvalPreview(approval).kind !== "json" || !isFields(approval.input)) return undefined;
   const app = approvalApp(approval);
   const fields = app ? approval.input.arguments ?? {} : approval.input;
   if (!isFields(fields)) return undefined;
   return [
-    ...(app?.accountId ? [{ label: "Account", text: `Account ${visible(app.accountId.slice(-4))}` }] : []),
+    ...(app?.accountId ? [{ label: "Account", text: account ?? `Account ${visible(app.accountId.slice(-4))}` }] : []),
     ...Object.entries(fields).filter(([, value]) => !isEmpty(value))
       .map(([key, value]) => ({ label: Object.hasOwn(fieldNames, key) ? fieldNames[key]! : visible(words(key)), text: fieldText(value) })),
   ];
+}
+
+const LINE_FIELDS = 4;
+const LINE_CHARS = 80;
+
+/**
+ * What is asked, as short as it can be said: a question and the one line that matters. A command is always whole.
+ * Anything left out of the line shows as "…" or "+2 more", and short values such as who gets it come before long texts.
+ */
+export function approvalShort(approval: Approval, fallback?: string, account?: string): { ask: string; line: string; command: boolean } {
+  const command = commandOf(approval);
+  if (command) {
+    const { internet, background } = approval.input as { internet?: unknown; background?: unknown };
+    return { ask: `Run this command${background === true ? " in the background" : ""}${internet === true ? " with internet access" : ""}?`, line: command, command: true };
+  }
+  const title = approvalAsk(approval, fallback);
+  const ask = title === approvalTitle(approval, fallback) ? title : `${title}?`;
+  const preview = approvalPreview(approval);
+  if (preview.kind === "text") return { ask, line: preview.lines.join("\n"), command: false };
+  if (preview.kind === "diff") {
+    const count = (sign: string) => preview.lines.slice(1).filter((line) => line.startsWith(`${sign} `)).length;
+    const [added, removed] = [count("+"), count("-")];
+    const lines = `${added}${preview.more ? "+" : ""} ${added === 1 && !preview.more ? "line" : "lines"}`;
+    return { ask, line: [removed ? `${lines} in, ${removed}${preview.more ? "+" : ""} out` : lines, approval.counterpart?.workspace && `in ${visible(approval.counterpart.workspace)}`].filter(Boolean).join(" · "), command: false };
+  }
+  const fields = approvalFields(approval, account) ?? [{ label: "", text: preview.lines.join(" ") }];
+  if (fields.length === 1) return { ask, line: clip(oneLine(fields[0]!.text), 3 * LINE_CHARS), command: false };
+  const isLong = ({ text }: { text: string }) => text.length > LINE_CHARS;
+  const sorted = [...fields.filter((field) => !isLong(field)), ...fields.filter(isLong)];
+  const left = sorted.length - LINE_FIELDS;
+  return { ask, line: [...sorted.slice(0, LINE_FIELDS).map(({ label, text }) => `${label}: ${clip(oneLine(text), LINE_CHARS)}`), ...(left > 0 ? [`+${left} more`] : [])].join(" · "), command: false };
 }
 
 type Edit = { find: string; replace: string };
