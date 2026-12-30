@@ -2,7 +2,7 @@
 import { groupSteps, stepsSummary, workSteps } from "@opendual/conversation";
 import type { StreamEvent } from "@opendual/protocol";
 import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleDashed, ShieldQuestion } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Animated, Easing, Pressable, Text, View } from "react-native";
 import { fonts, useTheme } from "./theme";
 
@@ -37,12 +37,14 @@ export function Shimmer({ text }: { text: string }) {
 
 const icons = { running: CircleDashed, done: CircleCheck, failed: CircleAlert, asking: ShieldQuestion, declined: CircleAlert };
 
-export function WorkSteps({ events, runId, live, waiting, replying }: {
+export function WorkSteps({ events, runId, live, waiting, replying, notes }: {
   events: readonly StreamEvent[]; runId: string; live: boolean;
   /** It asked the owner something and stands still until the answer. */
   waiting: boolean;
   /** Its answer is already being written on screen. */
   replying: boolean;
+  /** What it wrote between its steps, once the reply shows only the answer. */
+  notes?: ReactNode;
 }) {
   const { tokens } = useTheme();
   const [open, setOpen] = useState(false);
@@ -63,6 +65,7 @@ export function WorkSteps({ events, runId, live, waiting, replying }: {
       {/* Folded, it still says what is happening right now. */}
       {live && !open && current ? <Text numberOfLines={1} style={[small, { paddingBottom: 4 }]}>{current.label}</Text> : null}
       {open && <View style={{ gap: 10, paddingBottom: 8, paddingLeft: 2 }}>
+        {notes}
         {groupSteps(steps).map((step) => {
           const Icon = icons[step.state];
           return <View key={step.id} style={{ flexDirection: "row", gap: 8 }}>

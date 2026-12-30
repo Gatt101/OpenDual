@@ -218,7 +218,7 @@ export function selfKnowledge(options: SelfOptions) {
     return lines.join("\n");
   }
 
-  /** Says what the owner now sees. The card itself is drawn by the desktop, from the same words. */
+  /** Says what the owner now sees. The card itself is drawn by the desktop or the phone, from the same words. */
   function offer(input: unknown): string {
     const { found, unknown } = connectChoices(input);
     const lines: string[] = [];
@@ -227,7 +227,7 @@ export function selfKnowledge(options: SelfOptions) {
       lines.push(`A card with a button is now under your reply for: ${found.map((item) => item.kind === "app" ? item.app.name : `${item.server.title} (MCP server)`).join(", ")}. `
         + "It signs the owner in, asks for a key or token itself if one is needed, and lets them turn it on for you. If it is already connected, the card says so, and its Manage button opens Settings → Apps, for a second account or one that stopped working. "
         + "Tell them in one short sentence to use the button below. Don't say that you added or connected anything, don't list steps, and never ask for a password, key or token in the chat. "
-        + "The card shows in OpenDual on their computer, not in the phone app. Check with opendual_status before you say it is connected.");
+        + "The card shows on their computer and in the phone app. On the phone it signs in to apps; MCP servers, the one-time setup for apps and turning an app on for you stay on the computer, and the card says so. Check with opendual_status before you say it is connected.");
     }
     for (const { name, near } of unknown) {
       lines.push(near.length ? `No card for "${plain(name)}": it could be ${near.join(", ")}. Call this again with the exact name, or ask the owner which one.`

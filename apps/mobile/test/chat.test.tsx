@@ -1,13 +1,15 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { counterpartProfileSchema, settingsSchema, workspaceStatusSchema } from "@opendual/protocol";
+import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, settingsSchema, workspaceStatusSchema } from "@opendual/protocol";
 import { call, say } from "@opendual/core/providers/scripted";
-import { expect, it, vi } from "vitest";
-import { computer, mount } from "./screens.tsx";
+import { afterEach, expect, it, vi } from "vitest";
+import { computer, mount, opened } from "./screens.tsx";
 import { ChatModel } from "../src/ChatModel";
 import { ChatScreen } from "../src/ChatScreen";
 import { UsageScreen } from "../src/UsageScreen";
 import { NotesScreen } from "../src/NotesScreen";
+
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 it("sends a message, then shows the answer and its steps in plain words", async () => {
   const { client } = await computer([call({ name: "remember", input: { fact: "Prefers trains" } }), say("I will remember that.")]);
@@ -57,6 +59,8 @@ it("allows everything in a bot's part from one question, and is not asked there 
   const part = open.mock.calls[0]![0];
   const theirs = await mount(<ChatScreen client={client} conversation={{ id: part.conversationId, title: part.title }} counterpart={people.find(({ id }) => id === scout)!} onBack={vi.fn()} onUnpaired={async () => undefined} />);
   await theirs.press("Allow all for this session");
+  await theirs.sees("In this chat, everything then runs without asking");
+  await theirs.press("Yes, allow all");
   await theirs.sees("Saved both.");
   await phone.sees("All done.");
 });
@@ -148,4 +152,53 @@ it("folds many finished parts into one line, which opens to all of them", async 
   expect(phone.text()).not.toContain("Report your news");
   await phone.press("4 bots on this. 4 done");
   await phone.sees(/Scout[\s\S]*Report your news[\s\S]*Porter/);
+});
+
+it("connects an app a bot offered, from the phone", async () => {
+  vi.stubEnv("COMPOSIO_API_KEY", "composio-secret-key");
+  let items: object[] = [];
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "backend.composio.dev") return real(input, init);
+    if (url.pathname.endsWith("/link")) return Response.json({ redirect_url: "https://connect.composio.dev/link/one" });
+    if (url.pathname.endsWith("/auth_configs")) return Response.json({ items: [{ id: "ac_1", status: "ENABLED", toolkit: { slug: "outlook" } }] });
+    return url.pathname.endsWith("/connected_accounts") ? Response.json({ items }) : new Response("{}", { status: 404 });
+  });
+  const offer = [call({ name: "connect_app", input: { apps: ["Outlook"], servers: ["GitHub"] } }), say("Use the button below.")];
+  const { client } = await computer([...offer, ...offer], {});
+  const id = crypto.randomUUID();
+  await client.call({ op: "createBot", counterpartId: id, templateId: "custom", name: "Trips", responsibilities: ["Plan trips"] });
+  const people = (await client.counterparts())!.counterparts;
+  const open = async (bot: (typeof people)[number]) => {
+    const conversation = await client.call({ op: "createConversation", title: "Mail", counterpartId: bot.id });
+    const phone = await mount(<ChatScreen client={client} conversation={conversation} counterpart={bot} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+    await phone.sees("Live");
+    await phone.type(`Message ${bot.name}`, "Connect Outlook");
+    await phone.press("Send message");
+    return phone;
+  };
+  const dual = await open(people.find((bot) => bot.id === DEFAULT_COUNTERPART_ID)!);
+  await dual.press("Connect: Outlook");
+  await dual.sees("Finish signing in in your browser");
+  expect(opened).toEqual(["https://connect.composio.dev/link/one"]);
+  expect(dual.text()).toMatch(/GitHub[\s\S]*open this chat in OpenDual on your computer/); // a server's token is only ever typed there
+  items = [{ id: "ca_out", status: "ACTIVE", toolkit: { slug: "outlook" } }];
+  await dual.comeBack();
+  await dual.sees("Connected");
+  // Another bot may use it only once the owner says so at the computer.
+  const trips = await open(people.find((bot) => bot.id === id)!);
+  await trips.sees("To let Trips use it, open this chat in OpenDual on your computer.");
+});
+
+it("says where to set up apps when there is no key yet", async () => {
+  vi.stubEnv("COMPOSIO_API_KEY", "");
+  const { client } = await computer([call({ name: "connect_app", input: { apps: ["Outlook"] } }), say("Use the button below.")], {});
+  const dual = (await client.counterparts())!.counterparts.find((bot) => bot.id === DEFAULT_COUNTERPART_ID)!;
+  const conversation = await client.call({ op: "createConversation", title: "Mail" });
+  const phone = await mount(<ChatScreen client={client} conversation={conversation} counterpart={dual} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+  await phone.sees("Live");
+  await phone.type(`Message ${dual.name}`, "Connect Outlook");
+  await phone.press("Send message");
+  await phone.sees("On your computer, open Settings → Apps.");
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
-import { Archive, Maximize2, Minimize2, Pencil, Plug, RotateCcw, X } from "lucide-react";
+import { Activity, Archive, Blocks, Brain, Maximize2, Minimize2, Monitor, Pencil, Plug, RotateCcw, UserRound, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type Dual, type SavedFact, type Settings, type UpdateCounterpart, type Usage } from "@opendual/protocol";
 import type { Thread } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
@@ -14,6 +14,10 @@ import { Avatar, type AvatarState } from "./identity.tsx";
 import { Timeline } from "./timeline.tsx";
 
 export type Tab = "profile" | "abilities" | "computer" | "activity" | "memory";
+const tabs = [
+  { id: "profile", name: "Profile", icon: UserRound }, { id: "abilities", name: "Abilities", icon: Blocks }, { id: "computer", name: "Computer", icon: Monitor },
+  { id: "activity", name: "Activity", icon: Activity }, { id: "memory", name: "Memory", icon: Brain },
+] as const;
 
 /** The model a chat runs on: its own, else the counterpart's, else the owner's default. */
 export function modelOf(profile: CounterpartProfile | undefined, settings: Settings | undefined, chat?: Conversation): string {
@@ -101,8 +105,8 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
     <aside id="profile-panel" className="profile-panel" aria-label={`${profile?.name ?? "Counterpart"} profile`} style={{ "--cp": colorOf(profile) } as CSSProperties}>
       <header className="panel-tabs">
         <div role="tablist" aria-label="Panel">
-          {(["profile", "abilities", "computer", "activity", "memory"] as const).map((name) => (
-            <button type="button" role="tab" key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{name[0]!.toUpperCase() + name.slice(1)}</button>
+          {tabs.map(({ id: item, name, icon: Icon }) => (
+            <button type="button" role="tab" key={item} aria-label={name} title={name} aria-selected={tab === item} onClick={() => setTab(item)}><Icon aria-hidden="true" /></button>
           ))}
         </div>
         <button type="button" className="icon-button" aria-label={full ? "Shrink panel" : "Expand panel"} title={full ? "Shrink panel" : "Expand panel"} aria-pressed={full} onClick={() => setFull(!full)}>

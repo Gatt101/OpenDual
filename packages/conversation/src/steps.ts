@@ -1,7 +1,7 @@
 // What a bot did, in words: its steps in a chat and its action history, the same on the desktop and the phone.
-import { ASK_TEAM, type AuditEntry, type StreamEvent, type TeamPart } from "@opendual/protocol";
+import { ASK_TEAM, PROPOSE_COUNTERPART, type Approval, type AuditEntry, type StreamEvent, type TeamPart } from "@opendual/protocol";
 import { CONNECT_APP, connectChoices, type Connectable } from "@opendual/protocol/connect";
-import { appAction, approvalTitle, siteOf } from "./counterpart.ts";
+import { appAction, approvalAsk, approvalTitle, siteOf } from "./counterpart.ts";
 import { words } from "./text.ts";
 
 function pathOf(input: unknown): string | undefined {
@@ -133,6 +133,15 @@ export function compactStepLabel(label: string): string {
     .replace(/\s+\([a-z0-9]+_[a-z0-9-]+\)/gi, "")
     .trim();
 }
+
+/** An answered approval in one line: "Approved: create email draft in Gmail". */
+export function approvalRecord(approval: Approval, name?: string): string {
+  const ask = approvalAsk(approval, name);
+  return `${words(approval.status)}: ${ask === approvalTitle(approval, name) ? ask : ask.charAt(0).toLowerCase() + ask.slice(1)}`;
+}
+
+/** Whether an approval is over and needs only a line. A bot that was created keeps its card, which says what it may use. */
+export const isSettled = ({ status, tool }: Approval): boolean => status !== "pending" && !(tool === PROPOSE_COUNTERPART && status === "approved");
 
 /** Group identical repeated steps: "Searched Gmail, 3 times". */
 export function groupSteps(steps: readonly Step[]): GroupedStep[] {

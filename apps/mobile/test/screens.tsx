@@ -20,6 +20,7 @@ import { afterEach, vi } from "vitest";
 /** Any icon or shape by any name, drawn as nothing. */
 const drawings = vi.hoisted(() => () => new Proxy({}, { has: () => true, get: (_, name) => name === "then" ? undefined : () => null }));
 const backs = vi.hoisted((): Array<() => boolean> => []);
+const opened = vi.hoisted((): string[] => []);
 const returns = vi.hoisted(() => new Set<(state: string) => void>());
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
@@ -35,7 +36,7 @@ vi.mock("react-native", async () => {
     FlatList, Modal: ({ visible, children }: { visible?: boolean; children?: ReactNode }) => visible ? createElement("Modal", null, children) : null,
     StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 }, Platform: { OS: "android" }, useColorScheme: () => "light",
     AppState: { currentState: "active", addEventListener: (_: string, changed: (state: string) => void) => { returns.add(changed); return { remove: () => void returns.delete(changed) }; } },
-    Linking: { getInitialURL: async () => null, addEventListener: () => ({ remove: () => undefined }) },
+    Linking: { openURL: async (url: string) => { opened.push(url); }, getInitialURL: async () => null, addEventListener: () => ({ remove: () => undefined }) },
     BackHandler: { addEventListener: (_: string, back: () => boolean) => { backs.push(back); return { remove: () => void backs.splice(backs.indexOf(back), 1) }; } },
   };
 });
@@ -46,6 +47,9 @@ vi.mock("expo-secure-store", () => ({ getItemAsync: async () => null, setItemAsy
 vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => webcrypto.randomUUID() }));
 vi.mock("../src/attachments", () => ({ attachmentRefusal: () => undefined, attachmentsChars: () => 0 }));
+
+/** The pages the phone opened in its browser. */
+export { opened };
 
 const cleanup: Array<() => Promise<unknown> | void> = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });

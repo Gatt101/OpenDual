@@ -99,10 +99,10 @@ it("shows each account as granted, connected, gone or still to connect", () => {
 });
 
 it("says which app and account an action uses, and which site a page is on", () => {
-  expect(approvalTitle(approval("act_in_app", { account: "gmail (Work)", action: "GMAIL_SEND_EMAIL" }))).toBe("Atlas wants to send email in gmail (Work)");
+  expect(approvalTitle(approval("act_in_app", { account: "gmail (Work)", action: "GMAIL_SEND_EMAIL" }))).toBe("Atlas wants to send email in Gmail (Work)");
   expect(approvalTitle(approval("web_fetch", { url: "https://example.com/a?b=c" }))).toBe("Atlas wants to open a page on example.com");
   const steps = workSteps([harness(1, { type: "tool.call", callId: "a", tool: "read_from_app", step: 1, input: { account: "gmail (Work)", action: "GMAIL_FETCH_EMAILS" } })], "r1");
-  expect(steps[0]?.label).toBe("Used an app: fetch emails in gmail (Work)");
+  expect(steps[0]?.label).toBe("Used an app: fetch emails in Gmail (Work)");
 });
 
 it("sums up usage and names the chat's own model first", () => {

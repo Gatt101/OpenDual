@@ -12,6 +12,14 @@ export const connectInputSchema = z.strictObject({
   servers: names.describe("MCP servers by name. Only when the owner asks for an MCP server, or no app does the job"),
 });
 
+/** Only an app in OpenDual's own list can be connected from a chat. */
+export const catalogSlugSchema = z.string().refine((slug) => catalogApps.has(slug));
+/** How an app stands for one bot. `usable`: the bot may use an account of it that works. Never which account. */
+export const appConnectionSchema = z.object({ state: z.enum(["no-key", "none", "expired", "connected"]), usable: z.boolean() });
+export type AppConnectionState = z.infer<typeof appConnectionSchema>;
+/** The app's own sign-in page. */
+export const signInPageSchema = z.object({ url: z.url({ protocol: /^https$/ }) });
+
 export type Connectable = { kind: "app"; app: CatalogApp } | { kind: "server"; server: McpPreset };
 
 const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");

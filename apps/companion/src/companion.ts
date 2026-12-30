@@ -14,6 +14,7 @@ import {
   routineSchema, runsSchema, savedFactsSchema, serviceOf, serviceUsageSchema, settingsSchema, teamPartsSchema, streamEventSchema, usageSchema, type ConfiguredModel, type CounterpartProfile, type ModelService, type Usage,
   proactiveOverviewSchema,
 } from "@opendual/protocol";
+import { appConnectionSchema, signInPageSchema } from "@opendual/protocol/connect";
 import { type Presence } from "@opendual/protocol/presence";
 import { companionCounterpartsSchema, companionRequestSchema, companionResults, phoneAutomationsSchema, phoneBotSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest, type PhoneModel } from "@opendual/protocol/companion";
 import {
@@ -66,11 +67,11 @@ const MAX_REQUEST_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 8;
 
 /** Read every few seconds while the app is open. Logging each would bury what the phone actually did. */
-const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "inbox", "automations", "team"]);
+const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "inbox", "automations", "team", "appConnection"]);
 
 /** What the log says a request was about: ids, switches and the names of what it changed. Never anything the owner wrote. */
 function about(request: CompanionRequest): Record<string, unknown> {
-  const logged = ["counterpartId", "conversationId", "runId", "automationId", "approvalId", "alertId", "level", "decision", "factId", "action", "modelId", "enabled", "paused", "status"];
+  const logged = ["counterpartId", "conversationId", "runId", "automationId", "approvalId", "alertId", "level", "decision", "factId", "action", "modelId", "enabled", "paused", "status", "app"];
   const fields = Object.entries(request);
   return {
     ...Object.fromEntries(fields.filter(([name]) => logged.includes(name))),
@@ -305,6 +306,8 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
       case "declineProactive":
         await client.request("/v1/proactive", proactiveOverviewSchema, undefined, "DELETE");
         return {};
+      case "appConnection": return client.request(`/v1/app-connections/${request.app}?counterpartId=${request.counterpartId}`, appConnectionSchema);
+      case "connectApp": return client.request(`/v1/app-connections/${request.app}`, signInPageSchema, {});
       case "automations": {
         const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);
         return phoneAutomationsSchema.parse({ items, apps });

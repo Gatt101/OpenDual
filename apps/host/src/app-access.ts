@@ -1,4 +1,5 @@
-import { sameLogin, type MoveAppAccess, type MovedAppAccess, type NameAppAccount } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, sameLogin, type CounterpartProfile, type MoveAppAccess, type MovedAppAccess, type NameAppAccount } from "@opendual/protocol";
+import type { AppConnectionState } from "@opendual/protocol/connect";
 import type { AppConnection } from "@opendual/tools/apps";
 import { RequestError } from "./request-error.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
@@ -40,6 +41,16 @@ export function moveAppAccess(store: SqliteStore, connections: readonly AppConne
     }
     return { bots, automations: moved.length, paused };
   });
+}
+
+/** How an app stands for one bot, without saying whose accounts there are. The default Dual uses every account. */
+export function connectionFor(connections: readonly AppConnection[], app: string, profile: CounterpartProfile): AppConnectionState {
+  const mine = connections.filter((item) => item.app === app);
+  const live = mine.filter(({ status }) => status === "ACTIVE");
+  return {
+    state: live.length ? "connected" : mine.some(({ status }) => ["EXPIRED", "INACTIVE", "REVOKED"].includes(status)) ? "expired" : "none",
+    usable: live.some(({ id }) => profile.id === DEFAULT_COUNTERPART_ID || profile.apps?.some((grant) => grant.app === app && grant.account === id)),
+  };
 }
 
 /** The account to name, after checking that the owner has it and that no other account of the same app has the name. */

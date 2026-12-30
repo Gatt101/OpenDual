@@ -12,7 +12,7 @@ A Claude subscription can't be used; Claude needs an API key. Each bot can have 
 
 ## Connect Gmail, Calendar and other apps
 
-The quickest way is to ask in a chat on your computer, for example "connect Outlook". Your Dual answers with a card: choose **Connect**, sign in on the page that opens in your browser, then turn the app on for that bot if the card asks.
+The quickest way is to ask in a chat, for example "connect Outlook". Your Dual answers with a card: choose **Connect**, sign in on the page that opens in your browser, then turn the app on for that bot if the card asks.
 
 You can also do it in Settings:
 
@@ -143,7 +143,7 @@ On the phone you can:
 - **Automations:** make, change, pause, run and delete them. One made in this list only drafts in its chat. One you change, or one a bot sets up when you ask it to in a chat, can use whatever that bot may use.
 - **Settings:** write the notes every bot reads.
 
-Some things stay on your computer: turning on files, apps, the web or the browser for a bot, sharing a fact between bots, daily limits, connecting apps, and keys. The phone notifies you when a bot needs you or finishes. It checks every few minutes, and less often while it sleeps or saves battery, so a notification can come late. **Settings → Notifications** on the phone turns them on or off.
+Some things stay on your computer: turning on files, apps, the web or the browser for a bot, sharing a fact between bots, daily limits, setting up apps for the first time, and keys. When a bot offers to connect an app in a chat, choose **Connect** on its card and sign in on the phone. Letting any bot but your Dual use it is still done on the computer. The phone notifies you when a bot needs you or finishes. It checks every few minutes, and less often while it sleeps or saves battery, so a notification can come late. **Settings → Notifications** on the phone turns them on or off.
 
 ## Use another computer
 

@@ -95,6 +95,22 @@ export function wholeReply(messages: readonly TranscriptMessage[], runId: string
   return last && { ...last, text: parts.map(({ text }) => text.trim()).filter(Boolean).join("\n\n") };
 }
 
+/** Longer notes, and notes with lists or several paragraphs, may hold part of the answer. */
+const NOTE_LENGTH = 300;
+
+/**
+ * A finished reply as its answer, apart from the short notes it wrote between steps ("Checking your mail now").
+ * A note as long as the answer stays in it: the last words may only be "Saved" after the real answer.
+ */
+export function foldReply(messages: readonly TranscriptMessage[], runId: string): { answer: TranscriptMessage; notes: string[] } | undefined {
+  const whole = wholeReply(messages, runId);
+  if (!whole) return undefined;
+  const parts = messages.filter((message) => message.runId === runId && message.role === "assistant").map(({ text }) => text.trim()).filter(Boolean);
+  const last = parts.at(-1) ?? "";
+  const isNote = (text: string, index: number) => index < parts.length - 1 && text.length <= NOTE_LENGTH && text.length < last.length && !text.includes("\n");
+  return { answer: { ...whole, text: parts.filter((text, index) => !isNote(text, index)).join("\n\n") }, notes: parts.filter(isNote) };
+}
+
 const rank = { queued: 0, running: 1, finished: 2 } as const;
 
 export function recordRun(thread: Thread, run: Run): Thread {
