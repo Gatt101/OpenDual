@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalRecord, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, isSettled, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, wholeReply, words, workSteps, type Thread,
+  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalRecord, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, foldReply, groupSteps, isSettled, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, wholeReply, words, workSteps, type Thread,
 } from "@opendual/conversation";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
@@ -511,7 +511,9 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
 }) {
   const { tokens } = useTheme();
   const messages = thread.messages.filter((message) => message.runId === run.id);
-  const saved = wholeReply(messages, run.id)?.text;
+  // The notes it wrote on the way go in with its steps, when there are steps to open.
+  const folded = run.outcome === "done" && workSteps(thread.events, run.id).length ? foldReply(messages, run.id) : undefined;
+  const saved = (folded?.answer ?? wholeReply(messages, run.id))?.text;
   const live = run.status !== "finished" ? thread.drafts[run.id] : undefined;
   const reply = live ?? saved ?? thread.drafts[run.id];
   const approvals = thread.approvals.filter((approval) => approval.runId === run.id);
@@ -534,7 +536,8 @@ function Turn({ run, thread, name, decide, team, resume, resuming }: {
             </View>
           );
       })}
-      <WorkSteps events={thread.events} runId={run.id} live={run.status === "running"} waiting={waiting} replying={Boolean(reply)} />
+      <WorkSteps events={thread.events} runId={run.id} live={run.status === "running"} waiting={waiting} replying={Boolean(reply)}
+        notes={folded?.notes.length ? <Markdown text={folded.notes.join("\n\n")} /> : undefined} />
       {askedTeam(thread.events, run.id) && team}
       {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={name} decide={decide} />)}
       {reply ? (

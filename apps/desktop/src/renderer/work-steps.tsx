@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, CircleAlert, CircleCheck, Images, LoaderCircle, ShieldQuestion } from "lucide-react";
 import type { StreamEvent } from "@opendual/protocol";
 import { groupSteps, stepsSummary, workSteps } from "@opendual/conversation";
@@ -14,7 +14,11 @@ export const hasReplay = (events: readonly StreamEvent[], runId: string): boolea
 
 const icons = { running: LoaderCircle, done: CircleCheck, failed: CircleAlert, asking: ShieldQuestion, declined: CircleAlert };
 
-export function WorkSteps({ events, runId, live, waiting, replay }: { events: readonly StreamEvent[]; runId: string; live: boolean; waiting: boolean; replay?: () => void }) {
+export function WorkSteps({ events, runId, live, waiting, replay, notes }: {
+  events: readonly StreamEvent[]; runId: string; live: boolean; waiting: boolean; replay?: () => void;
+  /** What it wrote between its steps, once the reply shows only the answer. */
+  notes?: ReactNode;
+}) {
   const steps = workSteps(events, runId, waiting);
   const grouped = groupSteps(steps);
   const [open, setOpen] = useState(live);
@@ -30,6 +34,7 @@ export function WorkSteps({ events, runId, live, waiting, replay }: { events: re
         <ChevronDown className={open ? "flip" : undefined} aria-hidden="true" />
       </button>
       {replay && !live && hasReplay(events, runId) && <button type="button" className="work-summary" onClick={replay}><Images aria-hidden="true" /><span>Replay</span></button>}
+      {open && notes && <div className="work-notes">{notes}</div>}
       {open && <ol>
         {grouped.map((step) => {
           const Icon = icons[step.state];

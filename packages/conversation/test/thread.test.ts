@@ -1,6 +1,6 @@
 import { DEFAULT_COUNTERPART_ID, type Approval, type Run, type StreamEvent } from "@opendual/protocol";
 import { expect, it } from "vitest";
-import { automatedRequest, chatsFor, approvalRecord, emptyThread, isSettled, mergeConversations, mergeThread, receiveEvent, recordApproval, wholeReply } from "../src/index.ts";
+import { automatedRequest, chatsFor, approvalRecord, emptyThread, foldReply, isSettled, mergeConversations, mergeThread, receiveEvent, recordApproval, wholeReply } from "../src/index.ts";
 
 const running: Run = {
   id: "run", conversationId: "thread", lane: "normal", origin: { type: "message" }, createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
@@ -104,6 +104,17 @@ it("drops what streamed of a reply that was held back", () => {
   expect(receiveEvent(draft, checked(false)).drafts[running.id]).toBe("Saved.");
   const again = receiveEvent(receiveEvent(draft, checked(true)), event(3, { type: "text.delta", delta: "It is not saved." }));
   expect(again.drafts[running.id]).toBe("It is not saved.");
+});
+
+it("keeps the answer apart from the short notes on the way, but never folds away more than it shows", () => {
+  const reply = (...texts: string[]) => foldReply(texts.map((text, id) => ({ id, conversationId: "thread", runId: "run", role: "assistant" as const, text, createdAt: id })), "run");
+  const split = (...texts: string[]) => { const { answer, notes } = reply(...texts)!; return [answer.text, notes]; };
+  const answer = "The draft is ready, with the video attached.";
+  expect(split("Checking your mail.", "", answer)).toEqual([answer, ["Checking your mail."]]);
+  expect(split("Your meeting is at 3 pm.", "Saved.")).toEqual(["Your meeting is at 3 pm.\n\nSaved.", []]);
+  expect(split("- One\n- Two", answer)).toEqual([`- One\n- Two\n\n${answer}`, []]);
+  expect(split("Checking your mail.")).toEqual(["Checking your mail.", []]);
+  expect(reply()).toBeUndefined();
 });
 
 it("puts an answered approval in one line, without the account's internal id", () => {

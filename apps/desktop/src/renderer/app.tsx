@@ -28,7 +28,7 @@ import { TeamCard } from "./team-card.tsx";
 import { ComposerUsage } from "./usage.tsx";
 import { WorkSteps } from "./work-steps.tsx";
 import { ConnectCards } from "./connect-card.tsx";
-import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endedWell, endingText, mergeConversations, mergeThread, newsSince, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun, statusOf, wholeReply } from "@opendual/conversation";
+import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endedWell, foldReply, workSteps, endingText, mergeConversations, mergeThread, newsSince, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun, statusOf, wholeReply } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";
@@ -560,7 +560,9 @@ export function App({ api }: { api: DesktopApi }) {
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
               const messages = current.messages.filter((message) => message.runId === run.id);
-              const saved = wholeReply(messages, run.id);
+              // The notes it wrote on the way go in with its steps, when there are steps to open.
+              const folded = showSteps && run.outcome === "done" && workSteps(current.events, run.id).length ? foldReply(messages, run.id) : undefined;
+              const saved = folded?.answer ?? wholeReply(messages, run.id);
               // While a run is going its live stream is the full picture; once finished, the saved messages are.
               const live = run.status !== "finished" ? current.drafts[run.id] : undefined;
               const answer = live ? undefined : saved;
@@ -573,7 +575,8 @@ export function App({ api }: { api: DesktopApi }) {
                   return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <UserMessage key={message.id} text={message.text} attachments={message.attachments} />;
                 })}
                 <Reply profile={me} name={name}>
-                  {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} replay={() => setReplay(run.id)} />}
+                  {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} replay={() => setReplay(run.id)}
+                    notes={folded?.notes.length ? <MessageMarkdown text={folded.notes.join("\n\n")} openLink={openLink} /> : undefined} />}
                   {askedTeam(current.events, run.id) && <TeamCard api={api} runId={run.id} live={run.status !== "finished"} profiles={profiles} open={openChat} />}
                   {/* Kept in one place so a card keeps its note once answered; the styles put a waiting one last. */}
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}

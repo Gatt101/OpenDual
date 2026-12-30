@@ -276,7 +276,11 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .message-markdown :is(li, blockquote) > p + p { margin-block-start: 8px; }
 .message-markdown :where(strong, h1, h2, h3, h4, h5, h6) { font-weight: 600; }
 .message-markdown :where(h1, h2, h3, h4, h5, h6) { line-height: 1.3; }
-.message-markdown h1, .message-markdown h2, .message-markdown :where(h3, h4, h5, h6) { font-size: 16px; }
+.message-markdown h1 { font-size: 18px; }
+.message-markdown h2 { font-size: 16px; }
+.message-markdown :where(h3, h4, h5, h6) { font-size: 14px; }
+.message-markdown > :where(h1, h2, h3, h4, h5, h6):not(:first-child) { margin-block-start: 20px; }
+.message-markdown > :where(h1, h2, h3, h4, h5, h6) + * { margin-block-start: 6px; }
 .message-markdown :where(ul, ol) { padding-inline-start: 24px; }
 .message-markdown ul { list-style: disc; }
 .message-markdown ol { list-style: decimal; }
@@ -857,6 +861,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .work-summary > svg:last-child { width: 14px; height: 14px; color: var(--text-3); transition: transform 150ms var(--ease-out); }
 .work-summary .flip { transform: rotate(180deg); }
 .work-steps ol { margin: 4px 0 0 8px; padding: 4px 0 4px 12px; list-style: none; display: flex; flex-direction: column; gap: 4px; border-inline-start: 1px solid var(--line); }
+.work-notes { margin: 4px 0 8px 8px; padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
+.work-notes .message-markdown { font-size: 12px; color: var(--text-2); }
+.work-notes .message-markdown > :not(:first-child) { margin-block-start: 6px; }
 .work-steps li { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 1.5; color: var(--text-2); min-width: 0; }
 .work-steps li span { overflow-wrap: anywhere; }
 .work-steps li .step-alias { color: var(--text-3); font-size: 12px; }
