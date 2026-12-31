@@ -7,8 +7,10 @@ import { accountName } from "./app-name.ts";
 import { ProposalBody, proposalOf } from "./proposal.tsx";
 import { folderOf } from "./standing.tsx";
 
-export function ApprovalCard({ approval, decide, allow, browse, apps, who, creating }: {
+export function ApprovalCard({ approval, simple = false, decide, allow, browse, apps, who, creating }: {
   approval: Approval;
+  /** Only yes or no to this one thing, without the choices that also cover later ones. */
+  simple?: boolean;
   /** Names the asker when the approval predates counterpart names. */
   who?: string;
   decide: (id: string, decision: ApprovalDecision, choice?: CounterpartChoice) => Promise<void>;
@@ -136,8 +138,8 @@ export function ApprovalCard({ approval, decide, allow, browse, apps, who, creat
             setError("");
             void browse().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "The browser could not be opened."));
           }}>Open browser</button>}
-          {approval.forChat && <button type="button" className="button button-line" disabled={off} onClick={() => setSure(true)}>Allow all for this session</button>}
-          {folder && <button type="button" className="button button-line" disabled={off} title={`For 30 days, up to 10 saves a day in ${folder}`}
+          {!simple && approval.forChat && <button type="button" className="button button-line" disabled={off} onClick={() => setSure(true)}>Allow all for this session</button>}
+          {!simple && folder && <button type="button" className="button button-line" disabled={off} title={`For 30 days, up to 10 saves a day in ${folder}`}
             onClick={() => void always()}>Always allow in {folder}</button>}
           <button type="button" className="button button-primary" disabled={off} onClick={() => void answer("approve")}>{signIn ? "Done" : "Allow once"}</button>
         </>}

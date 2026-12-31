@@ -123,7 +123,7 @@ it("finds settings by name or keyword, within their group", () => {
   expect(matching("sign out")).toEqual([]);
   expect(matching("sign out", false, true).flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["sign-out"]);
   expect(matching("server vps", false, true)).toEqual([]);
-  expect(matching("this browser", false, true).flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["appearance", "sign-out"]);
+  expect(matching("this browser", false, true).flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["view", "appearance", "sign-out"]);
   expect(matching("evals", true).flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["evals"]);
 });
 

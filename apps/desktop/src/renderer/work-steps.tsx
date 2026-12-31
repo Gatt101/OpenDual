@@ -14,14 +14,16 @@ export const hasReplay = (events: readonly StreamEvent[], runId: string): boolea
 
 const icons = { running: LoaderCircle, done: CircleCheck, failed: CircleAlert, asking: ShieldQuestion, declined: CircleAlert };
 
-export function WorkSteps({ events, runId, live, waiting, replay, notes }: {
+export function WorkSteps({ events, runId, live, waiting, folded = false, replay, notes }: {
   events: readonly StreamEvent[]; runId: string; live: boolean; waiting: boolean; replay?: () => void;
+  /** Stays one line while it works, until opened. */
+  folded?: boolean;
   /** What it wrote between its steps, once the reply shows only the answer. */
   notes?: ReactNode;
 }) {
   const steps = workSteps(events, runId, waiting);
   const grouped = groupSteps(steps);
-  const [open, setOpen] = useState(live);
+  const [open, setOpen] = useState(live && !folded);
   useEffect(() => {
     if (!live) setOpen(false);
   }, [live]);
