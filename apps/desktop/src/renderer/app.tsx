@@ -490,7 +490,7 @@ export function App({ api }: { api: DesktopApi }) {
   }, [api]);
 
   if (setup) {
-    return <Setup api={api} initial={setup} dual={dual} computer={computers?.active ?? null} finish={(next) => {
+    return <Setup view={chosenView ?? (setup.setupDone ? "advanced" : "easy")} chooseView={chooseView} api={api} initial={setup} dual={dual} computer={computers?.active ?? null} finish={(next) => {
       setupClosed.current = true;
       setSetup(undefined);
       setDual((state) => state && { ...state, fresh: false });

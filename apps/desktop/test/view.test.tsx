@@ -5,6 +5,7 @@ import type { DesktopApi } from "../src/shared/bridge.ts";
 import { ApprovalCard } from "../src/renderer/approval.tsx";
 import { Rail } from "../src/renderer/rail.tsx";
 import { matching } from "../src/renderer/settings.tsx";
+import { stepsFor } from "../src/renderer/setup.tsx";
 import { readView, saveView, type View } from "../src/renderer/view.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -57,6 +58,15 @@ it("lists fewer settings in a simpler view, but a search and a link still reach 
   expect(ids("mcp", true, false, "easy")).toEqual(["mcp"]);
   expect(ids("", true, false, "easy", "status")).toContain("status");
   expect(ids("", false, true, "easy")).toContain("sign-out");
+});
+
+it("asks less in setup for a simpler view, and always the first job last", () => {
+  expect(stepsFor(false, true, "easy")).toEqual(["profile", "view", "work", "model", "first"]);
+  expect(stepsFor(false, true, "standard")).toEqual(["profile", "view", "work", "way", "model", "connect", "first"]);
+  expect(stepsFor(false, true, "advanced")).toHaveLength(9);
+  // A server that is already set up asks only who its Dual is; one from before Duals is never asked that.
+  expect(stepsFor(true, true, "easy")).toEqual(["work", "first"]);
+  expect(stepsFor(false, false, "easy")).toEqual(["profile", "view", "model", "first"]);
 });
 
 it("remembers the view on this device, and works without storage", () => {

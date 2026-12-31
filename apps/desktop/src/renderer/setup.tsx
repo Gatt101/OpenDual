@@ -12,9 +12,18 @@ import { tasksFor } from "./identity.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
 import { cityOf, TimeZoneField } from "./time-zone.tsx";
 import { TwoCircles } from "./two-circles.tsx";
+import { ViewChoice, type View } from "./view.tsx";
 
-type Step = "profile" | "work" | "areas" | "way" | "team" | "model" | "connect" | "first";
-const everyStep: readonly Step[] = ["profile", "work", "areas", "way", "team", "model", "connect", "first"];
+type Step = "profile" | "view" | "work" | "areas" | "way" | "team" | "model" | "connect" | "first";
+const everyStep: readonly Step[] = ["profile", "view", "work", "areas", "way", "team", "model", "connect", "first"];
+const namedSteps: readonly Step[] = ["work", "areas", "way", "team"];
+/** What a simpler view leaves out. Its Dual starts without bots of its own, and all of it can be done later. */
+const left: Record<View, readonly Step[]> = { easy: ["areas", "way", "team", "connect"], standard: ["areas", "team"], advanced: [] };
+
+/** The steps for this owner. `known`: everything but the Dual was set up before. An old server has no Dual to set up, and one that is set up keeps it. */
+export function stepsFor(known: boolean, unnamed: boolean, view: View): Step[] {
+  return everyStep.filter((item) => !left[view].includes(item) && (known ? !["profile", "view", "model"].includes(item) : unnamed || !namedSteps.includes(item)));
+}
 const STEP_KEY = "opendual.setup";
 const PLAN_KEY = "opendual.setup.plan";
 const LATER_KEY = "opendual.setup.model-later";
@@ -24,7 +33,7 @@ export const onComputer = (key: string, computer: string | null) => computer ? `
 export const opensSetup = (settings: Settings, dual: DualState | null, later: boolean) => !settings.setupDone || (dual?.fresh === true && !later);
 
 const stepNames: Record<Step, string> = {
-  profile: "You", work: "Your work", areas: "Areas", way: "How you work", team: "Your bots", model: "Model", connect: "Access", first: "First job",
+  profile: "You", view: "View", work: "Your work", areas: "Areas", way: "How you work", team: "Your bots", model: "Model", connect: "Access", first: "First job",
 };
 
 function remembered(key: string): Plan | undefined {
@@ -37,7 +46,8 @@ function remembered(key: string): Plan | undefined {
 export function resumeAt(steps: readonly Step[], settings: Settings, plan: Plan | undefined, saved: string | null): Step {
   if (steps.includes("profile") && !settings.owner) return "profile";
   // The bots are still to be made, so there is nobody to give a first job.
-  if (saved === "first" && steps.includes("work")) return plan ? "connect" : "work";
+  if (saved === "first" && steps.includes("work")) return plan ? steps[steps.indexOf("first") - 1]! : "work";
+  if (steps.includes("view") && (saved === null || saved === "view")) return "view";
   const step = steps.find((item) => item === saved && item !== "profile");
   return step && (plan || step === "model" || step === "connect" || step === "first") ? step : "work";
 }
@@ -55,14 +65,16 @@ export type AfterSetup = { draft: string; bot?: string } | undefined;
  * First-run setup: who the owner is and what they do, then the bots for each part of their work, then the model and the
  * access those bots need. A host that already has a model, such as a server, is asked only what it does not know yet.
  */
-export function Setup({ api, initial, dual, computer, finish }: { api: DesktopApi; initial: Settings; dual: DualState | null | undefined; /** The server in use, or null for this computer. */ computer: string | null; finish: (next: AfterSetup) => void }) {
+export function Setup({ view, chooseView, api, initial, dual, computer, finish }: { /** How much to show; the simpler, the fewer questions. */ view: View; chooseView: (view: View) => void; api: DesktopApi; initial: Settings; dual: DualState | null | undefined; /** The server in use, or null for this computer. */ computer: string | null; finish: (next: AfterSetup) => void }) {
   const [settings, setSettings] = useState(initial);
   /** Everything but the Dual was set up before: this window can simply be closed. */
   const known = Boolean(initial.setupDone);
-  // An old server has no Dual to set up, and one that is set up keeps it.
-  const [steps] = useState(() => everyStep.filter((item) => known ? item !== "profile" && item !== "model" : dual && !dual.dual ? true : !["work", "areas", "way", "team"].includes(item)));
+  const [unnamed] = useState(() => Boolean(dual && !dual.dual));
+  const steps = stepsFor(known, unnamed, view);
   const [keys] = useState(() => ({ step: onComputer(STEP_KEY, computer), plan: onComputer(PLAN_KEY, computer), later: onComputer(LATER_KEY, computer) }));
-  const [plan, setPlan] = useState(() => remembered(keys.plan));
+  const [answers, setPlan] = useState(() => remembered(keys.plan));
+  /** Bots nobody was asked about are not made. */
+  const plan = answers && !steps.includes("team") ? { ...answers, bots: [] } : answers;
   const [step, setStep] = useState<Step>(() => { const at = resumeAt(steps, initial, plan, recall(keys.step)); return steps.includes(at) ? at : steps[initial.owner ? 1 : 0]!; });
   /** The furthest step seen, so going back does not put the Dual to sleep. */
   const [reached, setReached] = useState(() => steps.indexOf(step));
@@ -99,7 +111,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
     }).catch((error: unknown) => { if (current) setMissing(errorText(error, "Could not load the suggestions.")); });
     return () => { current = false; };
   }, [api, planned, attempt]);
-  useEffect(() => { remember(keys.plan, plan ? JSON.stringify(plan) : null); }, [plan, keys]);
+  useEffect(() => { remember(keys.plan, answers ? JSON.stringify(answers) : null); }, [answers, keys]);
 
   // The button that was pressed is gone, so a new step takes the focus and is read out. The first one focuses its field.
   useEffect(() => {
@@ -114,6 +126,8 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
   function go(next: Step) { remember(keys.step, next); setProblem(""); setStep(next); setReached((most) => Math.max(most, steps.indexOf(next))); }
   const index = steps.indexOf(step);
   const forward = () => go(steps[index + 1]!);
+  /** The Dual is made before its first job, whichever step comes right before that. */
+  const next = () => steps[index + 1] === "first" ? void create() : forward();
   const back = index > 0 ? () => go(steps[index - 1]!) : undefined;
   const change = (next: Partial<Plan>) => setPlan((current) => current && { ...current, ...next });
   async function save(change: Partial<Settings>) {
@@ -179,7 +193,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
   const wanted = [...new Set(team.flatMap((bot) => job(bot.job)?.suggestedApps ?? []))];
   const heading = (text: string) => <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">{text}</h1>;
   const actions = (next: ReactNode) => <div className="setup-actions">{back ? <button type="button" className="quiet-button" disabled={busy} onClick={back}>Back</button> : <span />}{next}</div>;
-  const proceed = (disabled = false) => <button type="button" className="button button-primary" disabled={disabled} onClick={forward}>Continue</button>;
+  const proceed = (disabled = false) => <button type="button" className="button button-primary" disabled={disabled || busy} onClick={next}>Continue</button>;
   return (
     <div className="setup">
       <main className="setup-main" ref={main}>
@@ -188,9 +202,16 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
         </header>
         {step === "profile" && <Profile api={api} settings={settings} busy={busy} typed={setOwner} save={(owner, about) => void saveProfile(owner, about)} />}
 
+        {step === "view" && <section aria-labelledby="setup-title">
+          {heading("How much do you want to see?")}
+          <p>You can change this at any time in Settings.</p>
+          <ViewChoice view={view} choose={(to) => { chooseView(to); setReached(index); }} />
+          {actions(<button type="button" className="button button-primary" onClick={() => { chooseView(view); forward(); }}>Continue</button>)}
+        </section>}
+
         {step === "work" && <section aria-labelledby="setup-title">
           {heading(`${name ? `${name}, what` : "What"} do you do?`)}
-          <p>Your Dual takes on your line of work. Its bots then share your standards and do one job each.</p>
+          <p>Your Dual takes on your line of work.{steps.includes("team") && " Its bots then share your standards and do one job each."}</p>
           {!professions && !missing && <SkeletonRows rows={4} label="Loading suggestions" />}
           <div className="setup-kinds">
             {professions?.map((item) => <label key={item.id}>
@@ -221,7 +242,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
 
         {step === "way" && plan && <section aria-labelledby="setup-title">
           {heading("How do you like work done?")}
-          <p>You say it once. Every bot works this way.</p>
+          <p>You say it once.{steps.includes("team") && " Every bot works this way."}</p>
           <VoiceFields voice={plan.voice} change={(voice) => change({ voice })} />
           <RuleFields standards={plan.standards} never={plan.never} change={change} />
           {actions(proceed())}
@@ -235,11 +256,11 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
         </section>}
 
         {step === "model" && <Model name={name} server={computer !== null} api={api} settings={settings} saving={busy} back={() => back?.()}
-          later={() => { skipModel(true); forward(); }}
-          save={(change) => void save(change).then((saved) => { if (saved) { skipModel(false); forward(); } })} />}
+          later={() => { skipModel(true); next(); }}
+          save={(change) => void save(change).then((saved) => { if (saved) { skipModel(false); next(); } })} />}
 
         {step === "connect" && <section aria-labelledby="setup-title">
-          {heading(planned ? "Where do they work?" : "Where does it work?")}
+          {heading(team.length ? "Where do they work?" : "Where does it work?")}
           <p>Choose a project or a folder of documents. File tools stay inside it, and what a bot reads goes to the model you chose.</p>
           <FolderPicker api={api} folder={folder} changed={setFolder} />
           {planned && filing.length > 0 && <p className="setup-grant"><strong>{namesOf(filing)}</strong> can read and save files in this folder without asking each time. You can turn that off for any bot in its Abilities.</p>}
@@ -276,7 +297,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
       <aside className="setup-side">
         <TwoCircles step={Math.round(index * 3 / Math.max(1, steps.length - 1))} name={person?.name.trim() ?? ""} place={person ? cityOf(person.timeZone) : ""} title={plan?.title.trim()}
           model={known || (reached > steps.indexOf("model") && !modelSkipped) ? presetOf(settings).name.replace(/ \(.*/, "") : undefined}
-          folder={reached >= steps.indexOf("connect") && folder?.own === false ? folder.path?.split(/[\\/]/).at(-1) : undefined} />
+          folder={steps.includes("connect") && reached >= steps.indexOf("connect") && folder?.own === false ? folder.path?.split(/[\\/]/).at(-1) : undefined} />
         <p className="setup-line">{step === "first" && "One human. Two presences."}</p>
         <p className="setup-private">No account and no sign-up. Your chats, notes and memory are kept on the computer OpenDual runs on. Only what a task needs goes to the model you choose.</p>
       </aside>
