@@ -171,7 +171,7 @@ The Windows installer isn't signed yet. We are applying for free code signing pr
 ## Safety by design
 
 - **You give access, bot by bot:** bots that work with files, and ones whose job you describe yourself, can read and save in the folder you choose, and everything else is off until you turn it on. You can switch any of it off, and a paired phone can never turn anything on. Tools you turned on run without asking, including ones that send or change things.
-- **Your Dual can run commands:** on your own computer, your main Dual has a command line. It runs with your account's rights, so it can reach files outside the project folder. On a server this is off.
+- **Your Dual can run commands:** on your own computer, your main Dual has a command line. It runs with your account's rights, so it can reach files outside the project folder. On a server, bots that work with files run programs in a separate container instead, which has your project folders but not your keys, chats or settings.
 - **What others write is not your permission:** once a chat has read an email, an app, a web page or an MCP server's answer, the bot asks before it sends anything, runs a command, sets up an automation or changes its memory. Looking things up on the web still needs no question. You can allow everything for that chat.
 - **New bots need your yes:** a new bot suggested in chat always waits for your yes.
 - **Work that stops:** limits on tokens, time and repeated errors end a task that goes in circles. You can stop or pause any bot yourself.
