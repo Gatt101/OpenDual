@@ -1,0 +1,17 @@
+# The `link` service in compose.yaml: https:// at this server's own address, for the owner's browser.
+{
+	admin off
+	# A browser that opens a plain IP address names no site. This is the one it means.
+	default_sni {$OPENDUAL_ADDRESS}
+}
+
+{$OPENDUAL_ADDRESS} {
+	tls {
+		issuer acme {
+			# Let's Encrypt gives certificates for IP addresses only with this profile. They last 6 days, and Caddy renews them.
+			profile shortlived
+		}
+	}
+	header X-Robots-Tag noindex
+	reverse_proxy 127.0.0.1:45434
+}

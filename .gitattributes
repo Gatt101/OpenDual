@@ -1,3 +1,6 @@
 # Runs inside a Linux image, also when that is built from a Windows checkout.
 deploy/docker/prepare text eol=lf
 deploy/docker/commands text eol=lf
+deploy/docker/opendual text eol=lf
+deploy/docker/Caddyfile text eol=lf
+deploy/install.sh text eol=lf

@@ -21,6 +21,19 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      # The npm package, installed and started the way `npx opendual` does it.
+      - run: |
+          (cd apps/desktop && node scripts/build-npm.mjs)
+          package=$(npm pack --silent --pack-destination "$RUNNER_TEMP" ./apps/desktop/dist/npm)
+          cd "$(mktemp -d)" && npm install --silent "$RUNNER_TEMP/$package"
+          mkfifo typed && sleep 90 > typed &
+          sleep 1; npx opendual < typed > shown 2>&1 & started=$!
+          for _ in $(seq 60); do if grep -q '#code=' shown; then break; fi; sleep 1; done
+          cat shown
+          curl -fsS -H 'Host: opendual.localhost:45434' http://localhost:45434/ | grep -F '<div id="root">'
+          echo quit > typed
+          wait "$started"
+          if curl -sS http://127.0.0.1:45432/; then exit 1; fi
 
   # Releases are built on Windows, so what fails only there is found here and not after the tag.
   windows-tests:
@@ -103,5 +116,26 @@ jobs:
           sign_in() { curl -sS -o /dev/null -w '%{http_code}' --json "{\"code\":\"$code\"}" "${at[@]}/api/sign-in"; }
           test "$(sign_in)" = 200
           test "$(sign_in)" = 403
+      # The installer takes this over and opens it at https:// on the runner's own address. Pebble is Let's Encrypt's test
+      # server. It checks the address as the real one does. Going back to private closes the ports again.
+      - run: shellcheck -s sh deploy/install.sh deploy/docker/opendual
+      - run: |
+          files=$(mktemp -d); cp deploy/docker/* "$files"; pebble=ghcr.io/letsencrypt/pebble@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+          jq -n '{pebble: {listenAddress: "127.0.0.1:14000", managementListenAddress: "127.0.0.1:15000", certificate: "test/certs/localhost/cert.pem", privateKey: "test/certs/localhost/key.pem", httpPort: 80, tlsPort: 443, profiles: {shortlived: {description: "6 days", validityPeriod: 518400}}}}' > "$files/pebble.json"
+          docker run -d --name pebble --network host -v "$files/pebble.json:/config.json:ro" "$pebble" -config /config.json
+          docker cp pebble:/test/certs/pebble.minica.pem "$files/ca.pem"
+          sudo install -D "$files/ca.pem" /var/lib/opendual/link/pebble.pem
+          curl -fsS --retry 10 --retry-connrefused --cacert "$files/ca.pem" https://localhost:15000/roots/0 > "$files/root.pem"
+          sed -i 's|issuer acme {|issuer acme {\n dir https://localhost:14000/dir\n trusted_roots /data/pebble.pem|' "$files/Caddyfile"
+          address=$(hostname -I | cut -d' ' -f1)
+          as_owner() { sudo env OPENDUAL_IMAGE="$OPENDUAL_IMAGE" OPENDUAL_FILES="$files" CURL_CA_BUNDLE="$files/root.pem" "$@"; }
+          as_owner sh deploy/install.sh --yes --address "$address"
+          code=$(as_owner opendual link | tee /dev/stderr | sed -n "s|.*https://$address/#code=||p")
+          at=(--cacert "$files/root.pem" -sS -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-origin')
+          test "$(curl "${at[@]}" "https://$address/api/session")" = 401
+          test "$(curl "${at[@]}" --json "{\"code\":\"$code\"}" "https://$address/api/sign-in")" = 200
+          as_owner opendual backup
+          as_owner sh deploy/install.sh --private
+          if curl -sk "https://$address/"; then exit 1; fi
       - if: failure()
-        run: docker compose -f deploy/docker/compose.yaml logs
+        run: docker compose -p opendual logs

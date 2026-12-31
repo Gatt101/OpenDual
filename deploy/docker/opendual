@@ -1,0 +1,107 @@
+#!/bin/sh
+# OpenDual's commands on a server, put in /usr/local/bin by deploy/install.sh.
+set -eu
+home=/opt/opendual
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+cd "$home"
+
+usage() {
+    cat <<'TEXT'
+Usage: sudo opendual [command]
+
+  (nothing)        Talk to your Dual here
+  link             Make a link that signs a browser in, once
+  browsers         List the browsers that are signed in
+  sign-out <id>    Sign one of them out, or "all"
+  setup            Answer the setup questions again
+  update           Get the newest version. A copy of your data is made first.
+  backup           Copy your chats, memory, settings and keys to /var/backups/opendual
+  status           Show what is running
+  logs             Show what happened
+  stop, start      Stop OpenDual, or start it again
+  uninstall        Remove OpenDual. Your data stays.
+TEXT
+}
+value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+
+# Whether a browser would accept this server's address: its certificate is there and the page answers.
+# This asks over this server itself. That the certificate exists shows that the internet can reach ports 80 and 443.
+reachable() { curl -fsS -o /dev/null --max-time 10 --connect-to '::127.0.0.1:443' "https://$1/" 2>/dev/null; }
+
+sign_in_link() {
+    address=$(value OPENDUAL_ADDRESS)
+    case "$(value OPENDUAL_REACH)" in
+    link)
+        tries=0
+        until reachable "$address"; do
+            [ "$tries" -gt 0 ] || echo "Getting a certificate for $address. This can take two minutes."
+            tries=$((tries + 1))
+            if [ "$tries" -ge 24 ]; then
+                cat >&2 <<TEXT
+
+https://$address does not work yet. OpenDual itself is running.
+Most often a firewall is closed: open TCP ports 80 and 443 for this server on your provider's website.
+Then run: sudo opendual link
+What the certificate service said: sudo opendual logs link
+TEXT
+                return 1
+            fi
+            sleep 5
+        done ;;
+    private)
+        cat <<TEXT
+On your own computer, run this and leave it open:
+
+  ssh -N -L 45434:localhost:45434 ${SUDO_USER:-root}@$(hostname)
+
+TEXT
+        ;;
+    esac
+    docker compose exec -T web opendual-web link
+}
+
+backup() {
+    to=/var/backups/opendual
+    file=$to/$(date +%Y-%m-%d-%H%M%S).tar.gz
+    mkdir -p "$to"
+    chmod 0700 "$to"
+    # By name, since an install by hand has its compose.yaml in another folder.
+    docker compose -p opendual stop
+    # The copies of project files that bots can undo to are left out: they can be large, and the projects are still there.
+    if ! (umask 077 && tar -C / --exclude=var/lib/opendual/host/project-history -czf "$file.part" var/lib/opendual); then
+        rm -f "$file.part"
+        docker compose -p opendual start
+        echo "The copy could not be made, so nothing was changed. Is the disk full?" >&2
+        return 1
+    fi
+    mv "$file.part" "$file"
+    [ "${1:-}" = leave-stopped ] || docker compose -p opendual start
+    # The names are dates, so they sort by age. Three are kept.
+    # shellcheck disable=SC2012 # This script chose the names.
+    ls -1 "$to"/*.tar.gz | sort -r | tail -n +4 | while read -r old; do rm -f "$old"; done
+    echo "Your data was copied to $file. It holds your keys, so keep it private."
+}
+
+command=${1:-chat}
+[ $# = 0 ] || shift
+case "$command" in
+chat) exec docker compose exec host opendual "$@" ;;
+--*) exec docker compose exec host opendual "$command" "$@" ;;
+setup) exec docker compose exec -e OPENDUAL_SETUP=installer host opendual setup "$@" ;;
+link) sign_in_link ;;
+browsers | sign-out) exec docker compose exec -T web opendual-web "$command" "$@" ;;
+update) curl -fsSL https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/install.sh | sh -s -- "$@" ;;
+backup) backup "$@" ;;
+status) exec docker compose ps ;;
+logs) exec docker compose logs --tail 100 "$@" ;;
+stop) exec docker compose stop ;;
+start) exec docker compose up -d --wait ;;
+uninstall)
+    docker compose --profile link down
+    rm -f /usr/local/bin/opendual
+    echo "OpenDual is removed. Your data is still in /var/lib/opendual and /srv/opendual, and the settings in $home." ;;
+help) usage ;;
+*)
+    usage >&2
+    exit 1 ;;
+esac
