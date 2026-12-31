@@ -12,10 +12,36 @@ const headingSizes = [22, 19, 17];
 
 /** A bot's words, read by the parser the desktop uses and under its rules: only web links open, and raw HTML never shows. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  return <View style={{ gap: 10 }}>{markdownParts(text).map((part, key) => <Part key={key} text={part} />)}</View>;
+});
+
+const Part = memo(function Part({ text }: { text: string }) {
   const { tokens } = useTheme();
   const root = useMemo(() => fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }), [text]);
-  return <View style={{ gap: 10 }}>{blocks(root.children, { tokens, root, color: tokens.text })}</View>;
+  return <>{blocks(root.children, { tokens, root, color: tokens.text })}</>;
 });
+
+/** Named links and some HTML reach across blank lines. */
+const reachesAcross = /^ {0,3}(?:\[[^\]]+\]:|<(?:script|pre|style|textarea|[!?]))/im;
+
+/**
+ * A reply in parts that read the same alone, cut at blank lines outside lists and code. Reading a long reply takes a
+ * phone a while, and one being written changes many times a second: only its last part is read again.
+ */
+export function markdownParts(text: string): string[] {
+  if (reachesAcross.test(text)) return [text];
+  const parts: string[][] = [[]];
+  let fence = "", afterBlank = false;
+  for (const line of text.split("\n")) {
+    if (afterBlank && !fence && /^(?!\s|[-*+](?:\s|$)|\d+[.)](?:\s|$))./.test(line)) parts.push([]);
+    parts.at(-1)!.push(line);
+    const mark = /^\s*(`{3,}|~{3,})(.*)/.exec(line);
+    if (mark && !fence) fence = mark[1]!;
+    else if (mark && mark[1]!.startsWith(fence) && !mark[2]!.trim()) fence = "";
+    afterBlank = !line.trim();
+  }
+  return parts.map((lines) => lines.join("\n"));
+}
 
 interface Look { tokens: ThemeTokens; root: Root; color: string }
 
@@ -56,7 +82,7 @@ function blocks(nodes: readonly RootContent[], look: Look): ReactNode[] {
       case "definition": case "html": return null;
       case "heading": {
         const fontSize = headingSizes[node.depth - 1] ?? 16;
-        return <Text key={key} accessibilityRole="header" style={{ color, fontFamily: fonts.semiBold, fontSize, lineHeight: fontSize + 7, marginTop: key ? 6 : 0 }}>{inline(node.children, look)}</Text>;
+        return <Text key={key} accessibilityRole="header" style={{ color, fontFamily: fonts.semiBold, fontSize, lineHeight: fontSize + 7, marginTop: 6 }}>{inline(node.children, look)}</Text>;
       }
       case "list": return <ListBlock key={key} list={node} look={look} />;
       case "code": return (
