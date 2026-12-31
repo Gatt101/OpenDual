@@ -33,6 +33,9 @@
     "expo-status-bar": "~58.0.5",
     "expo-task-manager": "~58.0.17",
     "lucide-react-native": "^1.94.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
     "react": "19.3.0",
     "react-native": "0.88.1",
     "react-native-safe-area-context": "~5.11.1",
@@ -44,6 +47,7 @@
     "@opendual/core": "workspace:*",
     "@opendual/host": "workspace:*",
     "@opendual/host-client": "workspace:*",
+    "@types/mdast": "^4.0.4",
     "@types/react": "~19.3.0",
     "react-test-renderer": "19.3.0",
     "typescript": "~6.0.3"
