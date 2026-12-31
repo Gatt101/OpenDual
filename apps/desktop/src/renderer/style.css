@@ -692,6 +692,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .setup-kinds input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--live); outline: none; }
 .setup-kinds label > span { display: grid; gap: 2px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
 .setup-kinds strong { color: var(--text); font-size: 14px; font-weight: 600; }
+.view-thumb { flex: none; width: 80px; height: 50px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); color: var(--line-strong); }
+.settings .setup-kinds { margin-top: 12px; }
 .setup-kinds em { color: var(--accent-ink); font-style: normal; font-weight: 500; }
 .chatgpt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; color: var(--text-2); font-size: 13px; line-height: 1.55; }
 .chatgpt p { flex-basis: 100%; margin: 0; }

@@ -91,6 +91,16 @@ On a server, bots can also keep long work going after they reply, such as render
 
 Ask for a document and a bot makes a real one, for example "write the offer letter as a Word file" or "put these numbers in an Excel sheet with a total". PDF files need Brave, Chrome or Edge on the computer. A bot can replace a document it made itself. It never replaces one that you made or changed; it saves its own under a new name.
 
+## See less, or everything
+
+The desktop app, and OpenDual in a browser, can show less. Choose in **Settings → View**; setup asks a new user the same.
+
+- **Easy:** your Dual and its chats. Replies show only the answer.
+- **Standard:** adds the Inbox, automations, search, the bot panel, and one line on what was done for each reply.
+- **Advanced:** adds your other bots and their areas, every step and **Replay**, the model of each chat, usage, servers, MCP servers and status.
+
+It changes only what this device shows. Your bots can do the same in each view, and hidden bots and automations keep working. A bot that needs you appears in the sidebar until you answer. If this guide names a button you can't find, change the view; **Search** in Settings finds every setting in any view. The phone app always shows everything.
+
 ## Search the web
 
 Your Dual can search the web and open pages. To let a bot do it, open its panel, go to **Abilities** and turn on **Web**.

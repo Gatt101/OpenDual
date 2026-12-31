@@ -26,6 +26,7 @@ import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { TeamCard } from "./team-card.tsx";
 import { ComposerUsage } from "./usage.tsx";
+import { readView, saveView, shows, type View } from "./view.tsx";
 import { WorkSteps } from "./work-steps.tsx";
 import { ConnectCards } from "./connect-card.tsx";
 import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endedWell, foldReply, workSteps, endingText, mergeConversations, mergeThread, newsSince, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun, statusOf, wholeReply } from "@opendual/conversation";
@@ -73,7 +74,17 @@ export function App({ api }: { api: DesktopApi }) {
   /** The task whose browser pictures are shown. */
   const [replay, setReplay] = useState<string>();
   const [suggestFor, setSuggestFor] = useState<string>();
-  const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => window.innerWidth >= 1100 ? "profile" : null);
+  /** How much is shown on this device. Someone who used OpenDual before there was a choice keeps everything. */
+  const [chosenView, setChosenView] = useState(readView);
+  const view = chosenView ?? "advanced";
+  const [standard, advanced] = [shows(view, "standard"), shows(view, "advanced")];
+  const firstPanel = (next: View) => shows(next, "advanced") && window.innerWidth >= 1100 ? "profile" as const : null;
+  const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => firstPanel(view));
+  function chooseView(next: View) {
+    saveView(next);
+    setChosenView(next);
+    setPanel(firstPanel(next));
+  }
   const [tab, setTab] = useState<Tab>("profile");
   const [panelFull, setPanelFull] = useState(false);
   const [panelWidth, setPanelWidth] = useState(savedPanelWidth);
@@ -479,7 +490,7 @@ export function App({ api }: { api: DesktopApi }) {
   }, [api]);
 
   if (setup) {
-    return <Setup api={api} initial={setup} dual={dual} computer={computers?.active ?? null} finish={(next) => {
+    return <Setup view={chosenView ?? (setup.setupDone ? "advanced" : "easy")} chooseView={chooseView} api={api} initial={setup} dual={dual} computer={computers?.active ?? null} finish={(next) => {
       setupClosed.current = true;
       setSetup(undefined);
       setDual((state) => state && { ...state, fresh: false });
@@ -493,7 +504,7 @@ export function App({ api }: { api: DesktopApi }) {
       setWho(DEFAULT_COUNTERPART_ID);
       select(null);
       setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: next.draft }));
-      setPanel("profile");
+      setPanel(advanced ? "profile" : null);
       setTip(true);
     }} />;
   }
@@ -516,12 +527,14 @@ export function App({ api }: { api: DesktopApi }) {
   const archived = me?.status === "archived";
   const managed = profiles.find(({ id }) => id === managing?.id);
   const width = roomy ? Math.max(panelWidth, ROOMY_WIDTH) : panelWidth;
+  /** Whether replies show their steps. Below Advanced the view decides, since the menu that turns them off is not there. */
+  const steps = advanced ? showSteps : standard;
   const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
   return (
     <div ref={workspaceBox} className={`workspace ${panel ? "workspace-with-panel" : ""} ${panel === "profile" && panelFull ? "workspace-panel-full" : ""}`}
       style={{ "--cp": colorOf(me), "--panel-width": `${width}px` } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
-      <Rail api={api} computers={computers} switchComputer={api.signOut ? undefined : switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} ended={inbox.recent} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
+      <Rail view={view} api={api} computers={computers} switchComputer={api.signOut ? undefined : switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} ended={inbox.recent} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} unseen={inbox.alerts?.filter(({ seen: known }) => !known).length ?? 0} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={(id) => openChat(id, null)}
         renameChat={(item) => setManagingChat({ kind: "rename", chat: item })} deleteChat={(item) => setManagingChat({ kind: "delete", chat: item })}
         exportChat={(item) => void api.exportChat(item.id).catch((error: unknown) => setProblem(errorMessage(error)))} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
@@ -532,18 +545,18 @@ export function App({ api }: { api: DesktopApi }) {
           <Avatar key={me?.id} profile={me} size={28} state={tone} pleased={pleased} />
           <div className="chat-who">
             <h1>{name}</h1>
-            <p title={selectedTitle}>{[area?.name, selectedTitle === name ? undefined : selectedTitle ?? "New conversation"].filter(Boolean).join(" · ")}</p>
+            {standard && <p title={selectedTitle}>{[area?.name, selectedTitle === name ? undefined : selectedTitle ?? "New conversation"].filter(Boolean).join(" · ")}</p>}
           </div>
           <div className="chat-chips">
-            {me?.workspace && <span className="icon-badge" role="img"
+            {advanced && me?.workspace && <span className="icon-badge" role="img"
               title="Can read and change files" aria-label="Can read and change files">
               <FolderOpen aria-hidden="true" />
             </span>}
-            <ActivityMenu showSteps={showSteps} toggleSteps={() => setShowSteps((shown) => !shown)} history={() => openPanel("activity")} />
-            <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, abilities, activity and memory" aria-pressed={panel === "profile"}
+            {advanced && <ActivityMenu showSteps={showSteps} toggleSteps={() => setShowSteps((shown) => !shown)} history={() => openPanel("activity")} />}
+            {standard && <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, abilities, activity and memory" aria-pressed={panel === "profile"}
               aria-controls={panel === "profile" ? "profile-panel" : undefined} onClick={() => setPanel((open) => open === "profile" ? null : "profile")}>
               <PanelRight aria-hidden="true" />
-            </button>
+            </button>}
           </div>
         </header>
         <div className="transcript" ref={scroll} onScroll={(event) => {
@@ -561,7 +574,7 @@ export function App({ api }: { api: DesktopApi }) {
             {chronicle.map((run) => {
               const messages = current.messages.filter((message) => message.runId === run.id);
               // The notes it wrote on the way go in with its steps, when there are steps to open.
-              const folded = showSteps && run.outcome === "done" && workSteps(current.events, run.id).length ? foldReply(messages, run.id) : undefined;
+              const folded = (steps || !standard) && run.outcome === "done" && workSteps(current.events, run.id).length ? foldReply(messages, run.id) : undefined;
               const saved = folded?.answer ?? wholeReply(messages, run.id);
               // While a run is going its live stream is the full picture; once finished, the saved messages are.
               const live = run.status !== "finished" ? current.drafts[run.id] : undefined;
@@ -575,11 +588,11 @@ export function App({ api }: { api: DesktopApi }) {
                   return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <UserMessage key={message.id} text={message.text} attachments={message.attachments} />;
                 })}
                 <Reply profile={me} name={name}>
-                  {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} replay={() => setReplay(run.id)}
+                  {steps && <WorkSteps folded={!advanced} events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} replay={advanced ? () => setReplay(run.id) : undefined}
                     notes={folded?.notes.length ? <MessageMarkdown text={folded.notes.join("\n\n")} openLink={openLink} /> : undefined} />}
                   {askedTeam(current.events, run.id) && <TeamCard api={api} runId={run.id} live={run.status !== "finished"} profiles={profiles} open={openChat} />}
                   {/* Kept in one place so a card keeps its note once answered; the styles put a waiting one last. */}
-                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name} apps={api.apps}
+                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} simple={!standard} decide={decide} who={name} apps={api.apps}
                     browse={async () => {
                       await api.browserAct(who, { type: "take" }).catch((error: unknown) => { throw new Error(errorMessage(error)); });
                       openPanel("computer");
@@ -617,7 +630,7 @@ export function App({ api }: { api: DesktopApi }) {
           </div>}
           {dual?.dual && <ProactiveOffer api={api} name={profiles.find(({ id }) => id === DEFAULT_COUNTERPART_ID)?.name ?? "your Dual"} checked={settingsOpen === false ? attempt : -1} />}
           {tip && <div className="first-tip" role="note">
-            <p>Send it. OpenDual uses its enabled tools automatically. Each step shows inside the reply.</p>
+            <p>Send it. OpenDual uses its enabled tools automatically.{steps && " Each step shows inside the reply."}</p>
             <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(false)}><X aria-hidden="true" /></button>
           </div>}
           {dual && !dual.dual && !dualLater && <div className="state-notice">
@@ -657,11 +670,11 @@ export function App({ api }: { api: DesktopApi }) {
                   onChange={(event) => void attach("text", event.target.files?.[0])} />
                 <input ref={imagePicker} className="attach-file-input" type="file" accept={IMAGE_ACCEPT} aria-label="Choose a picture"
                   onChange={(event) => void attach("image", event.target.files?.[0])} />
-                {me && settings && <ModelPicker key={`${who}:${draftKey}`} api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
+                {advanced && me && settings && <ModelPicker key={`${who}:${draftKey}`} api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
                   pendingModel={draftModels[draftKey]} savedPending={(model) => setDraftModels((items) => ({ ...items, [draftKey]: model ?? undefined }))}
                   savedProfile={changed} reload={reload} openSettings={() => setSettingsOpen("model")}
                   savedChat={(saved) => { setDraftModels((items) => ({ ...items, [saved.id]: undefined })); setConversations((items) => items.map((item) => item.id === saved.id ? saved : item)); }} />}
-                {me && settings && <ComposerUsage api={api} service={serviceIn(me, draftModels[draftKey] ?? chat?.model, settings).id} working={Boolean(active)} open={() => setSettingsOpen("spending")} />}
+                {advanced && me && settings && <ComposerUsage api={api} service={serviceIn(me, draftModels[draftKey] ?? chat?.model, settings).id} working={Boolean(active)} open={() => setSettingsOpen("spending")} />}
               </div>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
@@ -689,7 +702,7 @@ export function App({ api }: { api: DesktopApi }) {
         saved={(saved) => { setManagingChat(undefined); setConversations((items) => items.map((item) => item.id === saved.id ? saved : item)); }} />}
       {managingChat?.kind === "delete" && <DeleteChat api={api} chat={managingChat.chat} name={name} dismiss={() => setManagingChat(undefined)}
         deleted={() => chatDeleted(managingChat.chat.id)} />}
-      {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => {
+      {settingsOpen && <SettingsDialog view={view} chooseView={chooseView} bots={profiles.filter(({ id, status }) => id !== DEFAULT_COUNTERPART_ID && status === "active").length} api={api} initial={settingsOpen} dismiss={() => {
         setSettingsOpen(false);
         void api.counterparts().then(setProfiles).catch(() => {}); // their access may have changed there
       }} />}

@@ -1,9 +1,10 @@
-import { Archive, CalendarClock, ChevronRight, Download, Gauge, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, Trash2, UserRoundCog } from "lucide-react";
+import { Archive, CalendarClock, ChevronRight, Download, Gauge, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, SquarePen, Trash2, UserRoundCog } from "lucide-react";
 import { byArea, DEFAULT_COUNTERPART_ID, type DualState, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { DesktopApi, FeedState, RemoteState } from "../shared/bridge.ts";
 import { endedWell, statusOf } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
 import { ChatSearch } from "./chat-search.tsx";
+import { shows, type View } from "./view.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
@@ -12,7 +13,9 @@ export function unread(id: string, recent: InboxFeed["recent"], seenAt: number):
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ api, profiles, who, activity, recent, ended = recent, seen, conversations, selected, connection, unseen, inboxOpen, inbox, routines, switchTo, openChat, newChat, renameChat, exportChat, deleteChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
+export function Rail({ view = "advanced", api, profiles, who, activity, recent, ended = recent, seen, conversations, selected, connection, unseen, inboxOpen, inbox, routines, switchTo, openChat, newChat, renameChat, exportChat, deleteChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
+  /** How much is listed. What waits for the owner always is. */
+  view?: View;
   api: DesktopApi;
   profiles: CounterpartProfile[];
   who: string;
@@ -59,7 +62,10 @@ export function Rail({ api, profiles, who, activity, recent, ended = recent, see
   const current = profiles.find(({ id }) => id === who);
   const active = profiles.filter((profile) => profile.status === "active");
   const main = active.find(({ id }) => id === DEFAULT_COUNTERPART_ID);
-  const groups = byArea(active.filter(({ id }) => id !== DEFAULT_COUNTERPART_ID), dual?.dual);
+  const [standard, advanced] = [shows(view, "standard"), shows(view, "advanced")];
+  /** Below Advanced the other bots are out of sight, except one that is open or needs the owner. */
+  const called = advanced ? [] : active.filter(({ id }) => id !== DEFAULT_COUNTERPART_ID && (id === who || waiting.some(({ counterpartId }) => counterpartId === id)));
+  const groups = !advanced ? [] : byArea(active.filter(({ id }) => id !== DEFAULT_COUNTERPART_ID), dual?.dual);
   const row = (profile: CounterpartProfile, title?: string) => {
     const status = profile.paused ? { text: "Paused", tone: "idle" as const } : statusOf(profile.id, activity);
     const showStatus = Boolean(profile.paused) || status.tone !== "idle";
@@ -75,11 +81,11 @@ export function Rail({ api, profiles, who, activity, recent, ended = recent, see
             {showStatus && <span className={`counterpart-status status-${status.tone}`}>{status.text}</span>}
           </span>
         </button>
-        <span className="row-actions">
+        {standard && <span className="row-actions">
           <button type="button" className="icon-button small-icon" aria-label={`Edit ${profile.name}`} title="Edit" onClick={() => edit(profile.id)}><Pencil aria-hidden="true" /></button>
           {profile.id !== DEFAULT_COUNTERPART_ID && <button type="button" className="icon-button small-icon" aria-label={`Archive ${profile.name}`} title="Archive"
             onClick={() => archive(profile.id)}><Archive aria-hidden="true" /></button>}
-        </span>
+        </span>}
         <button type="button" className="icon-button small-icon row-new" aria-label={`New chat with ${profile.name}`} title={`New chat with ${profile.name}`}
           onClick={() => newChat(profile.id)}><Plus aria-hidden="true" /></button>
       </div>
@@ -87,19 +93,21 @@ export function Rail({ api, profiles, who, activity, recent, ended = recent, see
   };
   return (
     <aside className="sidebar" aria-label="Your Dual, bots and chats">
-      <button type="button" className={`inbox-link ${waiting.length || unseen ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
+      {!standard && <button type="button" className="inbox-link" onClick={() => newChat(DEFAULT_COUNTERPART_ID)}><SquarePen aria-hidden="true" /><span>New chat</span></button>}
+      {(standard || inboxOpen || waiting.length > 0 || unseen > 0) && <button type="button" className={`inbox-link ${waiting.length || unseen ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
         <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length > 0 ? `${waiting.length} waiting` : unseen > 0 && `${unseen} new`}</span>
-      </button>
-      <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>
-      <button type="button" className="inbox-link" onClick={usage}><Gauge aria-hidden="true" /><span>Usage</span></button>
-      <ChatSearch api={api} profiles={profiles} open={openChat} />
+      </button>}
+      {standard && <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>}
+      {advanced && <button type="button" className="inbox-link" onClick={usage}><Gauge aria-hidden="true" /><span>Usage</span></button>}
+      {standard && <ChatSearch api={api} profiles={profiles} open={openChat} />}
 
       <div className="sidebar-scroll">
       <div className="sidebar-label sidebar-label-row">Your Dual
-        {dual && <button type="button" className="icon-button small-icon" aria-label={dual.dual ? "Change your Dual" : "Set up your Dual"} title={dual.dual ? "Change your Dual" : "Set up your Dual"}
+        {dual && (standard || !dual.dual) && <button type="button" className="icon-button small-icon" aria-label={dual.dual ? "Change your Dual" : "Set up your Dual"} title={dual.dual ? "Change your Dual" : "Set up your Dual"}
           onClick={openDual}><UserRoundCog aria-hidden="true" /></button>}
       </div>
       {main && <div className="counterpart-list">{row(main, dual?.dual?.title)}</div>}
+      {called.length > 0 && <><div className="sidebar-label">Bots</div><div className="counterpart-list">{called.map((profile) => row(profile))}</div></>}
       {groups.map(({ area, items }) => {
         const busy = items.some(({ id }) => id !== who && statusOf(id, activity).tone === "waiting");
         return <details className="area-group" key={area?.id ?? "other"} open>
@@ -111,8 +119,8 @@ export function Rail({ api, profiles, who, activity, recent, ended = recent, see
           </div>
         </details>;
       })}
-      <button type="button" className="new-chat" onClick={() => create(current?.areaId ?? undefined)}><Plus aria-hidden="true" />Add a bot</button>
-      {archived.length > 0 && <details className="archived-group" open={archived.some(({ id }) => id === who) || undefined}>
+      {advanced && <button type="button" className="new-chat" onClick={() => create(current?.areaId ?? undefined)}><Plus aria-hidden="true" />Add a bot</button>}
+      {archived.length > 0 && (advanced || archived.some(({ id }) => id === who)) && <details className="archived-group" open={archived.some(({ id }) => id === who) || undefined}>
         <summary>Archived <span>{archived.length}</span></summary>
         {archived.map((profile) => <button type="button" key={profile.id} className="counterpart-link" aria-current={profile.id === who ? "true" : undefined}
           onClick={() => switchTo(profile.id)}>
@@ -139,17 +147,17 @@ export function Rail({ api, profiles, who, activity, recent, ended = recent, see
       </nav>
       </div>
       <footer className="sidebar-footer">
-        {switchComputer && !!computers?.servers.length && <div className="computer-switch" role="group" aria-label="Computer">
+        {switchComputer && (advanced || using) && !!computers?.servers.length && <div className="computer-switch" role="group" aria-label="Computer">
           <button type="button" title="This computer" aria-label="This computer" aria-pressed={!using} onClick={() => switchComputer(null)}><Monitor aria-hidden="true" /></button>
           {computers.servers.map(({ id, name, target }) => <button type="button" key={id} title={`${name} (${target})`} aria-label={name}
             aria-pressed={using?.id === id} onClick={() => switchComputer(id)}><Server aria-hidden="true" /></button>)}
           <button type="button" className="computer-add" title="Add a server" aria-label="Add a server" onClick={addComputer}><Plus aria-hidden="true" /></button>
         </div>}
         <button type="button" className="settings-button" onClick={settings}><SettingsIcon aria-hidden="true" />Settings</button>
-        <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />
+        {(standard || using || connection !== "live") && <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />
           {connection === "live" ? (using ? `Connected to ${using.name}` : "Running on this computer")
             : connection === "connecting" ? (using ? `Connecting to ${using.name}` : "Starting OpenDual") : (using ? `Reconnecting to ${using.name}` : "Reconnecting to OpenDual")}
-        </span>
+        </span>}
       </footer>
     </aside>
   );
