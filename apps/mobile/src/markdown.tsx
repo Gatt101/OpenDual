@@ -1,4 +1,4 @@
-import { Linking, Pressable, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import type { ReactNode } from "react";
 import { fonts, useTheme } from "./theme";
 
@@ -31,10 +31,9 @@ export function InlineText({ text, baseStyle }: { text: string; baseStyle?: obje
       const url = next.match[2] ?? next.match[0]!.replace(/[.,;:!?]+$/, "");
       const trailing = next.match[2] ? "" : (next.match[0]!.match(/[.,;:!?]+$/)?.[0] ?? "");
       parts.push(
-        <Pressable key={key++} accessibilityRole="link" accessibilityLabel={label}
-          onPress={() => void Linking.openURL(url).catch(() => undefined)}>
-          <Text style={{ color: tokens.accentInk, textDecorationLine: "underline", fontFamily: fonts.semiBold }}>{label}</Text>
-        </Pressable>,
+        // Text, not a Pressable: Android lays out a box inside text on its own, and a long address then covers the lines around it.
+        <Text key={key++} accessibilityRole="link" onPress={() => void Linking.openURL(url).catch(() => undefined)}
+          style={{ color: tokens.accentInk, textDecorationLine: "underline", fontFamily: fonts.semiBold }}>{label}</Text>,
       );
       if (trailing) parts.push(trailing);
       rest = rest.slice(next.match[0].length);
