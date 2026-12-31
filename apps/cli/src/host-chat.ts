@@ -15,7 +15,8 @@ const presence: Presence = { kind: "terminal", name: "Terminal", can: ["text", "
 
 export function connect() {
   const { dataDir, port } = localConfig();
-  const start = process.env.OPENDUAL_VPS === "1" ? "See why with: sudo docker compose logs host" : "Start it with pnpm host.";
+  const start = process.env.OPENDUAL_VPS === "1" ? "See why with: sudo docker compose logs host"
+    : process.env.OPENDUAL_SETUP === "npm" ? "Start it first, in another terminal, with: npx opendual" : "Start it with pnpm host.";
   let token: string;
   try {
     token = readToken(dataDir);

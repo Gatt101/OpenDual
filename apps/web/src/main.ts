@@ -1,12 +1,11 @@
 // OpenDual in a browser, next to `pnpm host`. Codes are made here or over a private socket, never over the network.
-import { stdin, stdout } from "node:process";
+import { stdout } from "node:process";
 import { resolve } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { adminCommand, listenAdmin } from "@opendual/host/admin-socket";
 import { localConfig, readToken } from "@opendual/host/config";
 import { hostClient } from "@opendual/host-client";
-import { command } from "./command.ts";
+import { command, commands } from "./command.ts";
 import { DEFAULT_WEB_PORT, startWeb } from "./server.ts";
 
 const socket = process.env.OPENDUAL_WEB_SOCKET;
@@ -48,18 +47,6 @@ async function run(): Promise<void> {
     process.once("SIGTERM", shutdown);
     return;
   }
-  stdout.write(`\n${command(web, "link")}\nCommands: link, browsers, sign-out <id or all>, quit\n\n`);
-  const lines = createInterface({ input: stdin, output: stdout });
-  try {
-    for await (const line of lines) {
-      const [verb, id] = line.trim().split(/\s+/);
-      if (verb === "quit") break;
-      if (!verb) continue;
-      try { stdout.write(command(web, verb, id)); }
-      catch (error) { console.error(error instanceof Error ? error.message : "Command failed."); }
-    }
-  } finally {
-    lines.close();
-    await web.close();
-  }
+  try { await commands(web); }
+  finally { await web.close(); }
 }

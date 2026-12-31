@@ -62,17 +62,19 @@ function fail(error: unknown): void {
 }
 
 function shutdown(): void {
+  if (stopping) return;
   stopping = true;
+  if (process.connected) process.disconnect?.();
   void (async () => {
     await restarting;
     await host?.close();
   })().catch(() => { process.exitCode = 1; });
 }
 
-try {
-  host = await start();
+start().then((started) => {
+  host = started;
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
-} catch (error) {
-  fail(error);
-}
+  // Started by `npx opendual`, this ends with it, however it ended.
+  if (process.connected) process.once("disconnect", shutdown);
+}).catch(fail);

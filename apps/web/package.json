@@ -3,7 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./src/server.ts",
+  "exports": {
+    ".": "./src/server.ts",
+    "./command": "./src/command.ts"
+  },
   "dependencies": {
     "@opendual/host": "workspace:*",
     "@opendual/host-client": "workspace:*",
