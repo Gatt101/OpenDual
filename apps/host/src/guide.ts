@@ -1,7 +1,7 @@
 // OpenDual's feature guide: the one text behind the opendual_help tool and docs/guide.md, which a test writes from it.
 // Describe only what works today, with the names the app shows.
 
-export const topicIds = ["models", "apps", "meetings", "automations", "bots", "files", "web", "browser", "memory", "phone", "devices", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
+export const topicIds = ["models", "apps", "meetings", "automations", "bots", "files", "views", "web", "browser", "memory", "phone", "devices", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
 
 export const guide: readonly { id: (typeof topicIds)[number]; title: string; text: string }[] = [
   { id: "models", title: "Choose a model", text: `1. Open **Settings → Model**, or choose **+** beside the models in a chat, and pick a provider.
@@ -75,6 +75,13 @@ Attach a ZIP and OpenDual unpacks all of it in your project folder, under **Atta
 On a server, bots can also keep long work going after they reply, such as rendering a video, and tell you in the chat when it ends. A bot can try out a site it builds, and you can use that site in the bot's **Computer** tab. If a change goes wrong, ask the bot to undo it: OpenDual keeps the project as it was before the latest requests that changed it.
 
 Ask for a document and a bot makes a real one, for example "write the offer letter as a Word file" or "put these numbers in an Excel sheet with a total". PDF files need Brave, Chrome or Edge on the computer. A bot can replace a document it made itself. It never replaces one that you made or changed; it saves its own under a new name.` },
+  { id: "views", title: "See less, or everything", text: `The desktop app, and OpenDual in a browser, can show less. Choose in **Settings → View**; setup asks a new user the same.
+
+- **Easy:** your Dual and its chats. Replies show only the answer.
+- **Standard:** adds the Inbox, automations, search, the bot panel, and one line on what was done for each reply.
+- **Advanced:** adds your other bots and their areas, every step and **Replay**, the model of each chat, usage, servers, MCP servers and status.
+
+It changes only what this device shows. Your bots can do the same in each view, and hidden bots and automations keep working. A bot that needs you appears in the sidebar until you answer. If this guide names a button you can't find, change the view; **Search** in Settings finds every setting in any view. The phone app always shows everything.` },
   { id: "web", title: "Search the web", text: `Your Dual can search the web and open pages. To let a bot do it, open its panel, go to **Abilities** and turn on **Web**.
 
 Searches use the search built into your model's provider, so there is nothing to set up. It works with Claude, with OpenAI and with a ChatGPT subscription. With an API key the provider charges for each search on top of the tokens; with ChatGPT it counts toward your plan. Models from other services and models on this computer can't search; they can still open a page you give them.
