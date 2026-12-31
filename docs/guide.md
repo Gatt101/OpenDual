@@ -57,7 +57,7 @@ Automations run while the OpenDual host is running. On desktop, keep the app ope
 
 When a bot needs your approval or finishes its work while you are in another app, the desktop app shows a notification on your computer. Click it to open that chat. This works while OpenDual is running, and your computer has to allow notifications from OpenDual. To mute them for part of the day, turn on **Quiet hours** in **Settings → Appearance**; what you missed is in the **Inbox**.
 
-For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. On a server with Docker, bots can also run programs there, such as ffmpeg to make a video.
+For an always-on installation, see [Run OpenDual on a server](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. On a server with Docker, bots can also run programs there, such as ffmpeg to make a video.
 
 ## Your Dual, areas and bots
 
@@ -167,7 +167,7 @@ Only devices in your Tailscale network can open the address. Tailscale gets a se
 
 ## Use a server
 
-**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes three commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
+**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there. One command does that and asks a few questions, see [Run OpenDual on a server](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
 
 - **My SSH setup** uses the keys and names already set up for SSH on this computer.
 - **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.
@@ -175,7 +175,7 @@ Only devices in your Tailscale network can open the address. Tailscale gets a se
 
 The first time, OpenDual shows the server's own key for you to accept. If nobody has set the server up yet, setup opens here and asks who you are, what your bots should do and which model to use. Switch between this computer and your servers at the bottom of the sidebar.
 
-A server can also be used in a browser such as Chrome, with the same screens and without the desktop app. [Use it in your browser](docker-install.md#use-it-in-your-browser) shows how to open it. You sign in with a code made on the server, which works once, for 10 minutes. Whoever has the code can act as you, so never share it. **Settings → Sign out** signs out that browser, or every one. In a browser you can't open the files your bots save, and phones are better off with the phone app.
+A server can also be used in a browser such as Chrome, with the same screens and without the desktop app. [Use it in your browser](docker-install.md#use-it-in-your-browser) shows how to open it. On the server, `sudo opendual link` makes a link that signs a browser in. It works once, for 10 minutes. Whoever has the link can act as you, so never share it. **Settings → Sign out** signs out that browser, or every one. In a browser you can't open the files your bots save, and phones are better off with the phone app.
 
 ## Tools, MCP servers and what runs on its own
 

@@ -32,9 +32,9 @@ export function SignInPage({ code: given = "", problem: before = "", done }: { c
       {problem && <p className="inline-error" role="alert">{problem}</p>}
       <div id="code-help" className="settings-note">
         <p>In the desktop app on that computer, open <strong>Settings → Other devices</strong> and choose <strong>Add a computer</strong>.</p>
-        <p>To make a code with Docker, run this on the server, in the folder with <code>compose.yaml</code>:</p>
-        <pre>sudo docker compose exec web opendual-web link</pre>
-        <p>Without Docker, type <code>link</code> in the window where you started it. A code works once, for 10 minutes. This browser then stays signed in.</p>
+        <p>On your own server, run this there:</p>
+        <pre>sudo opendual link</pre>
+        <p>If you started OpenDual in a terminal, type <code>link</code> there. A code works once, for 10 minutes. This browser then stays signed in.</p>
       </div>
     </form>
   </main>;
