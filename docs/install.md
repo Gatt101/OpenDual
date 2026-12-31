@@ -44,7 +44,9 @@ To see if something is wrong, open **Settings → Status**. It shows whether Ope
 
 ## Update
 
-Download the newer installer and run it. It replaces the app and leaves `%APPDATA%\OpenDual` as it is. The new version upgrades your data the first time it starts. Close OpenDual before you update.
+Open **Settings → Updates** and choose **Update**. OpenDual downloads the newer version from GitHub, checks that the file is the one listed there, closes, and opens again by itself. It looks for a new version only when you open that screen.
+
+Beta 1 and 2 do not have that screen yet. Download the newer installer and run it. It replaces the app and leaves `%APPDATA%\OpenDual` as it is. The new version upgrades your data the first time it starts. Close OpenDual before you update.
 
 ## Uninstall
 

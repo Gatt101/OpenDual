@@ -24,6 +24,7 @@ import { attachmentDocumentKind, documentText } from "@opendual/tools/documents"
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
 import { Supervisor } from "./supervisor.ts";
+import { desktopUpdater } from "./update.ts";
 
 // The development watcher asks Electron to quit cleanly before replacing its build.
 if (process.env.OPENDUAL_DEV_RESTART === "1") {
@@ -102,7 +103,9 @@ async function start() {
     return { enabled, running, paired: devices.filter((device) => device.status === "paired").length };
   };
   const feed = new Feed(host, window.webContents);
-  const service = hostService(host, credentials, (url) => shell.openExternal(url), phone);
+  const service = hostService(host, credentials, (url) => shell.openExternal(url), phone, app.isPackaged && process.platform === "win32"
+    ? desktopUpdater({ version: app.getVersion(), folder: join(data, "update"), quit: () => app.quit() })
+    : { version: app.getVersion(), manual: "git pull, then build the app again" });
   const browsers = new BrowserAccess({
     name: "Browser access", settingsPath: join(data, "browser-access.json"), worker: join(__dirname, "web.cjs"), workerDir: join(data, "web-data"), host, smoke,
   }, service.own, smoke ? undefined : new TailnetAddress());
@@ -229,6 +232,8 @@ async function start() {
     [channels.watch]: (id) => feed.watch(id === null ? null : idSchema.parse(id)),
     [channels.phone]: service.phone, [channels.setPhone]: service.setPhone, [channels.pairPhone]: service.pairPhone,
     [channels.revokePhone]: service.revokePhone, [channels.cancelPairing]: service.cancelPairing,
+    [channels.update]: (own) => own === true ? service.own.update() : service.update(),
+    [channels.startUpdate]: (own) => own === true ? service.own.startUpdate() : service.startUpdate(),
     [channels.devices]: () => browsers.state(), [channels.setDevices]: (on) => browsers.enable(on), [channels.deviceCode]: () => browsers.code(),
     [channels.cancelDeviceCode]: (code) => browsers.cancelCode(code), [channels.signOutDevice]: (id) => browsers.signOut(id),
     [channels.remote]: service.remote, [channels.connectRemote]: switched(service.connectRemote), [channels.switchComputer]: switched(service.switchComputer), [channels.removeRemote]: switched(service.removeRemote),

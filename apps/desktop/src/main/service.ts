@@ -3,6 +3,7 @@ import { inboxSchema } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { ownerService } from "@opendual/host-client/owner-service";
 import { ownerControls, type PhoneControl } from "@opendual/host/owner-controls";
+import type { Updater } from "@opendual/host/updates";
 import { isInside } from "@opendual/host/tools-config";
 import { z } from "zod";
 import type { Credentials } from "./credentials.ts";
@@ -12,10 +13,10 @@ import type { Supervisor } from "./supervisor.ts";
 /** The desktop app is an owner presence: it shows replies and answers approvals. */
 export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
 
-export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>, phone?: PhoneControl) {
+export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>, phone?: PhoneControl, updater?: Updater) {
   /** This computer's keys, apps, MCP servers, folder and phones. They work without its host, so a broken key can be replaced. */
   const own = ownerControls({
-    dataDir: supervisor.dataDirectory, vault: credentials, phone,
+    dataDir: supervisor.dataDirectory, vault: credentials, phone, updater,
     busy: async () => (await (await supervisor.local()).request("/v1/inbox", inboxSchema)).active.length > 0,
     restart: () => supervisor.restartLocal(),
   });

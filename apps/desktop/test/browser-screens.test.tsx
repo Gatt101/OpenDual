@@ -30,7 +30,7 @@ it("asks for a code by name, and says why the last one did not work", () => {
   const html = renderToStaticMarkup(<SignInPage problem="That code is wrong." done={nothing} />);
   expect(html).toContain('<label for="code">Code</label>');
   expect(html).toMatch(/role="alert">That code is wrong\.</);
-  expect(html).toContain("sudo docker compose exec web opendual-web link");
+  expect(html).toContain("sudo opendual link");
 });
 
 it("says once that OpenDual is off, with the reason when there is one", () => {

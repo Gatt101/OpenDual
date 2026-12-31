@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, Laptop, LayoutPanelLeft, LogOut, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, Laptop, LayoutPanelLeft, LogOut, Monitor, Moon, Palette, Plug, RefreshCw, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
 import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -17,6 +17,7 @@ import { RemoteSection } from "./remote.tsx";
 import { SpendingSection } from "./spending.tsx";
 import { UsageSection } from "./usage.tsx";
 import { StatusSection } from "./status.tsx";
+import { UpdateSection } from "./update.tsx";
 import { EvalsSection } from "./evals.tsx";
 import { readQuietHours, type QuietHours } from "./quiet.ts";
 import { SkeletonRows } from "./skeleton.tsx";
@@ -24,7 +25,7 @@ import { TimeZoneField } from "./time-zone.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 import { shows, ViewChoice, type View } from "./view.tsx";
 
-export type SettingsTab = "view" | "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "devices" | "remote" | "spending" | "status" | "evals" | "appearance" | "sign-out";
+export type SettingsTab = "view" | "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "devices" | "remote" | "spending" | "status" | "update" | "evals" | "appearance" | "sign-out";
 type Tab = SettingsTab;
 interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string; /** The first view that lists it. */ from?: View }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
@@ -37,6 +38,7 @@ const groups: { label: string; sections: Section[] }[] = [
     { id: "phone", label: "Phone", icon: Smartphone, keywords: "android mobile pair companion" },
     { id: "spending", label: "Usage", icon: Gauge, keywords: "spending cost tokens credits balance plan chatgpt money budget limit left export csv", from: "standard" },
     { id: "status", label: "Status", icon: Activity, keywords: "host diagnostics version data folder restart", from: "advanced" },
+    { id: "update", label: "Updates", icon: RefreshCw, keywords: "update upgrade newer version release download install" },
     { id: "evals", label: "Evals", icon: FlaskConical, keywords: "evaluation behaviour test judge score compare runs", from: "advanced" },
   ] },
   { label: "You", sections: [
@@ -487,6 +489,7 @@ export function SettingsDialog({ view, chooseView, bots, api, dismiss, initial =
         {tab === "devices" && <DevicesSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} server={server} />}
         {tab === "spending" && <><UsageSection api={api} /><SpendingSection api={api} /></>}
+        {tab === "update" && <UpdateSection api={api} server={server} />}
         {tab === "status" && <StatusSection api={api} server={server} />}
         {tab === "evals" && <EvalsSection api={api} />}
         {saves && (settings ? (

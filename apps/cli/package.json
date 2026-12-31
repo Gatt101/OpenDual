@@ -9,6 +9,7 @@
     "@opendual/host": "workspace:*",
     "@opendual/host-client": "workspace:*",
     "@opendual/protocol": "workspace:*",
+    "@opendual/web": "workspace:*",
     "zod": "^4.6.7"
   }
 }

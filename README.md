@@ -89,7 +89,13 @@ The phone app works with OpenDual on your computer or server. On a 64-bit phone,
 
 ### Install on a server
 
-Run OpenDual on your own server, so automations keep running when your computer is off. With Docker, start it from two files, then add the server in the desktop app and set it up there, or use it in your browser with the same screens. See [Run OpenDual on a server with Docker](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
+Run OpenDual on your own server, so your Dual stays awake when your computer is off. On a Linux server, run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/install.sh | sudo sh
+```
+
+It asks a few questions about you, helps you connect a model, and ends with a link that opens OpenDual in your browser, over HTTPS at the server's own address. You need no domain name. You can also keep it private, with Tailscale or the desktop app. See [Run OpenDual on a server](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
 
 ### From source
 

@@ -60,6 +60,7 @@ import { chatGptLimits, chatGptSaved, chatGptSignIn, codexEngine, findCodex, lis
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 import { MAX_GRANTS } from "./grants.ts";
+import type { Updater } from "./updates.ts";
 import { ownerControls, type KeyVault, type PhoneControl } from "./owner-controls.ts";
 import { checkDrafts, draftBlock } from "./app-routines.ts";
 import { proactive } from "./proactive.ts";
@@ -87,7 +88,7 @@ export interface HostOptions {
   /** Where a server's container for commands listens. */
   commandsSocket?: string;
   /** Lets the owner manage this host's keys, apps, MCP servers, folder and phones over /v1/control (a server's host). */
-  manage?: { vault: KeyVault; phone?: PhoneControl; serverRoot?: string; restart(): void };
+  manage?: { vault: KeyVault; phone?: PhoneControl; updater?: Updater; serverRoot?: string; restart(): void };
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
@@ -611,7 +612,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   let restarting = false;
   const restartingControls = new Set<ControlMethod>(["saveKey", "saveAppsKey", "setAppToolClass", "addMcpServer", "removeMcpServer", "setFolder"]);
   const controls = manage && ownerControls({
-    dataDir: options.dataDir, vault: manage.vault, phone: manage.phone, serverRoot: manage.serverRoot,
+    dataDir: options.dataDir, vault: manage.vault, phone: manage.phone, updater: manage.updater, serverRoot: manage.serverRoot,
     busy: async () => activity().length > 0,
     restart: async () => { restarting = true; },
   });

@@ -7,6 +7,7 @@ import { keyKinds, settingsSchema, type KeyKind } from "@opendual/protocol";
 import type { AppsState, ControlMethod, ControlResult, CredentialState, PairingView, PhoneState } from "@opendual/protocol/controls";
 import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
+import { newestRelease, updateState, type Updater } from "./updates.ts";
 import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
 
 /** Where this computer keeps the owner's keys: the system's secure storage on a desktop, a private file on a server. */
@@ -31,6 +32,7 @@ export interface OwnerControlOptions {
   dataDir: string;
   vault: KeyVault;
   phone?: PhoneControl;
+  updater?: Updater;
   /** On a server: the folder its project folder must be in. MCP servers there are web addresses only, never commands. */
   serverRoot?: string;
   /** Whether a run is going, or waiting for the owner. */
@@ -54,7 +56,7 @@ function secret(input: unknown, problem: string): string | null {
   return result.data;
 }
 
-export function ownerControls({ dataDir, vault, phone, serverRoot, busy, restart }: OwnerControlOptions): OwnerControls {
+export function ownerControls({ dataDir, vault, phone, updater = {}, serverRoot, busy, restart }: OwnerControlOptions): OwnerControls {
   let pending: Promise<unknown> = Promise.resolve();
   /** One change at a time, each followed by the restart that puts it to use. */
   function update<T>(change: () => T | Promise<T>): Promise<T> {
@@ -181,6 +183,18 @@ export function ownerControls({ dataDir, vault, phone, serverRoot, busy, restart
     async cancelPairing(id) {
       await phones().cancelPairing(deviceSchema.parse(id));
       return null;
+    },
+    update: () => updateState(updater),
+    /** Gets the newest release, whatever the caller says: nothing here names a version. The update ends work under way. */
+    async startUpdate() {
+      const state = await updateState(updater);
+      if (state.running) return state;
+      if (!state.button) throw new Error(`OpenDual cannot update itself here.${state.manual ? ` Run: ${state.manual}` : ""}`);
+      if (!state.available) throw new Error(state.latest ? "You already have the newest version." : state.problem);
+      // A host that does not run has no work to lose, and an update may be what repairs it.
+      if (await busy().catch(() => false)) throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
+      await updater.start!(await newestRelease());
+      return updateState(updater);
     },
   };
 }
