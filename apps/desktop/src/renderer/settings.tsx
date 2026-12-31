@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, Laptop, LogOut, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, Laptop, LayoutPanelLeft, LogOut, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
 import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -22,40 +22,43 @@ import { readQuietHours, type QuietHours } from "./quiet.ts";
 import { SkeletonRows } from "./skeleton.tsx";
 import { TimeZoneField } from "./time-zone.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
+import { shows, ViewChoice, type View } from "./view.tsx";
 
-export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "devices" | "remote" | "spending" | "status" | "evals" | "appearance" | "sign-out";
+export type SettingsTab = "view" | "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "devices" | "remote" | "spending" | "status" | "evals" | "appearance" | "sign-out";
 type Tab = SettingsTab;
-interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
+interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string; /** The first view that lists it. */ from?: View }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
 const groups: { label: string; sections: Section[] }[] = [
   { label: "This computer", sections: [
     { id: "model", label: "Model", icon: Cpu, keywords: "provider api key subscription chatgpt codex anthropic openai embeddings fast effort memory search" },
-    { id: "folder", label: "Project folder", icon: FolderOpen, keywords: "files workspace code git directory" },
+    { id: "folder", label: "Project folder", icon: FolderOpen, keywords: "files workspace code git directory", from: "standard" },
     { id: "apps", label: "Apps", icon: Blocks, keywords: "gmail calendar composio connect watch email" },
-    { id: "mcp", label: "MCP servers", icon: Plug, keywords: "tools server" },
+    { id: "mcp", label: "MCP servers", icon: Plug, keywords: "tools server", from: "advanced" },
     { id: "phone", label: "Phone", icon: Smartphone, keywords: "android mobile pair companion" },
-    { id: "spending", label: "Usage", icon: Gauge, keywords: "spending cost tokens credits balance plan chatgpt money budget limit left export csv" },
-    { id: "status", label: "Status", icon: Activity, keywords: "host diagnostics version data folder restart" },
-    { id: "evals", label: "Evals", icon: FlaskConical, keywords: "evaluation behaviour test judge score compare runs" },
+    { id: "spending", label: "Usage", icon: Gauge, keywords: "spending cost tokens credits balance plan chatgpt money budget limit left export csv", from: "standard" },
+    { id: "status", label: "Status", icon: Activity, keywords: "host diagnostics version data folder restart", from: "advanced" },
+    { id: "evals", label: "Evals", icon: FlaskConical, keywords: "evaluation behaviour test judge score compare runs", from: "advanced" },
   ] },
   { label: "You", sections: [
     { id: "you", label: "About you", icon: UserRound, keywords: "name time zone notes rules owner profile shared" },
-    { id: "memory", label: "Memory", icon: Brain, keywords: "facts share forget remember" },
+    { id: "memory", label: "Memory", icon: Brain, keywords: "facts share forget remember", from: "standard" },
   ] },
   { label: "This app", sections: [
-    { id: "devices", label: "Other devices", icon: Laptop, keywords: "another computer laptop browser chrome web connect sign in code tailscale" },
-    { id: "remote", label: "Server", icon: Server, keywords: "remote vps ssh host another computer connect tailscale" },
+    { id: "view", label: "View", icon: LayoutPanelLeft, keywords: "easy simple standard advanced hide show layout more less bots" },
+    { id: "devices", label: "Other devices", icon: Laptop, keywords: "another computer laptop browser chrome web connect sign in code tailscale", from: "advanced" },
+    { id: "remote", label: "Server", icon: Server, keywords: "remote vps ssh host another computer connect tailscale", from: "advanced" },
     { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light quiet hours notifications" },
     { id: "sign-out", label: "Sign out", icon: LogOut, keywords: "log out browser session leave" },
   ] },
 ];
 /**
  * The sections whose name or keywords hold every word of the search. Evals shows only where evals have run. A browser
- * signs in and out of the one server it shows; the app chooses between servers instead.
+ * signs in and out of the one server it shows; the app chooses between servers instead. A simpler view lists fewer
+ * sections, but a search still finds them all, and the one that is `open` stays.
  */
-export function matching(query: string, evals = false, browser = false): typeof groups {
+export function matching(query: string, evals = false, browser = false, view: View = "advanced", open?: Tab): typeof groups {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return groups.map((group) => ({ ...group, label: browser && group.label === "This app" ? "This browser" : group.label })).map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords }) =>
+  return groups.map((group) => ({ ...group, label: browser && group.label === "This app" ? "This browser" : group.label })).map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords, from = "easy" }) => (words.length > 0 || id === open || shows(view, from)) &&
     (evals || id !== "evals") && !(browser ? ["remote", "devices"] : ["sign-out"]).includes(id) && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
     .filter((group) => group.sections.length);
 }
@@ -167,7 +170,7 @@ export const toSave = (tab: SettingsTab, settings: Settings, saved: Settings | u
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function SettingsDialog({ api, dismiss, initial = "model" }: { api: DesktopApi; dismiss: () => void; initial?: SettingsTab }) {
+export function SettingsDialog({ view, chooseView, bots, api, dismiss, initial = "model" }: { view: View; chooseView: (view: View) => void; /** How many bots there are beside the Dual. */ bots: number; api: DesktopApi; dismiss: () => void; initial?: SettingsTab }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fastModels = useId();
   const keyField = useId();
@@ -214,7 +217,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     return () => { current = false; };
   }, [api]);
   const [evals, setEvals] = useState(false);
-  const found = matching(query, evals, Boolean(api.signOut));
+  const found = matching(query, evals, Boolean(api.signOut), view, tab);
 
   useEffect(() => {
     let current = true;
@@ -451,12 +454,18 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {found.map((group) => ({ ...group, name: group.label !== "This computer" || !server ? group.label : api.signOut ? api.onDesktop ? "Your computer" : "Your server" : server })).map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.name}>
           <h3>{group.name}</h3>
           {group.sections.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
-            <Icon aria-hidden="true" />{label}
+            <Icon aria-hidden="true" />{id === "model" && view === "easy" ? "AI service" : label}
           </button>)}
         </div>)}
         {!found.length && <p className="settings-note">No setting matches.</p>}
       </nav>
       <div className="settings-body">
+        {tab === "view" && <fieldset>
+          <legend>View</legend>
+          <p className="settings-note">How much OpenDual shows on this device. Your bots can do the same in each.</p>
+          <ViewChoice view={view} choose={chooseView} />
+          {view !== "advanced" && <p className="settings-note">{bots > 0 && `${bots === 1 ? "1 bot is" : `${bots} bots are`} hidden. `}What is hidden keeps working, automations too. If a bot needs you, it still asks.</p>}
+        </fieldset>}
         {tab === "appearance" && <AppearanceSection api={api} />}
         {tab === "folder" && <FolderSection api={api} />}
         {tab === "memory" && <MemorySection api={api} />}

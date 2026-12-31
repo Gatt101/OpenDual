@@ -1,13 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { CodexStatus, CounterpartTemplate, DualState, Profession, Settings } from "@opendual/protocol";
 import { areaChoices, nameArea, planFor, setupInput, toggleArea, webBots } from "@opendual/conversation";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { tasksFor } from "../src/renderer/identity.tsx";
 import { ChatGptConnection } from "../src/renderer/chatgpt.tsx";
-import { AreaPicker, onComputer, opensSetup, resumeAt, Setup, TeamFields } from "../src/renderer/setup.tsx";
+import { AreaPicker, onComputer, opensSetup, resumeAt, Setup, stepsFor, TeamFields } from "../src/renderer/setup.tsx";
 import { findZones, zoneChoices, zoneLabel } from "../src/renderer/time-zone.tsx";
 import { TwoCircles } from "../src/renderer/two-circles.tsx";
+import type { View } from "../src/renderer/view.tsx";
 
 const settings: Settings = {
   provider: "anthropic", model: "claude-test", effort: "high", setupDone: false,
@@ -15,8 +16,11 @@ const settings: Settings = {
 };
 const api = {} as DesktopApi;
 const owner = { name: "Ana", timeZone: "Europe/Ljubljana" };
-const render = (initial: Settings, dual: DualState | null = null) => renderToStaticMarkup(<Setup api={api} initial={initial} dual={dual} computer={null} finish={() => {}} />);
+const render = (initial: Settings, dual: DualState | null = null, view: View = "advanced") => renderToStaticMarkup(<Setup view={view} chooseView={() => {}} api={api} initial={initial} dual={dual} computer={null} finish={() => {}} />);
 const newId = () => crypto.randomUUID();
+/** Setup was left at the model step, on this computer and on the server. */
+const leftAtModel = () => vi.stubGlobal("localStorage", { getItem: (key: string) => ["opendual.setup", "opendual.setup.server"].includes(key) ? "model" : null });
+afterEach(() => vi.unstubAllGlobals());
 const unnamed: DualState = { dual: null, fresh: true };
 
 it("starts with the owner, asks for no account, then asks what they do", () => {
@@ -24,9 +28,12 @@ it("starts with the owner, asks for no account, then asks what they do", () => {
   expect(fresh).toContain("First, who are you?");
   expect(fresh).toContain("What are you working on?");
   expect(fresh).toContain("No account and no sign-up");
-  expect(fresh).toContain("Step 1 of 8");
+  expect(fresh).toContain("Step 1 of 9");
   expect(fresh).toContain("Not awake yet");
-  expect(render({ ...settings, owner }, unnamed)).toContain("Ana, what do you do?");
+  // How much to show comes before the questions it can leave out.
+  expect(render({ ...settings, owner }, unnamed)).toContain("How much do you want to see?");
+  expect(render({ ...settings, owner }, unnamed, "easy")).toContain("Step 2 of 5");
+  leftAtModel();
   // A host from before Duals had an identity still gets its model.
   const resumed = render({ ...settings, owner });
   expect(resumed).toContain("Hi Ana. Give your Dual a mind.");
@@ -36,11 +43,12 @@ it("starts with the owner, asks for no account, then asks what they do", () => {
 });
 
 it("opens on the kind of model already saved, with a custom server's address", () => {
+  leftAtModel();
   const picked = (initial: Partial<Settings>) => /checked=""\/><span><strong>([^<]+)/.exec(render({ ...settings, owner, ...initial }))?.[1];
   expect(picked({})).toBe("An API key");
   expect(picked({ provider: "codex", model: "default" })).toBe("ChatGPT subscription");
   expect(picked({ provider: "openai-compatible", baseUrl: "http://localhost:11434/v1" })).toBe("A model on this computer");
-  const onServer = renderToStaticMarkup(<Setup api={api} initial={{ ...settings, owner }} dual={null} computer="server" finish={() => {}} />);
+  const onServer = renderToStaticMarkup(<Setup view="advanced" chooseView={() => {}} api={api} initial={{ ...settings, owner }} dual={null} computer="server" finish={() => {}} />);
   expect(onServer).toContain("A model on your server");
   expect(onServer).not.toContain("this computer");
   const custom = { provider: "openai-compatible", baseUrl: "https://llm.example/v1", model: "qwen3" } as const;
@@ -75,6 +83,11 @@ it("resumes where setup stopped, but never at the first job before there are bot
   expect(resumeAt(all, { ...settings, owner }, undefined, "areas")).toBe("work");
   expect(at("first", plan, ["profile", "model", "connect", "first"])).toBe("first"); // they exist by then
   expect(resumeAt(all, settings, plan, "team")).toBe("profile");
+  const easy = stepsFor(false, true, "easy");
+  expect(at(null, plan, easy)).toBe("view");
+  expect(at("view", undefined, easy)).toBe("view");
+  expect(at("first", plan, easy)).toBe("model"); // the Dual is made right after it
+  expect(at("team", plan, easy)).toBe("work"); // a step this view leaves out
 });
 
 const engineer: Profession = {
