@@ -10,7 +10,7 @@
     "icon": "./assets/icon.png",
     "android": {
       "package": "si.opendual.app",
-      "versionCode": 3,
+      "versionCode": 4,
       "permissions": ["android.permission.CAMERA"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
