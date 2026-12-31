@@ -39,6 +39,17 @@ export const pairingViewSchema = z.object({
   deviceId: z.string(), urls: z.array(z.string()), expiresAt: z.number(),
   qr: z.object({ size: z.int().positive().max(177), dark: z.array(z.boolean()) }),
 });
+const updateStateSchema = z.object({
+  /** What runs now. Null when it runs from source. */
+  version: z.string().nullable(),
+  /** The newest release. Null when GitHub could not be asked. */
+  latest: z.string().nullable(),
+  available: z.boolean(),
+  /** Whether startUpdate works here. If not, `manual` is what the owner types. */
+  button: z.boolean(), manual: z.string().optional(),
+  running: z.boolean(), percent: z.number().optional(),
+  problem: z.string().optional(),
+});
 
 /** Every control, and what it answers. */
 export const controlResults = {
@@ -54,6 +65,7 @@ export const controlResults = {
   folders: z.array(z.string()), setFolder: z.null(),
   phone: phoneStateSchema, setPhone: phoneStateSchema, revokePhone: phoneStateSchema,
   pairPhone: pairingViewSchema, cancelPairing: z.null(),
+  update: updateStateSchema, startUpdate: updateStateSchema,
 };
 export type ControlMethod = keyof typeof controlResults;
 export type ControlResult<M extends ControlMethod> = z.infer<(typeof controlResults)[M]>;
@@ -71,4 +83,5 @@ export type AppsState = z.infer<typeof appsStateSchema>;
 export type AppToolSetting = z.infer<typeof appToolSettingSchema>;
 export type McpServerInfo = z.infer<typeof mcpServersSchema>[number];
 export type PhoneState = z.infer<typeof phoneStateSchema>;
+export type UpdateState = z.infer<typeof updateStateSchema>;
 export type PairingView = z.infer<typeof pairingViewSchema>;

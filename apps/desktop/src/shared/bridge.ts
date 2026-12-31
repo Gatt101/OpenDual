@@ -2,11 +2,11 @@ import type { Dual, DualState, Profession, SetupDual, ProactiveChange, Proactive
 import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, FoundChat, KeyKind, ModelOption, ModelService, ProviderKind, Run, ServiceUsage, TeamPart, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
-import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
+import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState, UpdateState } from "@opendual/protocol/controls";
 import type { AppConnection, AppInfo, AppToolClass } from "@opendual/tools/apps";
 
 export type { ConversationState } from "@opendual/protocol/companion";
-export type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
+export type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState, UpdateState } from "@opendual/protocol/controls";
 export type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
 export interface McpServerInput { name: string; url?: string; token?: string; command?: string }
@@ -157,6 +157,9 @@ export interface DesktopApi {
   pairPhone(): Promise<PairingView>;
   revokePhone(deviceId: string): Promise<PhoneState>;
   cancelPairing(deviceId: string): Promise<void>;
+  /** The version of the OpenDual shown, and whether a newer one is out. `app` asks about this app itself while it shows a server. */
+  update(app?: boolean): Promise<UpdateState>;
+  startUpdate(app?: boolean): Promise<UpdateState>;
   devices(): Promise<DevicesState>;
   setDevices(enabled: boolean): Promise<DevicesState>;
   /** A new code that signs one browser in, once. It ends any earlier one. */
@@ -277,6 +280,7 @@ export const channels = {
   pairPhone: "opendual:pair-phone",
   revokePhone: "opendual:revoke-phone",
   cancelPairing: "opendual:cancel-pairing",
+  update: "opendual:update", startUpdate: "opendual:start-update",
   devices: "opendual:devices", setDevices: "opendual:set-devices", deviceCode: "opendual:device-code", cancelDeviceCode: "opendual:cancel-device-code", signOutDevice: "opendual:sign-out-device",
   remote: "opendual:remote", connectRemote: "opendual:connect-remote", chooseSshKey: "opendual:choose-ssh-key", ownSshKey: "opendual:own-ssh-key", switchComputer: "opendual:switch-computer", removeRemote: "opendual:remove-remote",
   status: "opendual:status",

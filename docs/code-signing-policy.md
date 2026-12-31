@@ -44,6 +44,7 @@ Everything else depends on what you set up or ask for:
 | Connected apps, such as Gmail | What your bots ask of the app | [Composio](https://composio.dev/privacy), and the app |
 | Web search | The question | Your AI model's provider |
 | Web pages and the bots' browser | Page requests, and what is typed there | The website. Words typed in the browser's address bar go to [DuckDuckGo](https://duckduckgo.com/privacy). The browser is the Brave, Chrome or Edge on your computer, or Chromium on a server, and has its own privacy policy |
+| Opening **Settings → Updates**, and updating | A request for the list of versions, and the download. Nothing about you or your Dual | GitHub |
 | Commands your Dual runs | Whatever the command sends | Whoever the command contacts |
 | MCP servers and OpenMeet | What your bots send them | Whoever runs the server you added |
 | A phone, another computer or your own server | Your chats and settings, encrypted | Your own devices. Some of these connections use [Tailscale](https://tailscale.com/privacy-policy), which you install yourself |

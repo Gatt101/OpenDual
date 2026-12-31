@@ -52,9 +52,9 @@ it("shows who gets it in every view, and leaves lasting permission out of Easy",
 
 it("lists fewer settings in a simpler view, but a search and a link still reach them all", () => {
   const ids = (...options: Parameters<typeof matching>) => matching(...options).flatMap(({ sections }) => sections.map(({ id }) => id));
-  expect(ids("", true, false, "easy")).toEqual(["model", "apps", "phone", "you", "view", "appearance"]);
-  expect(ids("", true, false, "standard")).toHaveLength(9);
-  expect(ids("", true, false, "advanced")).toHaveLength(14);
+  expect(ids("", true, false, "easy")).toEqual(["model", "apps", "phone", "update", "you", "view", "appearance"]);
+  expect(ids("", true, false, "standard")).toHaveLength(10);
+  expect(ids("", true, false, "advanced")).toHaveLength(15);
   expect(ids("mcp", true, false, "easy")).toEqual(["mcp"]);
   expect(ids("", true, false, "easy", "status")).toContain("status");
   expect(ids("", false, true, "easy")).toContain("sign-out");

@@ -136,7 +136,11 @@ sudo chown -R 10001:10001 /srv/opendual/my-project
 sudo opendual update
 ```
 
-It copies your data to `/var/backups/opendual`, then gets the newest full release, or the newest beta while there is no full release. For one version, add it: `sudo opendual update --version v0.1.0-beta.3`.
+Or press **Update** under **Settings → Updates**, in the browser or in the desktop app while it is using the server. OpenDual is away for a few minutes and comes back by itself.
+
+Both do the same. They copy your data to `/var/backups/opendual`, then get the newest full release, or the newest beta while there is no full release. For one version, add it: `sudo opendual update --version v0.1.0-beta.3`.
+
+The button cannot control your server. It leaves a note, and a small service on the server itself (`opendual-update.path`) runs the command above. It needs systemd, which most servers have. Without it, Settings shows the command instead.
 
 An update replaces `compose.yaml`. If yours was different, the old one is kept beside it as `compose.yaml.old`. Changes you make in `compose.override.yaml` stay.
 
@@ -172,7 +176,7 @@ If you are going back after an update, install the older version with `--version
 The installer only puts files in place, so you can also do that yourself. In a new folder, with Docker 25 or newer:
 
 ```sh
-echo OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0-beta.2 > .env
+echo OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0-beta.3 > .env
 curl -fsSLO https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/docker/compose.yaml
 curl -fsSLO https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/docker/seccomp.json
 sudo docker compose up -d

@@ -16,6 +16,8 @@ OpenDual runs while that terminal is open. Only your own computer can reach it. 
 | `npx opendual chat` | Talks to your Dual in a second terminal |
 | `npx opendual setup` | Asks the setup questions again, while OpenDual runs |
 
+To update, quit and run `npx opendual@latest`.
+
 Your chats, memory, settings and keys are in the `.opendual` folder in your home folder. The keys are saved in a file there that only your account can read. The desktop app keeps its own data, so the two do not share chats.
 
 To use a ChatGPT plan, install [Codex](https://github.com/openai/codex) first: `npm install -g @openai/codex`.

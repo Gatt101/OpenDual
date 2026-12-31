@@ -40,9 +40,14 @@ services:
     stop_grace_period: 30s
     environment:
       OPENDUAL_COMMANDS_SOCKET: /run/opendual-commands/run.sock
+      # Its tag is the version that Settings shows.
+      OPENDUAL_IMAGE: ${OPENDUAL_IMAGE:-}
+      OPENDUAL_UPDATES: /var/lib/opendual/updates
     volumes:
       - /var/lib/opendual/host:/var/lib/opendual/host
       - /srv/opendual:/srv/opendual
+      # How an update goes, written by the server itself. The Update button only leaves a file in the folder above.
+      - /var/lib/opendual/updates:/var/lib/opendual/updates:ro
       - phone-socket:/run/opendual-phone
       - commands-socket:/run/opendual-commands
     healthcheck:

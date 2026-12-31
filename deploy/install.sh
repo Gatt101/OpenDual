@@ -171,7 +171,9 @@ Then run this again." ;;
 }
 
 check_ports() {
-    if command -v ss >/dev/null && [ -z "$(docker ps -q --filter label=com.docker.compose.project=opendual --filter label=com.docker.compose.service=link)" ]; then
+    # Already open, and allowed when it was. An update from Settings has nobody to ask.
+    if [ -n "$(docker ps -q --filter label=com.docker.compose.project=opendual --filter label=com.docker.compose.service=link)" ]; then return 0; fi
+    if command -v ss >/dev/null; then
         used=$(ss -Hltnp '( sport = :80 or sport = :443 )' 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | sort -u | head -n 1)
         [ -z "$used" ] || fail "Something on this server ($used) already uses port 80 or 443, which the web link needs.
 Stop it and run this again, or choose another way in with --tailscale or --private."
@@ -194,6 +196,7 @@ newest() {
 }
 
 get_files() {
+    mkdir -p "$HOME_DIR"
     new=$(mktemp -d)
     for file in compose.yaml seccomp.json Caddyfile opendual; do
         if [ -n "${OPENDUAL_FILES:-}" ]; then
@@ -205,8 +208,35 @@ get_files() {
     done
 }
 
+# For the Update button in Settings. OpenDual cannot control Docker or this server, and should not: it leaves an empty
+# file, and systemd then runs the same update as "sudo opendual update".
+watch_for_updates() {
+    mkdir -p /var/lib/opendual/updates
+    rm -f /var/lib/opendual/updates/status
+    [ -d /run/systemd/system ] || return 0
+    cat >/etc/systemd/system/opendual-update.service <<'TEXT'
+[Unit]
+Description=Update OpenDual, asked for in its settings
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/opendual update-requested
+TEXT
+    cat >/etc/systemd/system/opendual-update.path <<'TEXT'
+[Unit]
+Description=Wait for an OpenDual update to be asked for
+
+[Path]
+PathExists=/var/lib/opendual/host/update-requested
+
+[Install]
+WantedBy=multi-user.target
+TEXT
+    if systemctl daemon-reload && systemctl enable --now opendual-update.path >/dev/null 2>&1; then touch /var/lib/opendual/updates/ready; fi
+}
+
 put_files() {
-    mkdir -p "$HOME_DIR"
     if [ -f "$HOME_DIR/compose.yaml" ] && ! cmp -s "$new/compose.yaml" "$HOME_DIR/compose.yaml"; then cp "$HOME_DIR/compose.yaml" "$HOME_DIR/compose.yaml.old"; fi
     for file in compose.yaml seccomp.json Caddyfile; do install -m 0644 "$new/$file" "$HOME_DIR/$file"; done
     install -m 0755 "$new/opendual" /usr/local/bin/opendual
@@ -251,6 +281,7 @@ start() {
     if [ "$reach" != link ]; then quietly docker compose --profile link rm --stop --force link || fail "The web link could not be closed. Ports 80 and 443 may still be open. Its message is above."; fi
     say "Starting OpenDual $version."
     quietly docker compose up -d --remove-orphans --wait --wait-timeout 180 || fail "OpenDual did not start. See why with: sudo opendual logs"
+    watch_for_updates
     # After the page is there, since Tailscale is told where to find it.
     if [ "$reach" = tailscale ]; then
         tailscale serve --bg 45434 >/dev/null || fail "OpenDual runs, but Tailscale did not pass its page on. Its message is above. Fix that, then run this again."

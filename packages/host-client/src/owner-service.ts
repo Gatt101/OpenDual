@@ -369,6 +369,8 @@ export function ownerService(host: ShownHost) {
     pairPhone: () => control("pairPhone"),
     revokePhone: (id: unknown) => control("revokePhone", id),
     async cancelPairing(id: unknown) { await control("cancelPairing", id); },
+    update: () => control("update"),
+    startUpdate: () => control("startUpdate"),
   };
 }
 

@@ -82,6 +82,32 @@ backup() {
     echo "Your data was copied to $file. It holds your keys, so keep it private."
 }
 
+# The installer also updates. It is saved first, since half of one, or none, must not count as an update.
+update() {
+    script=$(mktemp)
+    if ! curl -fsSL "${OPENDUAL_INSTALLER:-https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/install.sh}" -o "$script"; then
+        rm -f "$script"
+        echo "The installer could not be downloaded. Try again in a few minutes." >&2
+        return 1
+    fi
+    result=0
+    sh "$script" "$@" || result=$?
+    rm -f "$script"
+    return "$result"
+}
+
+# Started by systemd when Update is pressed in Settings (opendual-update.path). The file that asks for it was left by
+# OpenDual, so nothing in it is read.
+update_requested() {
+    rm -f /var/lib/opendual/host/update-requested
+    status=/var/lib/opendual/updates/status
+    echo updating >"$status"
+    log=$(mktemp)
+    if update >"$log" 2>&1; then rm -f "$status"; else { echo failed; grep -v '^ *$' "$log" | tail -n 1; } >"$status"; fi
+    cat "$log"
+    rm -f "$log"
+}
+
 command=${1:-chat}
 [ $# = 0 ] || shift
 case "$command" in
@@ -90,7 +116,8 @@ chat) exec docker compose exec host opendual "$@" ;;
 setup) exec docker compose exec -e OPENDUAL_SETUP=installer host opendual setup "$@" ;;
 link) sign_in_link ;;
 browsers | sign-out) exec docker compose exec -T web opendual-web "$command" "$@" ;;
-update) curl -fsSL https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/install.sh | sh -s -- "$@" ;;
+update) update "$@" ;;
+update-requested) update_requested ;;
 backup) backup "$@" ;;
 status) exec docker compose ps ;;
 logs) exec docker compose logs --tail 100 "$@" ;;
@@ -98,6 +125,11 @@ stop) exec docker compose stop ;;
 start) exec docker compose up -d --wait ;;
 uninstall)
     docker compose --profile link down
+    if [ -f /etc/systemd/system/opendual-update.path ]; then
+        systemctl disable --now opendual-update.path 2>/dev/null || true
+        rm -f /etc/systemd/system/opendual-update.path /etc/systemd/system/opendual-update.service /var/lib/opendual/updates/ready
+        systemctl daemon-reload
+    fi
     rm -f /usr/local/bin/opendual
     echo "OpenDual is removed. Your data is still in /var/lib/opendual and /srv/opendual, and the settings in $home." ;;
 help) usage ;;

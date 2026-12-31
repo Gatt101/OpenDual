@@ -175,7 +175,7 @@ Only devices in your Tailscale network can open the address. Tailscale gets a se
 
 The first time, OpenDual shows the server's own key for you to accept. If nobody has set the server up yet, setup opens here and asks who you are, what your bots should do and which model to use. Switch between this computer and your servers at the bottom of the sidebar.
 
-A server can also be used in a browser such as Chrome, with the same screens and without the desktop app. [Use it in your browser](docker-install.md#use-it-in-your-browser) shows how to open it. On the server, `sudo opendual link` makes a link that signs a browser in. It works once, for 10 minutes. Whoever has the link can act as you, so never share it. **Settings → Sign out** signs out that browser, or every one. In a browser you can't open the files your bots save, and phones are better off with the phone app.
+A server can also be used in a browser such as Chrome, with the same screens and without the desktop app. [Use it in your browser](docker-install.md#use-it-in-your-browser) shows how to open it. On the server, `sudo opendual link` makes a link that signs a browser in. It works once, for 10 minutes. Whoever has the link can act as you, so never share it. **Settings → Sign out** signs out that browser, or every one. To get a newer OpenDual on the server, press **Update** under **Settings → Updates**, or run `sudo opendual update` there. It copies your data first. In a browser you can't open the files your bots save, and phones are better off with the phone app.
 
 ## Tools, MCP servers and what runs on its own
 
