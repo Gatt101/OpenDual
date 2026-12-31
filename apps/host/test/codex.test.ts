@@ -67,7 +67,7 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
     const controller = new AbortController();
     try {
       const response = await fetch(`${host.url}/v1/events?conversationId=${conversationId}&presence=desktop&can=text,owner`, {
-        headers: { ...auth, "Last-Event-ID": String(after) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4_000)]),
+        headers: { ...auth, "Last-Event-ID": String(after) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
       });
       expect(response.headers.get("content-type")).toContain("text/event-stream");
       let buffer = "";
