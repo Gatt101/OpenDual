@@ -7,10 +7,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scriptedProvider } from "@opendual/core/providers/scripted";
 import { startHost } from "@opendual/host";
-import { settingsSchema } from "@opendual/protocol";
+import { counterpartProfilesSchema, dualStateSchema, settingsSchema } from "@opendual/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { connect } from "../src/host-chat.ts";
 import { KeyFile } from "../../host/src/key-file.ts";
+import { zonesOf } from "../src/places.ts";
 import { setup, type Prompts } from "../src/setup.ts";
 
 const fakeCodex = fileURLToPath(new URL("../../host/test/fake-codex.mjs", import.meta.url));
@@ -120,24 +121,57 @@ it("changes nothing when an answer does not work, and says which", async () => {
   expect(restarts).toBe(0);
 });
 
-it("asks a person which service and model, and lets them put it off", async () => {
-  const before = await settings();
-  expect(await run([], { answers: ["9", "3"] })).toContain("Nothing was changed");
-  expect(await settings()).toEqual(before);
-  // An API key, for Groq, then part of a model's name and its number.
-  const shown = await run([], { answers: ["2", "7", "good-key", "BIG", "1"] });
-  expect(shown).toContain("  7. Groq");
-  expect(await settings()).toMatchObject({ model: "big-model", baseUrl: "https://api.groq.com/openai/v1" });
+const dual = async () => (await connect().request("/v1/dual", dualStateSchema)).dual;
+/** Answers to the first two parts: a name, a place, and the work. */
+const ana = ["Ana", "London", "2"];
+
+it("asks a person who they are, what they do, and which service and model", async () => {
+  // A place it does not know, a wrong key, then Groq from the longer list with part of a model's name and its number.
+  const shown = await run([], { answers: ["", "Ana", "Atlantis", "united kingdom", "9", "2", "3", "wrong-key", "6", "3", "good-key", "BIG", "1", ""] });
+  for (const text of ["1 of 4  You", "I don't know that place", "2 of 4  Your work", "2. Founder", "3 of 4  My mind", "Check the key", "3. Groq", "That works. I think with big-model, from Groq.", "4 of 4  Your apps", "Hi Ana. I'm awake, and I stay awake"]) expect(shown).toContain(text);
+  expect(shown).not.toMatch(/good-key|wrong-key/);
+  expect(await settings()).toMatchObject({ model: "big-model", baseUrl: "https://api.groq.com/openai/v1", setupDone: true, owner: { name: "Ana", timeZone: "Europe/London" } });
+  expect(await dual()).toMatchObject({ title: "Founder", areas: [{ name: "Customers" }, { name: "Running the company" }, { name: "Market" }] });
+  expect(await connect().request("/v1/counterparts", counterpartProfilesSchema)).toHaveLength(1);
+
+  // Again: Enter keeps each answer, and the Dual is not made twice.
+  const settled = await settings();
+  const again = await run([], { answers: ["", "", "7", ""] });
+  expect(again).toContain("[Ana]");
+  expect(again).toContain("I already know: Founder");
+  expect(again).toContain("7. Keep what I have");
+  expect(await settings()).toEqual(settled);
+  expect(await run(["--if-new"])).toBe("");
+});
+
+it("keeps what was answered when the model is left for later or setup stops halfway", async () => {
+  await expect(run([], { answers: ["Ana", "London"] })).rejects.toThrow("Nothing left to answer");
+  expect((await settings()).owner).toEqual({ name: "Ana", timeZone: "Europe/London" });
+  expect(await dual()).toBeNull();
+  const shown = await run(["--if-new"], { answers: ["", "", "5", "", "Baker", "7", ""] });
+  expect(shown).toContain("I can't think until you choose a model");
+  expect(await dual()).toMatchObject({ profession: "other", title: "Baker" });
+  expect((await settings()).setupDone).toBe(false);
+});
+
+it("finds a time zone from a city or a country", () => {
+  expect(zonesOf("new york")).toEqual(["America/New_York"]);
+  expect(zonesOf("Kolkata")).toEqual(["Asia/Kolkata"]); // under its older name in the system's list
+  expect(zonesOf("são paulo")).toEqual(["America/Sao_Paulo"]);
+  expect(zonesOf("India")).toHaveLength(1);
+  expect(zonesOf("USA").length).toBeGreaterThan(5);
+  expect(zonesOf("Europe/London")).toEqual(["Europe/London"]);
+  for (const place of ["", " ", "Atlantis", "../etc"]) expect(zonesOf(place)).toEqual([]);
 });
 
 it("connects a ChatGPT plan with a code, and needs no key or model", async () => {
   const log = join(dataDir, "codex-log");
   writeFileSync(`${log}.account`, "null");
   setTimeout(() => writeFileSync(`${log}.sign-in`, ""), 5_000); // Late enough that a busy computer has shown the code.
-  const shown = await run([], { answers: ["1"] });
+  const shown = await run([], { answers: [...ana, "1", ""] });
   expect(shown).toContain("https://auth.openai.com/codex/device");
   expect(shown).toContain("ABCD-1234");
-  expect(shown).toContain("OpenDual now thinks with your ChatGPT plan.");
+  expect(shown).toContain("I think with your ChatGPT plan.");
   expect(await settings()).toMatchObject({ provider: "codex", model: "default" });
   await expect(run(["--service", "codex", "--model", "gpt-z"], { piped: "" })).rejects.toThrow("Your ChatGPT plan does not offer gpt-z. It offers: gpt-a, gpt-b.");
 }, 20_000);
