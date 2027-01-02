@@ -28,6 +28,12 @@
 <br clear="left">
 
 <p align="center">
+  <a href="docs/assets/demo.mp4"><img src="docs/assets/demo.webp" alt="A 30-second tour of OpenDual. You meet five bots, each with its own job. Remy is asked what customers want most, reads two files, answers with a table and saves a summary. You switch off its web access, then see a week of work that runs on its own." width="100%"></a>
+  <br>
+  <sub><a href="docs/assets/demo.mp4">Watch it with sound</a> (30 seconds). The company and the answers are made up; the app is real.</sub>
+</p>
+
+<p align="center">
   <img src="docs/assets/screens/desktop.png" alt="The desktop app. A bot called Remy read two feedback files, wrote a summary and answered with a table. The panel on the right shows what Remy may use: the project folder and the web." width="100%">
 </p>
 
